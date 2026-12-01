@@ -33,6 +33,7 @@ type SendSmsInput = {
     legacyLeadStatus?: string | null;
     requiresExplicitOptIn?: boolean;
     allowCustomerInitiatedReply?: boolean;
+    replyToMessageSid?: string | null;
   };
 };
 
@@ -168,6 +169,9 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     legacyLeadStatus: input.compliance?.legacyLeadStatus,
     requiresExplicitOptIn: input.compliance?.requiresExplicitOptIn,
     allowCustomerInitiatedReply: input.compliance?.allowCustomerInitiatedReply,
+    automatedReply: input.compliance?.replyToMessageSid
+      ? { messageSid: input.compliance.replyToMessageSid, fromNumberE164: resolvedFromNumberE164 }
+      : undefined,
   });
 
   if (!compliance.allowed) {
@@ -299,6 +303,7 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
         messagingServiceSid: twilioConfig.messagingServiceSid,
       },
       toNumberE164: normalizedToNumber,
+      fromNumberE164: input.compliance?.replyToMessageSid ? resolvedFromNumberE164 : undefined,
       body: input.body,
       statusCallbackUrl: (() => {
         const baseUrl = getConfiguredBaseUrl();

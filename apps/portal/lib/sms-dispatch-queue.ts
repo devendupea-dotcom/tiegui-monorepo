@@ -18,6 +18,7 @@ type QueueDispatchInput = {
   toNumberE164: string;
   body: string;
   sendAfterAt: Date;
+  replyToMessageSid?: string | null;
 };
 
 const RETRY_DELAY_MINUTES_WHEN_SMS_DISABLED = 15;
@@ -114,6 +115,7 @@ export async function queueSmsDispatch(input: QueueDispatchInput): Promise<{ id:
       fromNumberE164: input.fromNumberE164,
       toNumberE164: input.toNumberE164,
       body: input.body,
+      replyToMessageSid: input.replyToMessageSid ?? null,
       status: "QUEUED",
       sendAfterAt: {
         lte: addMinutes(input.sendAfterAt, 3),
@@ -137,6 +139,7 @@ export async function queueSmsDispatch(input: QueueDispatchInput): Promise<{ id:
       toNumberE164: input.toNumberE164,
       body: input.body,
       sendAfterAt: input.sendAfterAt,
+      replyToMessageSid: input.replyToMessageSid ?? null,
       status: "QUEUED",
     },
     select: { id: true },
@@ -240,6 +243,7 @@ export async function processDueSmsDispatchQueue(input?: {
         fromNumberE164: true,
         toNumberE164: true,
         body: true,
+        replyToMessageSid: true,
         attemptCount: true,
         createdAt: true,
         status: true,
@@ -247,6 +251,8 @@ export async function processDueSmsDispatchQueue(input?: {
           select: {
             messageLanguage: true,
             intakeAutomationEnabled: true,
+            autoReplyEnabled: true,
+            messagingSettings: { select: { autoReplyEnabled: true } },
             smsQuietHoursStartMinute: true,
             smsQuietHoursEndMinute: true,
             dashboardConfig: {
@@ -294,16 +300,19 @@ export async function processDueSmsDispatchQueue(input?: {
       phoneE164: liveJob.toNumberE164,
     });
 
-    const skipReason = getQueuedSmsSkipReason({
-      jobCreatedAt: liveJob.createdAt,
-      leadStatus: liveJob.lead.status,
-      smsConsentStatus: smsConsent.status,
-      leadLastInboundAt: liveJob.lead.lastInboundAt,
-      messageType: liveJob.messageType,
-      recentHardSmsFailure: getRecentHardSmsFailureForAutomation(liveJob.lead.communicationEvents),
-      conversationState: liveJob.lead.conversationState,
-      now,
-    });
+    const autoReplyEnabled = liveJob.org.messagingSettings?.autoReplyEnabled ?? liveJob.org.autoReplyEnabled;
+    const skipReason = liveJob.replyToMessageSid && !autoReplyEnabled
+      ? "Skipped because automatic SMS replies are disabled."
+      : getQueuedSmsSkipReason({
+          jobCreatedAt: liveJob.createdAt,
+          leadStatus: liveJob.lead.status,
+          smsConsentStatus: smsConsent.status,
+          leadLastInboundAt: liveJob.lead.lastInboundAt,
+          messageType: liveJob.messageType,
+          recentHardSmsFailure: getRecentHardSmsFailureForAutomation(liveJob.lead.communicationEvents),
+          conversationState: liveJob.lead.conversationState,
+          now,
+        });
 
     if (skipReason) {
       if (
@@ -365,6 +374,10 @@ export async function processDueSmsDispatchQueue(input?: {
       fromNumberE164: liveJob.fromNumberE164,
       toNumberE164: liveJob.toNumberE164,
       body: compliantBody,
+      compliance: {
+        leadId: liveJob.replyToMessageSid ? liveJob.leadId : undefined,
+        replyToMessageSid: liveJob.replyToMessageSid,
+      },
     });
 
     if (providerResult.suppressed) {

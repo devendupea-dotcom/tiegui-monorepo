@@ -36,13 +36,14 @@ function makeComplianceClient({ consents = [], leads = [], messages = [] } = {})
   return {
     message: {
       async findFirst({ where }) {
-        return messages.find(message =>
+        return [...messages].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).find(message =>
           message.orgId === where.orgId &&
           message.fromNumberE164 === where.fromNumberE164 &&
           message.direction === where.direction &&
           message.provider === where.provider &&
           message.providerMessageSid != null &&
-          (!where.leadId || message.leadId === where.leadId)
+          (!where.leadId || message.leadId === where.leadId) &&
+          (!where.toNumberE164 || message.toNumberE164 === where.toNumberE164)
         ) || null;
       },
     },
@@ -305,4 +306,58 @@ test("internal org alerts and test messages do not require customer SMS consent"
   assert.equal(internalAlert.code, "INTERNAL_ORG_MESSAGE");
   assert.equal(testMessage.allowed, true);
   assert.equal(testMessage.code, "INTERNAL_TEST_MESSAGE");
+});
+
+const businessNumber = "+12533300098";
+const boundText = {
+  ...customerText, toNumberE164: businessNumber, createdAt: new Date(Date.now() - 60_000),
+};
+
+function decideAutomatedReply({messages = [boundText], leads = [], consents = [], override = {}} = {}) {
+  return canSendSms({
+    client: makeComplianceClient({ messages, leads, consents }),
+    orgId: boundText.orgId, leadId: boundText.leadId,
+    toNumberE164: boundText.fromNumberE164, useCase: "CONVERSATIONAL",
+    automatedReply: { messageSid: boundText.providerMessageSid, fromNumberE164: businessNumber },
+    ...override,
+  });
+}
+
+test("automated reply authorizes the exact fresh inbound SMS without recording opt-in", async () => {
+  const decision = await decideAutomatedReply();
+  assert.equal(decision.code, "CUSTOMER_INITIATED_CONVERSATION");
+  assert.equal(decision.consent.status, "UNKNOWN");
+});
+
+test("an automated send cannot borrow consent from a different thread, number, or provider", async () => {
+  for (const variant of [
+    { override: { orgId: "other-org" } },
+    { override: { leadId: "another-lead" } },
+    { override: { leadId: null } },
+    { override: { toNumberE164: "+12533300010" } },
+    { override: { useCase: "TRANSACTIONAL" } },
+    { override: { useCase: "MARKETING" } },
+    { override: { automatedReply: undefined } },
+    { messages: [{ ...boundText, toNumberE164: "+12533300010" }] },
+    { messages: [{ ...boundText, providerMessageSid: null }] },
+    { messages: [{ ...boundText, direction: "OUTBOUND" }] },
+  ]) assert.equal((await decideAutomatedReply(variant)).allowed, false);
+});
+
+test("stale, superseded, and keyword-only messages cannot authorize an automated reply", async () => {
+  for (const messages of [
+    [{ ...boundText, createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) }],
+    [boundText, { ...boundText, providerMessageSid: "SM_newer", createdAt: new Date() }],
+    ...["STOP", "help", " START ", ""].map(body => [{ ...boundText, body }]),
+  ]) assert.equal((await decideAutomatedReply({messages})).allowed, false);
+});
+
+test("stored STOP and same-workspace legacy DNC override fresh inbound evidence", async () => {
+  const scoped = {orgId: boundText.orgId, phoneE164: boundText.fromNumberE164};
+  assert.equal((await decideAutomatedReply({
+    consents: [{...scoped, status: "OPTED_OUT", source: "TWILIO_STOP"}],
+  })).code, "SMS_CONSENT_OPTED_OUT");
+  assert.equal((await decideAutomatedReply({
+    leads: [{...scoped, id: "previous-lead", status: "DNC"}],
+  })).code, "LEGACY_LEAD_DNC");
 });

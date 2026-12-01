@@ -329,6 +329,7 @@ export async function validateTwilioOrgConfig(input: ValidateConfigInput): Promi
 export async function sendTwilioMessageWithConfig(input: {
   config: Pick<TwilioOrgRuntimeConfig, "twilioSubaccountSid" | "twilioAuthToken" | "messagingServiceSid">;
   toNumberE164: string;
+  fromNumberE164?: string;
   body: string;
   statusCallbackUrl?: string | null;
   requestTimeoutMs?: number;
@@ -372,6 +373,7 @@ export async function sendTwilioMessageWithConfig(input: {
         To: input.toNumberE164,
         Body: input.body,
         MessagingServiceSid: input.config.messagingServiceSid,
+        ...(input.fromNumberE164 ? { From: input.fromNumberE164 } : {}),
         ...(input.statusCallbackUrl ? { StatusCallback: input.statusCallbackUrl } : {}),
       }),
     ),

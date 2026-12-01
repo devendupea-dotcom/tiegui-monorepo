@@ -8,6 +8,7 @@ import {
   upsertCommunicationEvent,
 } from "@/lib/communication-events";
 import { ensureLeadAndContactForInboundPhone } from "@/lib/lead-contact-resolution";
+import { lockInboundLeadPhone } from "@/lib/website-intake-dedupe";
 import { prisma } from "@/lib/prisma";
 import { normalizeE164 } from "@/lib/phone";
 import { journeyOwnerEmails } from "@/lib/buyer-journey";
@@ -295,6 +296,17 @@ async function handleBusinessInbound(req: Request) {
   }
 
   const lead = await prisma.$transaction(async (tx) => {
+    // Twilio retries must not advance lastInboundAt or cancel the original reply.
+    // Use the same phone lock as lead resolution and keep it through persistence.
+    if (messageSid) {
+      await lockInboundLeadPhone(tx, organization.id, fromNumber);
+      const existing = await tx.message.findUnique({
+        where: { providerMessageSid: messageSid },
+        select: { id: true },
+      });
+      if (existing) return null;
+    }
+
     const resolved = await ensureLeadAndContactForInboundPhone(tx, {
       orgId: organization.id,
       phoneE164: fromNumber,
@@ -303,156 +315,69 @@ async function handleBusinessInbound(req: Request) {
       leadSource: "CALL",
     });
 
-    if (!resolved.leadId) {
-      return null;
-    }
-
-    return tx.lead.findUnique({
+    if (!resolved.leadId) return null;
+    const inboundLead = await tx.lead.findUnique({
       where: { id: resolved.leadId },
       select: {
         id: true,
         status: true,
         customerId: true,
-        conversationState: {
-          select: {
-            id: true,
-          },
-        },
+        conversationState: { select: { id: true } },
       },
     });
-  });
+    if (!inboundLead) return null;
 
-  if (!lead) {
-    return twimlOk();
-  }
-  const complianceKeyword = optOutType || parseSmsComplianceKeyword(body);
-
-  let shouldAdvanceConversation = false;
-  if (messageSid) {
-    const existing = await prisma.message.findUnique({
-      where: { providerMessageSid: messageSid },
+    const message = await tx.message.create({
+      data: {
+        orgId: organization.id,
+        leadId: inboundLead.id,
+        direction: "INBOUND",
+        type: "MANUAL",
+        fromNumberE164: fromNumber,
+        toNumberE164: toNumber,
+        body,
+        provider: "TWILIO",
+        providerMessageSid: messageSid,
+        status: "DELIVERED",
+      },
       select: { id: true },
     });
-
-    if (!existing) {
-      await prisma.$transaction(async (tx) => {
-        const message = await tx.message.create({
-          data: {
-            orgId: organization.id,
-            leadId: lead.id,
-            direction: "INBOUND",
-            type: "MANUAL",
-            fromNumberE164: fromNumber,
-            toNumberE164: toNumber,
-            body,
-            provider: "TWILIO",
-            providerMessageSid: messageSid,
-            status: "DELIVERED",
-          },
-          select: {
-            id: true,
-          },
-        });
-        await upsertCommunicationEvent(tx, {
-          orgId: organization.id,
-          leadId: lead.id,
-          contactId: lead.customerId,
-          conversationId: lead.conversationState?.id || null,
-          messageId: message.id,
-          type: "INBOUND_SMS_RECEIVED",
-          channel: "SMS",
-          occurredAt: now,
-          summary: "Inbound SMS received",
-          metadataJson: {
-            body,
-            fromNumberE164: fromNumber,
-            toNumberE164: toNumber,
-          },
-          provider: "TWILIO",
-          providerMessageSid: messageSid,
-          providerStatus: "delivered",
-          idempotencyKey: buildCommunicationIdempotencyKey(
-            "sms-inbound",
-            organization.id,
-            messageSid,
-          ),
-        });
-        await tx.organizationUsage.upsert({
-          where: { orgId_periodStart: { orgId: organization.id, periodStart } },
-          create: {
-            orgId: organization.id,
-            periodStart,
-            smsReceivedCount: 1,
-            smsCostEstimateCents,
-          },
-          update: {
-            smsReceivedCount: { increment: 1 },
-            smsCostEstimateCents: { increment: smsCostEstimateCents },
-          },
-        });
-      });
-      shouldAdvanceConversation = true;
-    }
-  } else {
-    await prisma.$transaction(async (tx) => {
-      const message = await tx.message.create({
-        data: {
-          orgId: organization.id,
-          leadId: lead.id,
-          direction: "INBOUND",
-          type: "MANUAL",
-          fromNumberE164: fromNumber,
-          toNumberE164: toNumber,
-          body,
-          provider: "TWILIO",
-          status: "DELIVERED",
-        },
-        select: {
-          id: true,
-        },
-      });
-      await upsertCommunicationEvent(tx, {
-        orgId: organization.id,
-        leadId: lead.id,
-        contactId: lead.customerId,
-        conversationId: lead.conversationState?.id || null,
-        messageId: message.id,
-        type: "INBOUND_SMS_RECEIVED",
-        channel: "SMS",
-        occurredAt: now,
-        summary: "Inbound SMS received",
-        metadataJson: {
-          body,
-          fromNumberE164: fromNumber,
-          toNumberE164: toNumber,
-        },
-        provider: "TWILIO",
-        providerStatus: "delivered",
-        idempotencyKey: buildCommunicationIdempotencyKey(
-          "sms-inbound",
-          organization.id,
-          lead.id,
-          body,
-          now.toISOString(),
-        ),
-      });
-      await tx.organizationUsage.upsert({
-        where: { orgId_periodStart: { orgId: organization.id, periodStart } },
-        create: {
-          orgId: organization.id,
-          periodStart,
-          smsReceivedCount: 1,
-          smsCostEstimateCents,
-        },
-        update: {
-          smsReceivedCount: { increment: 1 },
-          smsCostEstimateCents: { increment: smsCostEstimateCents },
-        },
-      });
+    await upsertCommunicationEvent(tx, {
+      orgId: organization.id,
+      leadId: inboundLead.id,
+      contactId: inboundLead.customerId,
+      conversationId: inboundLead.conversationState?.id || null,
+      messageId: message.id,
+      type: "INBOUND_SMS_RECEIVED",
+      channel: "SMS",
+      occurredAt: now,
+      summary: "Inbound SMS received",
+      metadataJson: { body, fromNumberE164: fromNumber, toNumberE164: toNumber },
+      provider: "TWILIO",
+      providerMessageSid: messageSid,
+      providerStatus: "delivered",
+      idempotencyKey: messageSid
+        ? buildCommunicationIdempotencyKey("sms-inbound", organization.id, messageSid)
+        : buildCommunicationIdempotencyKey("sms-inbound", organization.id, inboundLead.id, body, now.toISOString()),
     });
-    shouldAdvanceConversation = true;
-  }
+    await tx.organizationUsage.upsert({
+      where: { orgId_periodStart: { orgId: organization.id, periodStart } },
+      create: {
+        orgId: organization.id,
+        periodStart,
+        smsReceivedCount: 1,
+        smsCostEstimateCents,
+      },
+      update: {
+        smsReceivedCount: { increment: 1 },
+        smsCostEstimateCents: { increment: smsCostEstimateCents },
+      },
+    });
+    return inboundLead;
+  });
 
+  if (!lead) return twimlOk();
+  const complianceKeyword = optOutType || parseSmsComplianceKeyword(body);
   if (complianceKeyword) {
     const smsConsentBeforeKeyword =
       complianceKeyword === "START"
@@ -467,39 +392,37 @@ async function handleBusinessInbound(req: Request) {
       bizPhone: organization.phone || twilioConfig.phoneNumber || toNumber,
     });
 
-    if (shouldAdvanceConversation) {
-      try {
-        await applyComplianceKeyword({
+    try {
+      await applyComplianceKeyword({
+        orgId: organization.id,
+        leadId: lead.id,
+        customerId: lead.customerId,
+        phoneE164: fromNumber,
+        keyword: complianceKeyword,
+        body,
+        occurredAt: now,
+        wasOptedOut:
+          lead.status === "DNC" ||
+          smsConsentBeforeKeyword?.status === "OPTED_OUT",
+      });
+      if (!optOutType) {
+        await recordComplianceAutoReply({
           orgId: organization.id,
           leadId: lead.id,
-          customerId: lead.customerId,
-          phoneE164: fromNumber,
-          keyword: complianceKeyword,
-          body,
-          occurredAt: now,
-          wasOptedOut:
-            lead.status === "DNC" ||
-            smsConsentBeforeKeyword?.status === "OPTED_OUT",
-        });
-        if (!optOutType) {
-          await recordComplianceAutoReply({
-            orgId: organization.id,
-            leadId: lead.id,
-            contactId: lead.customerId,
-            conversationId: lead.conversationState?.id || null,
-            fromNumberE164: toNumber,
-            toNumberE164: fromNumber,
-            body: complianceReply,
-          });
-        }
-      } catch (error) {
-        console.error("[twilio:sms] compliance keyword handler failed", {
-          orgId: organization.id,
-          leadId: lead.id,
-          keyword: complianceKeyword,
-          error: error instanceof Error ? error.message : "unknown",
+          contactId: lead.customerId,
+          conversationId: lead.conversationState?.id || null,
+          fromNumberE164: toNumber,
+          toNumberE164: fromNumber,
+          body: complianceReply,
         });
       }
+    } catch (error) {
+      console.error("[twilio:sms] compliance keyword handler failed", {
+        orgId: organization.id,
+        leadId: lead.id,
+        keyword: complianceKeyword,
+        error: error instanceof Error ? error.message : "unknown",
+      });
     }
 
     if (optOutType) {
@@ -509,43 +432,42 @@ async function handleBusinessInbound(req: Request) {
     return twimlMessage(complianceReply);
   }
 
-  if (shouldAdvanceConversation) {
-    if (
-      organization.portalVertical === "HOMEBUILDER" &&
-      messageSid &&
-      isEmailDeliveryConfigured()
-    ) {
-      try {
-        const base = getConfiguredBaseUrl();
-        const recipients = await journeyOwnerEmails(organization.id);
-        if (base && recipients.length)
-          await sendEmail({
-            to: recipients.join(","),
-            subject: "A homebuyer replied",
-            text: `A new reply is in your TieGui inbox: ${base}/app/inbox?leadId=${encodeURIComponent(lead.id)}`,
-            idempotencyKey: `buyer-inbound/${organization.id}/${messageSid}`,
-          });
-      } catch {
-        console.warn(
-          "[twilio:sms] builder reply email could not be delivered",
-          { orgId: organization.id },
-        );
-      }
-    }
+  if (
+    organization.portalVertical === "HOMEBUILDER" &&
+    messageSid &&
+    isEmailDeliveryConfigured()
+  ) {
     try {
-      await handleConversationalSmsInbound({
-        orgId: organization.id,
-        leadId: lead.id,
-        inboundBody: body,
-        toNumberE164: toNumber,
-      });
-    } catch (error) {
-      console.error("[twilio:sms] conversational handler failed", {
-        orgId: organization.id,
-        leadId: lead.id,
-        error: error instanceof Error ? error.message : "unknown",
-      });
+      const base = getConfiguredBaseUrl();
+      const recipients = await journeyOwnerEmails(organization.id);
+      if (base && recipients.length)
+        await sendEmail({
+          to: recipients.join(","),
+          subject: "A homebuyer replied",
+          text: `A new reply is in your TieGui inbox: ${base}/app/inbox?leadId=${encodeURIComponent(lead.id)}`,
+          idempotencyKey: `buyer-inbound/${organization.id}/${messageSid}`,
+        });
+    } catch {
+      console.warn(
+        "[twilio:sms] builder reply email could not be delivered",
+        { orgId: organization.id },
+      );
     }
+  }
+  try {
+    await handleConversationalSmsInbound({
+      orgId: organization.id,
+      leadId: lead.id,
+      inboundBody: body,
+      toNumberE164: toNumber,
+      inboundMessageSid: messageSid,
+    });
+  } catch (error) {
+    console.error("[twilio:sms] conversational handler failed", {
+      orgId: organization.id,
+      leadId: lead.id,
+      error: error instanceof Error ? error.message : "unknown",
+    });
   }
 
   return twimlOk();

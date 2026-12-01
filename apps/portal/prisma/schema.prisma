@@ -501,6 +501,7 @@ model SmsDispatchQueue {
   toNumberE164   String
   body           String
   sendAfterAt    DateTime
+  replyToMessageSid String?
   status         MessageStatus   @default(QUEUED)
   attemptCount   Int             @default(0)
   lastError      String?

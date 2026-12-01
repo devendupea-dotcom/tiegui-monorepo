@@ -195,6 +195,7 @@ export async function sendConversationMessage(input: {
   body: string;
   messageType: "AUTOMATION" | "SYSTEM_NUDGE" | "MANUAL";
   allowWhenStopped?: boolean;
+  replyToMessageSid?: string | null;
 }) {
   if (!input.allowWhenStopped) {
     const smsBlock = await getSmsSendBlockState({
@@ -229,6 +230,9 @@ export async function sendConversationMessage(input: {
     fromNumberE164: input.organization.smsFromNumberE164 || null,
     toNumberE164: input.lead.phoneE164,
     body: text,
+    compliance: input.replyToMessageSid
+      ? { leadId: input.lead.id, replyToMessageSid: input.replyToMessageSid }
+      : undefined,
   });
 
   if (outbound.suppressed) {
@@ -327,6 +331,7 @@ export async function queueConversationReply(input: {
   body: string;
   messageType: "AUTOMATION" | "SYSTEM_NUDGE" | "MANUAL";
   fallbackFromNumberE164?: string | null;
+  replyToMessageSid?: string | null;
   delayMinutes?: number;
   sendAfterAt?: Date;
 }) {
@@ -380,6 +385,7 @@ export async function queueConversationReply(input: {
     toNumberE164: input.lead.phoneE164,
     body: text,
     sendAfterAt,
+    replyToMessageSid: input.replyToMessageSid,
   });
 
   return { ok: true as const, status: "QUEUED" as MessageStatus, sendAfterAt };

@@ -205,10 +205,11 @@ async function reserveConversationalSmsAiQuota(input: { orgId: string; estimated
 
   const periodStart = startOfUtcMonth(new Date());
 
-  await prisma.aiUsage.upsert({
+  const usageRow = await prisma.aiUsage.upsert({
     where: { orgId_periodStart: { orgId: input.orgId, periodStart } },
     create: { orgId: input.orgId, periodStart },
     update: {},
+    select: { id: true },
   });
 
   const monthlyBudget = organization.aiMonthlyBudgetCents || 0;
@@ -220,8 +221,8 @@ async function reserveConversationalSmsAiQuota(input: { orgId: string; estimated
       SET "requestsCount" = "requestsCount" + 1,
           "estimatedCostCents" = "estimatedCostCents" + ${input.estimatedCostCents},
           "updatedAt" = CURRENT_TIMESTAMP
-      WHERE "orgId" = ${input.orgId}
-        AND "periodStart" = ${periodStart}
+      WHERE "id" = ${usageRow.id}
+        AND "orgId" = ${input.orgId}
         AND ("estimatedCostCents" + ${input.estimatedCostCents}) <= ${monthlyBudget};
     `;
 

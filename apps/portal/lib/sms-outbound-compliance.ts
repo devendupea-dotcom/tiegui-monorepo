@@ -4,6 +4,7 @@ import type {
   SmsConsentSource,
 } from "@prisma/client";
 import { normalizeE164 } from "@/lib/phone";
+import { parseSmsComplianceKeyword } from "@/lib/sms-compliance";
 import { prisma } from "@/lib/prisma";
 import { getSmsConsentState, type SmsConsentState } from "@/lib/sms-consent";
 
@@ -53,6 +54,8 @@ export type SmsOutboundComplianceDecision =
 type SmsOutboundComplianceClient =
   | Pick<PrismaClient, "smsConsent" | "lead" | "message">
   | Pick<Prisma.TransactionClient, "smsConsent" | "lead" | "message">;
+
+const AUTOMATED_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const ACCEPTED_EXPLICIT_OPT_IN_SOURCES = new Set<SmsConsentSource>([
   "TWILIO_START",
@@ -153,6 +156,7 @@ export async function canSendSms(input: {
   legacyLeadStatus?: string | null;
   requiresExplicitOptIn?: boolean;
   allowCustomerInitiatedReply?: boolean;
+  automatedReply?: { messageSid: string; fromNumberE164: string };
 }): Promise<SmsOutboundComplianceDecision> {
   const audience = input.audience || "CUSTOMER";
   const useCase =
@@ -230,8 +234,8 @@ export async function canSendSms(input: {
       client,
       orgId: input.orgId,
       phoneE164: normalizedToNumberE164,
-      leadId: input.leadId,
-      legacyLeadStatus: input.legacyLeadStatus,
+      leadId: input.automatedReply ? null : input.leadId,
+      legacyLeadStatus: input.automatedReply ? null : input.legacyLeadStatus,
     }))
   ) {
     return block({
@@ -248,20 +252,33 @@ export async function canSendSms(input: {
   if ((input.requiresExplicitOptIn ?? true) && consent.status !== "OPTED_IN") {
     // A provider-backed customer text permits a conversational reply, without
     // changing their consent record or granting permission for marketing.
-    if (useCase === "CONVERSATIONAL" && input.allowCustomerInitiatedReply) {
-      const inbound = await client.message.findFirst({
-        where: {
-          orgId: input.orgId,
-          fromNumberE164: normalizedToNumberE164,
-          direction: "INBOUND",
-          provider: "TWILIO",
-          providerMessageSid: { not: null },
-          ...(input.leadId ? { leadId: input.leadId } : {}),
-        },
-        orderBy: { createdAt: "desc" },
-        select: { body: true },
-      });
-      if (inbound?.body.trim() && !/^(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT|REVOKE|OPTOUT|HELP|INFO)\b/i.test(inbound.body.trim())) {
+    if (useCase === "CONVERSATIONAL" && (input.allowCustomerInitiatedReply || input.automatedReply)) {
+      const proof = input.automatedReply;
+      const sender = proof ? normalizeE164(proof.fromNumberE164) : null;
+      const canLookUpInbound = !proof || Boolean(input.leadId && sender && proof.messageSid.trim());
+      const inbound = canLookUpInbound
+        ? await client.message.findFirst({
+            where: {
+              orgId: input.orgId,
+              fromNumberE164: normalizedToNumberE164,
+              direction: "INBOUND",
+              provider: "TWILIO",
+              providerMessageSid: { not: null },
+              ...(input.leadId ? { leadId: input.leadId } : {}),
+              ...(sender ? { toNumberE164: sender } : {}),
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            select: { body: true, providerMessageSid: true, createdAt: true },
+          })
+        : null;
+      const ageMs = proof && inbound ? Date.now() - inbound.createdAt.getTime() : NaN;
+      const matchesFreshInbound = !proof || (
+        inbound?.providerMessageSid === proof.messageSid && ageMs >= 0 && ageMs <= AUTOMATED_REPLY_WINDOW_MS
+      );
+      const inboundBody = inbound?.body.trim() || "";
+      const isControlText = /^(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT|REVOKE|OPTOUT|HELP|INFO)\b/i.test(inboundBody)
+        || (proof && parseSmsComplianceKeyword(inboundBody));
+      if (matchesFreshInbound && inboundBody && !isControlText) {
         return allow({
           audience,
           useCase,
