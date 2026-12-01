@@ -1362,14 +1362,14 @@ export default function UnifiedInbox({
     : withOrgQuery("/app/calendar?quickAction=schedule");
 
   return (
-    <section className="card inbox-card">
+    <section className="card inbox-card" data-workspace-no-fade>
       <div className="inbox-card-head">
         <div className="stack-cell">
           <h1>{copy.title}</h1>
-          <p className="muted">{copy.subtitle}</p>
-          <p className="form-status" style={{ marginTop: 8 }}>
-            {workspaceMessagingNotice}
-          </p>
+          <p className="muted inbox-intro">{copy.subtitle}</p>
+          {workspaceMessagingNotice ? (
+            <p className="form-status inbox-workspace-notice">{workspaceMessagingNotice}</p>
+          ) : null}
         </div>
         {!isNarrow ? (
           <Link className="btn secondary" href={jobHref}>
@@ -1412,6 +1412,22 @@ export default function UnifiedInbox({
           {(!isNarrow || view === "list") && (
             <section className="unified-inbox-panel unified-inbox-list">
               <header className="unified-inbox-panel-header">
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  inputMode="search"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  className="unified-inbox-search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  maxLength={80}
+                  placeholder={sentLane ? (es ? "Buscar mensajes enviados" : "Search sent texts") : copy.searchPlaceholder}
+                  aria-label={copy.searchAria}
+                />
                 <div className="stack-cell" style={{ gap: 8 }}>
                   <div className="unified-inbox-panel-title">
                     <strong>{copy.conversations}</strong>
@@ -1421,8 +1437,7 @@ export default function UnifiedInbox({
                     </span>
                   </div>
                   {lane !== "sent" && (
-                    <label className="muted">
-                      {locale.startsWith("es") ? "Más reciente primero · " : "Newest first · "}
+                    <label className="muted inbox-activity-type">
                       <select
                         aria-label={locale.startsWith("es") ? "Tipo de actividad" : "Activity type"}
                         value={activityChannel}
@@ -1476,22 +1491,6 @@ export default function UnifiedInbox({
                     </button>
                   </div>
                 </div>
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  inputMode="search"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  enterKeyHint="search"
-                  className="unified-inbox-search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  maxLength={80}
-                  placeholder={sentLane ? (es ? "Buscar mensajes enviados" : "Search sent texts") : copy.searchPlaceholder}
-                  aria-label={copy.searchAria}
-                />
               </header>
 
               <div className="unified-inbox-panel-scroll" ref={conversationScrollRef} aria-busy={listPending}>

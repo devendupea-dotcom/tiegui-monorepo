@@ -581,6 +581,7 @@
     "laneLabel": "Lead queues",
     "searchLabel": "Search",
     "searchPlaceholder": "Name, phone, or job location",
+    "seedReview": "Test / Seed Review",
     "filtersLabel": "Filters",
     "resultsLabel": "Lead results",
     "resultRange": "Showing {from}–{to} of {total} leads",

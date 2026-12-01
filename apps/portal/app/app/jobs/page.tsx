@@ -673,11 +673,11 @@ export default async function JobsPage(props: {
     t(`priority.${value.toLowerCase()}` as never);
 
   return (
-    <div className="lead-workspace">
+    <div className="lead-workspace" data-workspace-no-fade>
       <header className="lead-workspace-head">
         <p className="fieldboard-kicker">{t("jobs.queueKicker")}</p>
         <h1>{t("jobs.queueTitle")}</h1>
-        <p className="muted">{t("jobs.queueIntro")}</p>
+        <p className="muted lead-workspace-intro">{t("jobs.queueIntro")}</p>
         {error === "spam-confirmation" ? (
           <p role="alert">{spamBlockMessage}</p>
         ) : null}
@@ -687,7 +687,7 @@ export default async function JobsPage(props: {
           <p className="form-status">{t("jobs.spamBlocked")}</p>
         ) : null}
       </header>
-      <details className="lead-workspace-tools">
+      <details className="lead-workspace-tools lead-job-tools">
         <summary>{t("jobs.jobTools")}</summary>
         <div className="quick-links">
           <Link
@@ -740,7 +740,7 @@ export default async function JobsPage(props: {
             {t("jobs.lanes.spam")} ({spamReviewCount})
           </Link>
           <Link
-            className={`btn ${lane === "all" ? "primary" : "secondary"}`}
+            className={`btn lead-lane-extra ${lane === "all" ? "primary" : "secondary"}`}
             href={buildJobsHref({
               lane: "all",
               openOnly: "0",
@@ -750,10 +750,10 @@ export default async function JobsPage(props: {
           >
             {t("jobs.lanes.all")} ({allCount})
           </Link>
-          <Link className={`btn ${lane === "seed" ? "primary" : "secondary"}`}
+          <Link className={`btn lead-lane-extra ${lane === "seed" ? "primary" : "secondary"}`}
             href={buildJobsHref({ lane: "seed", openOnly: "0" })}
             scroll={false} aria-current={lane === "seed" ? "page" : undefined}>
-            Test / Seed Review ({seedIds.size})
+            {t("jobs.seedReview")} ({seedIds.size})
           </Link>
         </nav>
         <p className="muted lead-lane-help">
@@ -765,17 +765,6 @@ export default async function JobsPage(props: {
               ? t("jobs.laneHelp.all")
               : null}
         </p>
-
-        <nav className="quick-links lead-queue-shortcuts" aria-label={t("jobs.queueShortcuts")}>
-          <Link className={`btn ${dueOnly ? "primary" : "secondary"}`} aria-current={dueOnly ? "true" : undefined} prefetch={false}
-            href={buildJobsHref({ due: dueOnly ? "" : "1" })}>
-            {t("jobs.dueOnly")}
-          </Link>
-          <Link className={`btn ${priority === "HIGH" ? "primary" : "secondary"}`} aria-current={priority === "HIGH" ? "true" : undefined} prefetch={false}
-            href={buildJobsHref({ priority: priority === "HIGH" ? "" : "HIGH" })}>
-            {priorityLabel("HIGH")}
-          </Link>
-        </nav>
 
         <form
           key={buildJobsHref({})}
@@ -801,60 +790,83 @@ export default async function JobsPage(props: {
               {t("jobs.searchLabel")}
             </button>
           </div>
-          <details className="lead-workspace-tools">
-            <summary>{t("jobs.filtersLabel")}</summary>
-            <div className="filters">
-              <label>
-                {t("jobs.statusLabel")}
-                <select name="status" defaultValue={status}>
-                  <option value="">All</option>
-                  {leadStatusOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {statusLabel(option)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                {t("jobs.priorityLabel")}
-                <select name="priority" defaultValue={priority}>
-                  <option value="">All</option>
-                  {leadPriorityOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {priorityLabel(option)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                {t("jobs.openOnlyLabel")}
-                <select name="openOnly" defaultValue={openOnly}>
-                  <option value="1">{t("jobs.yes")}</option>
-                  <option value="0">{t("jobs.no")}</option>
-                </select>
-              </label>
-
-              <Link
-                className="btn secondary"
-                href={buildJobsHref({
-                  status: "",
-                  priority: "",
-                  lane: "pipeline",
-                  openOnly: "1",
-                  q: "",
-                  due: "",
-                })}
-                scroll={false}
-              >
-                {t("jobs.reset")}
+          <div className="lead-search-refine">
+            <nav className="quick-links lead-queue-shortcuts" aria-label={t("jobs.queueShortcuts")}>
+              <Link className={`btn ${dueOnly ? "primary" : "secondary"}`} aria-current={dueOnly ? "true" : undefined} prefetch={false}
+                href={buildJobsHref({ due: dueOnly ? "" : "1" })}>
+                {t("jobs.dueOnly")}
               </Link>
-              <button className="btn secondary" type="submit">
-                {t("jobs.apply")}
-              </button>
-            </div>
-          </details>
+              <Link className={`btn lead-queue-high ${priority === "HIGH" ? "primary" : "secondary"}`} aria-current={priority === "HIGH" ? "true" : undefined} prefetch={false}
+                href={buildJobsHref({ priority: priority === "HIGH" ? "" : "HIGH" })}>
+                {priorityLabel("HIGH")}
+              </Link>
+            </nav>
+            <details className="lead-workspace-tools lead-queue-filters">
+              <summary>
+                {t("jobs.filtersLabel")}
+                {status || priority ? <span className="lead-filter-count">{Number(Boolean(status)) + Number(Boolean(priority))}</span> : null}
+              </summary>
+              <nav className="lead-mobile-extra-queues" aria-label={t("jobs.laneLabel")}>
+                <Link aria-current={lane === "all" ? "page" : undefined} href={buildJobsHref({ lane: "all", openOnly: "0" })} scroll={false}>
+                  {t("jobs.lanes.all")} ({allCount})
+                </Link>
+                <Link aria-current={lane === "seed" ? "page" : undefined} href={buildJobsHref({ lane: "seed", openOnly: "0" })} scroll={false}>
+                  {t("jobs.seedReview")} ({seedIds.size})
+                </Link>
+              </nav>
+              <div className="filters">
+                <label>
+                  {t("jobs.statusLabel")}
+                  <select name="status" defaultValue={status}>
+                    <option value="">All</option>
+                    {leadStatusOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {statusLabel(option)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  {t("jobs.priorityLabel")}
+                  <select name="priority" defaultValue={priority}>
+                    <option value="">All</option>
+                    {leadPriorityOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {priorityLabel(option)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  {t("jobs.openOnlyLabel")}
+                  <select name="openOnly" defaultValue={openOnly}>
+                    <option value="1">{t("jobs.yes")}</option>
+                    <option value="0">{t("jobs.no")}</option>
+                  </select>
+                </label>
+
+                <Link
+                  className="btn secondary"
+                  href={buildJobsHref({
+                    status: "",
+                    priority: "",
+                    lane: "pipeline",
+                    openOnly: "1",
+                    q: "",
+                    due: "",
+                  })}
+                  scroll={false}
+                >
+                  {t("jobs.reset")}
+                </Link>
+                <button className="btn secondary" type="submit">
+                  {t("jobs.apply")}
+                </button>
+              </div>
+            </details>
+          </div>
         </form>
       </section>
 
@@ -862,7 +874,7 @@ export default async function JobsPage(props: {
         className="lead-workspace-results"
         aria-label={t("jobs.resultsLabel")}
       >
-        <p className="fieldboard-kicker">
+        <p className="fieldboard-kicker lead-results-count">
           {pageResults.total ? visibleRange : t("jobs.resultCount", { count: 0 })}
         </p>
         {lane === "seed" ? (
@@ -939,6 +951,12 @@ export default async function JobsPage(props: {
                 const overdue = Boolean(
                   job.nextFollowUpAt && isOverdueFollowUp(job.nextFollowUpAt),
                 );
+                const spam = isSpam(job.id);
+                const conversationHref = spam ? withOrgQuery(
+                  `/app/inbox?leadId=${encodeURIComponent(job.id)}`,
+                  scope.orgId,
+                  scope.internalUser,
+                ) : null;
                 return (
                   <LeadQueueCard
                     key={job.id}
@@ -1017,67 +1035,31 @@ export default async function JobsPage(props: {
                         ) : null}
                       </>
                     }
-                    actions={
+                    action={
+                      conversationHref ? (
+                        <Link className="btn primary" href={conversationHref} prefetch={false}>{t("jobs.openConversation")}</Link>
+                      ) : job.workflowAction.external ? (
+                        <a className="btn primary" href={job.workflowAction.href}>{job.workflow.nextAction.label}</a>
+                      ) : (
+                        <Link className="btn primary" href={job.workflowAction.href} prefetch={false}>{job.workflow.nextAction.label}</Link>
+                      )
+                    }
+                    secondaryActions={
                       <>
-                        {job.workflowAction.external ? (
-                          <a
-                            className="btn primary"
-                            href={job.workflowAction.href}
-                          >
-                            {job.workflow.nextAction.label}
-                          </a>
-                        ) : (
-                          <Link
-                            className="btn primary"
-                            href={job.workflowAction.href}
-                          >
-                            {job.workflow.nextAction.label}
-                          </Link>
-                        )}
                         {job.operationalJobHref ? (
-                          <Link
-                            className="btn secondary"
-                            href={job.operationalJobHref}
-                          >
+                          <Link className="btn secondary" href={job.operationalJobHref} prefetch={false}>
                             {t("buttons.openOperationalJob")}
                           </Link>
                         ) : null}
-                        {isSpam(job.id) ? (
-                          <>
-                            <Link
-                              className="btn secondary"
-                              href={withOrgQuery(
-                                `/app/inbox?leadId=${encodeURIComponent(job.id)}`,
-                                scope.orgId,
-                                scope.internalUser,
-                              )}
-                            >
-                              {t("jobs.openConversation")}
-                            </Link>
-                            <form action={blockSpamLeadFromListAction}>
-                              <input
-                                type="hidden"
-                                name="leadId"
-                                value={job.id}
-                              />
-                              <input
-                                type="hidden"
-                                name="orgId"
-                                value={scope.orgId}
-                              />
-                              <input
-                                type="hidden"
-                                name="returnPath"
-                                value={buildJobsHref({ page: String(pageResults.page) })}
-                              />
-                              <ConfirmSpamSubmit message={spamBlockMessage}
-                                style={{
-                                  borderColor: "#b91c1c",
-                                  color: "#b91c1c",
-                                }}
-                              >{t("jobs.blockSpam")}</ConfirmSpamSubmit>
-                            </form>
-                          </>
+                        {spam ? (
+                          <form action={blockSpamLeadFromListAction}>
+                            <input type="hidden" name="leadId" value={job.id} />
+                            <input type="hidden" name="orgId" value={scope.orgId} />
+                            <input type="hidden" name="returnPath" value={buildJobsHref({ page: String(pageResults.page) })} />
+                            <ConfirmSpamSubmit message={spamBlockMessage} style={{ borderColor: "#b91c1c", color: "#b91c1c" }}>
+                              {t("jobs.blockSpam")}
+                            </ConfirmSpamSubmit>
+                          </form>
                         ) : null}
                       </>
                     }
@@ -1106,7 +1088,7 @@ export default async function JobsPage(props: {
                     return (
                       <tr key={job.id}>
                         <td>
-                          <Link className="table-link" href={job.overviewHref}>
+                          <Link className="table-link" href={job.overviewHref} prefetch={false}>
                             {job.contactName ||
                               job.businessName ||
                               job.phoneE164}
@@ -1158,7 +1140,7 @@ export default async function JobsPage(props: {
                             <div style={{ marginTop: 6 }}>
                               <Link
                                 className="table-link"
-                                href={job.operationalJobHref}
+                                href={job.operationalJobHref} prefetch={false}
                               >
                                 {t("jobs.workspaceOperational")}
                               </Link>
@@ -1245,7 +1227,7 @@ export default async function JobsPage(props: {
                             ) : (
                               <Link
                                 className="table-link"
-                                href={job.workflowAction.href}
+                                href={job.workflowAction.href} prefetch={false}
                               >
                                 {job.workflow.nextAction.label}
                               </Link>

@@ -581,6 +581,7 @@
     "laneLabel": "Listas de leads",
     "searchLabel": "Buscar",
     "searchPlaceholder": "Nombre, teléfono o ubicación",
+    "seedReview": "Pruebas y datos de ejemplo",
     "filtersLabel": "Filtros",
     "resultsLabel": "Resultados de leads",
     "resultRange": "Mostrando {from}–{to} de {total} contactos",

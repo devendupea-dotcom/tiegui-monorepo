@@ -457,3 +457,246 @@
   cursor: pointer;
 }
 .portal-shell[data-workspace-appearance] .po-order-link:focus-visible { outline-offset: 3px; }
+
+/* On phones, keep the lead list above the fold and make each row scannable. */
+.lead-mobile-extra-queues {
+  display: none;
+}
+.lead-search-refine {
+  display: grid;
+  gap: 6px;
+}
+.lead-filter-count {
+  margin-inline-start: 6px;
+  font-weight: 700;
+}
+@media (max-width: 600px) {
+  .portal-shell .lead-workspace {
+    gap: 10px;
+  }
+  .portal-shell .lead-workspace .lead-workspace-head {
+    padding: 2px 0 7px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    box-shadow: none;
+  }
+  .portal-shell .lead-workspace .lead-workspace-head h1 {
+    font-size: 1.85rem;
+    line-height: 1.1;
+    margin: 0;
+  }
+  .lead-workspace-head > .fieldboard-kicker,
+  .lead-workspace-intro,
+  .lead-lanes .lead-lane-extra:not([aria-current]),
+  .lead-queue-shortcuts .lead-queue-high {
+    display: none;
+  }
+  .lead-workspace .lead-job-tools {
+    order: 1;
+  }
+  .portal-shell .lead-workspace .lead-lanes {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+    background: var(--surface);
+  }
+  .lead-search-refine {
+    display: flex;
+    align-items: start;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .portal-shell .lead-workspace .lead-queue-shortcuts {
+    display: flex;
+    width: auto;
+    margin: 0;
+  }
+  .portal-shell .lead-workspace .lead-queue-shortcuts .btn {
+    width: auto;
+    padding: 6px 10px;
+    font-size: .84rem;
+    box-shadow: none;
+  }
+  .portal-shell .lead-workspace .lead-queue-shortcuts .lead-queue-high {
+    display: none;
+  }
+  .lead-queue-filters[open] {
+    flex: 1 0 100%;
+  }
+  .portal-shell .lead-queue-filters > summary,
+  .portal-shell .lead-queue-details > summary {
+    min-height: 44px;
+    line-height: 22px;
+    padding: 11px 0;
+  }
+  .lead-mobile-extra-queues {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    padding-block-end: 6px;
+  }
+  .lead-mobile-extra-queues a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--table-link);
+    text-decoration: underline;
+  }
+  .portal-shell .lead-workspace-results .lead-results-count {
+    margin: 0;
+    font: 550 0.84rem/1.4 var(--font-body, sans-serif);
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--text-muted);
+  }
+  .portal-shell .lead-queue-list.mobile-list-cards {
+    gap: 0;
+  }
+  .portal-shell .lead-queue-list .lead-queue-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1px 10px;
+    padding: 10px 2px 3px;
+    border: 0;
+    border-block-end: 1px solid var(--workspace-line);
+    border-radius: 0;
+    background: transparent;
+    min-width: 0;
+  }
+  .lead-queue-card-head,
+  .lead-follow-up,
+  .lead-queue-details[open] {
+    grid-column: 1/-1;
+  }
+  .portal-shell .lead-queue-card-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    align-items: start;
+    gap: 8px;
+  }
+  .portal-shell .lead-queue-card-head .status-pill {
+    max-width: min(125px, 32vw);
+    padding: 4px 7px;
+    border: 0;
+    border-radius: 5px;
+    font-size: .75rem;
+    font-weight: 650;
+    line-height: 1.25;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--text);
+  }
+  .lead-queue-identity {
+    min-width: 0;
+  }
+  .portal-shell .lead-queue-name {
+    display: inline-block;
+    padding-block: 3px;
+    font-size: 1.05rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .portal-shell .lead-queue-card-head .muted,
+  .portal-shell .lead-queue-card .lead-follow-up {
+    margin: 1px 0 3px;
+    font-size: .82rem;
+    line-height: 1.35;
+  }
+  .portal-shell .lead-queue-card .lead-queue-actions {
+    align-self: center;
+    min-width: 0;
+  }
+  .portal-shell .lead-queue-card .lead-queue-actions .btn {
+    min-height: 44px;
+    padding: 5px 4px 5px 0;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    box-shadow: none;
+    color: var(--table-link);
+    font-size: .86rem;
+    font-weight: 700;
+    text-align: start;
+  }
+  .portal-shell .lead-queue-card .lead-queue-actions .btn::after {
+    content: "";
+    flex: 0 0 6px;
+    width: 6px;
+    height: 6px;
+    margin-inline: 7px 3px;
+    border-block-start: 1.5px solid currentColor;
+    border-inline-end: 1.5px solid currentColor;
+    transform: rotate(45deg);
+  }
+  .portal-shell .lead-queue-card .lead-queue-actions .btn:active {
+    color: var(--text);
+    background: var(--surface-soft);
+  }
+  .portal-shell .lead-queue-card .lead-queue-details {
+    border-top: 0;
+    min-width: 0;
+    justify-self: end;
+  }
+  .portal-shell .lead-queue-details[open] {
+    justify-self: stretch;
+  }
+}
+
+/* Let the inbox and daily brief use the same short-header rhythm as Leads. */
+.portal-shell .inbox-workspace-notice {
+  margin-block-start: 4px;
+}
+@media (max-width: 600px) {
+  .portal-shell .inbox-card .inbox-card-head {
+    padding: 2px 0 7px;
+    border: 0;
+  }
+  .portal-shell .inbox-card .inbox-card-head h1 {
+    font-size: 1.85rem;
+    line-height: 1.1;
+    margin: 0;
+  }
+  .inbox-intro {
+    display: none;
+  }
+  .portal-shell .unified-inbox-list .unified-inbox-panel-header {
+    padding: 6px 0;
+    gap: 8px;
+  }
+  .portal-shell .unified-inbox-list .unified-inbox-search {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+  .portal-shell .inbox-card .unified-inbox-panel-title {
+    margin-block: 1px;
+  }
+  .portal-shell .inbox-card .inbox-filter-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .portal-shell .inbox-card .inbox-filter-controls .btn {
+    min-height: 44px;
+    padding: 6px 9px;
+    box-shadow: none;
+  }
+  .portal-shell .inbox-activity-type select {
+    min-height: 44px;
+    max-width: 100%;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace {
+    gap: 16px;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-heading {
+    padding: 14px;
+    border-radius: 12px;
+    background: #192e28;
+    gap: 9px;
+  }
+  .portal-shell .today-workspace .today-site-sketch,
+  .portal-shell .today-workspace .today-subtitle {
+    display: none;
+  }
+  .portal-shell .today-workspace .today-heading h1 {
+    font-size: clamp(1.75rem, 7vw, 2.4rem);
+    line-height: 1.1;
+  }
+}

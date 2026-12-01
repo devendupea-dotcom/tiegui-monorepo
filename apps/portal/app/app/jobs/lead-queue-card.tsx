@@ -10,7 +10,8 @@ export default function LeadQueueCard({
   overdue,
   detailsLabel,
   details,
-  actions,
+  action,
+  secondaryActions,
 }: {
   name: string;
   href: string;
@@ -20,13 +21,14 @@ export default function LeadQueueCard({
   overdue: boolean;
   detailsLabel: string;
   details: ReactNode;
-  actions: ReactNode;
+  action: ReactNode;
+  secondaryActions?: ReactNode;
 }) {
   return (
-    <li className="lead-queue-card">
+    <li className={`lead-queue-card${overdue ? " lead-queue-overdue" : ""}`}>
       <div className="lead-queue-card-head">
-        <div>
-          <Link className="lead-queue-name" href={href}>
+        <div className="lead-queue-identity">
+          <Link className="lead-queue-name" href={href} prefetch={false}>
             {name}
           </Link>
           {context && <p className="muted">{context}</p>}
@@ -38,10 +40,13 @@ export default function LeadQueueCard({
           {followUp}
         </p>
       )}
-      <div className="lead-queue-actions">{actions}</div>
+      <div className="lead-queue-actions">{action}</div>
       <details className="lead-queue-details">
         <summary>{detailsLabel}</summary>
-        <div className="stack-cell">{details}</div>
+        <div className="stack-cell">
+          {details}
+          {secondaryActions}
+        </div>
       </details>
     </li>
   );
