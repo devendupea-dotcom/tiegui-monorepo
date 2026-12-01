@@ -26,13 +26,13 @@ type SendSmsInput = {
   fromNumberE164?: string | null;
   toNumberE164: string;
   body: string;
-  allowPendingA2P?: boolean;
   compliance?: {
     audience?: SmsOutboundAudience;
     useCase?: SmsOutboundUseCase;
     leadId?: string | null;
     legacyLeadStatus?: string | null;
     requiresExplicitOptIn?: boolean;
+    allowCustomerInitiatedReply?: boolean;
   };
 };
 
@@ -144,8 +144,7 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     };
   }
 
-  const canSendForStatus = twilioConfig.status === "ACTIVE" || input.allowPendingA2P === true;
-  if (!canSendForStatus) {
+  if (twilioConfig.status !== "ACTIVE") {
     return {
       providerMessageSid: null,
       status: "FAILED",
@@ -168,6 +167,7 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     leadId: input.compliance?.leadId,
     legacyLeadStatus: input.compliance?.legacyLeadStatus,
     requiresExplicitOptIn: input.compliance?.requiresExplicitOptIn,
+    allowCustomerInitiatedReply: input.compliance?.allowCustomerInitiatedReply,
   });
 
   if (!compliance.allowed) {

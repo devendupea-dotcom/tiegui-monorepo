@@ -28,9 +28,14 @@ type PurchaseOrdersManagerProps = {
   initialJobId: string | null;
 };
 
+type RegisterSummary = { totalCount: number; draftCount: number; sentCount: number; totalOpen: number };
+const emptyRegisterSummary: RegisterSummary = { totalCount: 0, draftCount: 0, sentCount: 0, totalOpen: 0 };
+
 type PurchaseOrdersResponse = {
   ok?: boolean;
   purchaseOrders?: PurchaseOrderListItem[];
+  pagination?: { page: number; lastPage: number };
+  summary?: RegisterSummary;
   error?: string;
 } | null;
 
@@ -367,6 +372,7 @@ function buildScopedQuery(input: {
   search: string;
   status: string;
   jobId: string;
+  page?: number;
 }): string {
   const params = new URLSearchParams();
   if (input.internalUser) {
@@ -381,6 +387,7 @@ function buildScopedQuery(input: {
   if (input.jobId) {
     params.set("jobId", input.jobId);
   }
+  if (input.page) params.set("page", String(input.page));
   const query = params.toString();
   return query ? `?${query}` : "";
 }
@@ -401,6 +408,13 @@ export default function PurchaseOrdersManager({
   );
   const [jobs, setJobs] = useState<JobListItem[]>([]);
   const [materials, setMaterials] = useState<MaterialListItem[]>([]);
+  const [jobSearch, setJobSearch] = useState("");
+  const [materialSearch, setMaterialSearch] = useState("");
+  const deferredJobSearch = useDeferredValue(jobSearch.trim());
+  const deferredMaterialSearch = useDeferredValue(materialSearch.trim());
+  const jobSearchLabel = locale.startsWith("es") ? "Buscar un trabajo" : "Find a job";
+  const materialSearchLabel = locale.startsWith("es") ? "Buscar materiales" : "Find materials";
+  const linkedJobLabel = locale.startsWith("es") ? "Trabajo vinculado" : "Linked job";
   const [selectedPurchaseOrderId, setSelectedPurchaseOrderId] = useState<
     string | null
   >(null);
@@ -416,6 +430,11 @@ export default function PurchaseOrdersManager({
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState("");
   const [jobFilter, setJobFilter] = useState(initialJobId || "");
+  const [pageSelection, setPageSelection] = useState({ key: "", page: 1 });
+  const listKey = JSON.stringify([orgId, deferredSearch.trim(), statusFilter, jobFilter]);
+  const page = pageSelection.key === listKey ? pageSelection.page : 1;
+  const [paging, setPaging] = useState({ page: 1, lastPage: 1 });
+  const [summary, setSummary] = useState(emptyRegisterSummary);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [loadingReferences, setLoadingReferences] = useState(true);
@@ -455,7 +474,7 @@ export default function PurchaseOrdersManager({
   }, [closeWorkspace, workspaceOpen]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadReferences() {
       setLoadingReferences(true);
@@ -468,15 +487,21 @@ export default function PurchaseOrdersManager({
 
         const materialParams = new URLSearchParams(params);
         materialParams.set("active", "true");
+        params.set("page", "1");
+        materialParams.set("page", "1");
+        if (deferredJobSearch) params.set("q", deferredJobSearch);
+        if (deferredMaterialSearch) materialParams.set("q", deferredMaterialSearch);
 
         const [jobsResponse, materialsResponse] = await Promise.all([
           fetch(`/api/jobs?${params.toString()}`, {
             method: "GET",
             cache: "no-store",
+            signal: controller.signal,
           }),
           fetch(`/api/materials?${materialParams.toString()}`, {
             method: "GET",
             cache: "no-store",
+            signal: controller.signal,
           }),
         ]);
 
@@ -502,11 +527,11 @@ export default function PurchaseOrdersManager({
           throw new Error(materialsPayload?.error || copy.errors.loadMaterials);
         }
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setJobs(jobsPayload.jobs);
         setMaterials(materialsPayload.materials);
       } catch (loadError) {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setJobs([]);
         setMaterials([]);
         setError(
@@ -515,7 +540,7 @@ export default function PurchaseOrdersManager({
             : copy.errors.loadReferences,
         );
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadingReferences(false);
         }
       }
@@ -523,18 +548,20 @@ export default function PurchaseOrdersManager({
 
     void loadReferences();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [
     copy.errors.loadJobs,
     copy.errors.loadMaterials,
     copy.errors.loadReferences,
+    deferredJobSearch,
+    deferredMaterialSearch,
     internalUser,
     orgId,
   ]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadPurchaseOrders() {
       setLoadingList(true);
@@ -547,10 +574,12 @@ export default function PurchaseOrdersManager({
             search: deferredSearch,
             status: statusFilter,
             jobId: jobFilter,
+            page,
           })}`,
           {
             method: "GET",
             cache: "no-store",
+            signal: controller.signal,
           },
         );
 
@@ -560,23 +589,27 @@ export default function PurchaseOrdersManager({
         if (
           !response.ok ||
           !payload?.ok ||
-          !Array.isArray(payload.purchaseOrders)
+          !Array.isArray(payload.purchaseOrders) || !payload.pagination || !payload.summary
         ) {
           throw new Error(payload?.error || copy.errors.loadOrders);
         }
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setPurchaseOrders(payload.purchaseOrders);
+        setPaging(payload.pagination);
+        setSummary(payload.summary);
       } catch (loadError) {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setPurchaseOrders([]);
+        setPaging({ page: 1, lastPage: 1 });
+        setSummary(emptyRegisterSummary);
         setError(
           loadError instanceof Error
             ? loadError.message
             : copy.errors.loadOrders,
         );
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadingList(false);
         }
       }
@@ -584,7 +617,7 @@ export default function PurchaseOrdersManager({
 
     void loadPurchaseOrders();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [
     copy.errors.loadOrders,
@@ -592,6 +625,7 @@ export default function PurchaseOrdersManager({
     internalUser,
     jobFilter,
     orgId,
+    page,
     refreshToken,
     statusFilter,
   ]);
@@ -653,25 +687,6 @@ export default function PurchaseOrdersManager({
       total: subtotal + taxAmount,
     };
   }, [form.lineItems, form.taxRatePercent]);
-
-  const summary = useMemo(() => {
-    const draftCount = purchaseOrders.filter(
-      (order) => order.status === "DRAFT",
-    ).length;
-    const sentCount = purchaseOrders.filter(
-      (order) => order.status === "SENT",
-    ).length;
-    const totalOpen = purchaseOrders
-      .filter((order) => order.status !== "CANCELLED")
-      .reduce((sum, order) => sum + order.total, 0);
-
-    return {
-      totalCount: purchaseOrders.length,
-      draftCount,
-      sentCount,
-      totalOpen,
-    };
-  }, [purchaseOrders]);
 
   function resetEditor(nextJobId = jobFilter || initialJobId || "") {
     setSelectedPurchaseOrderId(null);
@@ -903,11 +918,11 @@ export default function PurchaseOrdersManager({
   }
 
   return (
-    <div className="job-records-shell">
+    <div className="job-records-shell workspace-ledger">
       <section className="card">
         <div className="invoice-header-row">
           <div className="stack-cell">
-            <h2>{copy.title}</h2>
+            <h1>{copy.title}</h1>
             <p className="muted">{copy.subtitle(orgName)}</p>
             <p className="muted">{copy.operationalJobHint}</p>
           </div>
@@ -933,7 +948,7 @@ export default function PurchaseOrdersManager({
           </div>
         </div>
 
-        <div className="grid three-col" style={{ marginTop: 16 }}>
+        <div className="grid three-col workspace-ledger-totals" style={{ marginTop: 16 }}>
           <article className="card" style={{ margin: 0 }}>
             <p className="mini-label">{copy.summary.total}</p>
             <h3 style={{ marginTop: 6 }}>{summary.totalCount}</h3>
@@ -973,7 +988,7 @@ export default function PurchaseOrdersManager({
             </div>
           </div>
 
-          <form className="filters" style={{ marginTop: 12 }}>
+          <form className="filters" style={{ marginTop: 12 }} onSubmit={event => event.preventDefault()}>
             <label>
               {copy.lookup.search}
               <input
@@ -998,12 +1013,17 @@ export default function PurchaseOrdersManager({
               </select>
             </label>
             <label>
+              {jobSearchLabel}
+              <input type="search" maxLength={100} value={jobSearch} onChange={(event) => setJobSearch(event.currentTarget.value)} />
+            </label>
+            <label>
               {copy.lookup.job}
               <select
                 value={jobFilter}
                 onChange={(event) => setJobFilter(event.currentTarget.value)}
               >
                 <option value="">{copy.lookup.allJobs}</option>
+                {jobFilter && !jobs.some((job) => job.id === jobFilter) && <option value={jobFilter}>{linkedJobLabel}</option>}
                 {jobs.map((job) => (
                   <option key={job.id} value={job.id}>
                     {formatJobReferenceLabel(job)}
@@ -1044,7 +1064,14 @@ export default function PurchaseOrdersManager({
                       style={{ cursor: "pointer" }}
                     >
                       <td>
-                        <strong>{order.poNumber}</strong>
+                        <button className="table-link po-order-link" type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedPurchaseOrderId(order.id);
+                            setWorkspaceOpen(true);
+                          }}>
+                          {order.poNumber}
+                        </button>
                         <div className="muted">{order.title}</div>
                       </td>
                       <td>{order.vendorName}</td>
@@ -1061,6 +1088,21 @@ export default function PurchaseOrdersManager({
               </tbody>
             </table>
           </div>
+          {!loadingList && paging.lastPage > 1 && (
+            <nav className="lead-queue-pages" aria-label={locale.startsWith("es") ? "Páginas de órdenes de compra" : "Purchase order pages"}>
+              <span aria-live="polite">{locale.startsWith("es") ? "Página" : "Page"} {paging.page} {locale.startsWith("es") ? "de" : "of"} {paging.lastPage}</span>
+              <div>
+                <button className="btn secondary" type="button" disabled={paging.page <= 1}
+                  onClick={() => setPageSelection({ key: listKey, page: paging.page - 1 })}>
+                  {locale.startsWith("es") ? "Anterior" : "Previous"}
+                </button>
+                <button className="btn secondary" type="button" disabled={paging.page >= paging.lastPage}
+                  onClick={() => setPageSelection({ key: listKey, page: paging.page + 1 })}>
+                  {locale.startsWith("es") ? "Siguiente" : "Next"}
+                </button>
+              </div>
+            </nav>
+          )}
         </section>
       </div>
 
@@ -1105,9 +1147,14 @@ export default function PurchaseOrdersManager({
 
             <div className="auth-form" style={{ marginTop: 12 }}>
               <div className="grid two-col">
-                <label>
-                  {copy.editor.job}
-                  <select
+                <div className="stack-cell">
+                  <label>
+                    {jobSearchLabel}
+                    <input type="search" maxLength={100} value={jobSearch} onChange={(event) => setJobSearch(event.currentTarget.value)} />
+                  </label>
+                  <label>
+                    {copy.editor.job}
+                    <select
                     value={form.jobId}
                     onChange={(event) =>
                       updateForm("jobId", event.currentTarget.value)
@@ -1115,13 +1162,15 @@ export default function PurchaseOrdersManager({
                     disabled={!canManage}
                   >
                     <option value="">{copy.editor.standalonePo}</option>
+                    {form.jobId && !jobs.some((job) => job.id === form.jobId) && <option value={form.jobId}>{linkedJobLabel}</option>}
                     {jobs.map((job) => (
                       <option key={job.id} value={job.id}>
                         {formatJobReferenceLabel(job)}
                       </option>
                     ))}
-                  </select>
-                </label>
+                    </select>
+                  </label>
+                </div>
                 <label>
                   {copy.editor.status}
                   <select
@@ -1250,7 +1299,10 @@ export default function PurchaseOrdersManager({
                   <p className="muted">{copy.lineItems.subtitle}</p>
                 </div>
                 <div className="portal-empty-actions">
+                  <input aria-label={materialSearchLabel} placeholder={materialSearchLabel} type="search" maxLength={100}
+                    value={materialSearch} onChange={(event) => { setMaterialSearch(event.currentTarget.value); setSelectedCatalogMaterialId(""); }} />
                   <select
+                    aria-label={copy.lineItems.addCatalogMaterial}
                     value={selectedCatalogMaterialId}
                     onChange={(event) =>
                       setSelectedCatalogMaterialId(event.currentTarget.value)

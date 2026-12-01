@@ -7,8 +7,20 @@ import {
   requireAppApiActor,
   resolveActorOrgId,
 } from "@/lib/app-api-permissions";
-import { estimateListInclude, buildEstimateListWhere, saveEstimate } from "@/lib/estimates-store";
-import { estimateStatusOptions, serializeEstimateSummary } from "@/lib/estimates";
+import {
+  estimateListInclude,
+  buildEstimateListWhere,
+  saveEstimate,
+} from "@/lib/estimates-store";
+import {
+  estimateStatusOptions,
+  serializeEstimateSummary,
+} from "@/lib/estimates";
+import {
+  financeRegisterPage,
+  FINANCE_REGISTER_PAGE_SIZE,
+  FINANCE_REGISTER_SEARCH_LIMIT,
+} from "@/lib/finance-register-page";
 import { prisma } from "@/lib/prisma";
 import { capturePortalError } from "@/lib/telemetry";
 
@@ -40,7 +52,9 @@ function parseStatusFilter(value: string): EstimateStatus[] {
   return value
     .split(",")
     .map((entry) => entry.trim().toUpperCase())
-    .filter((entry): entry is EstimateStatus => estimateStatusOptions.includes(entry as EstimateStatus));
+    .filter((entry): entry is EstimateStatus =>
+      estimateStatusOptions.includes(entry as EstimateStatus),
+    );
 }
 
 export async function GET(req: Request) {
@@ -53,25 +67,43 @@ export async function GET(req: Request) {
     });
     assertOrgReadAccess(actor, orgId);
 
-    const query = url.searchParams.get("q")?.trim() || "";
-    const statusFilter = parseStatusFilter(url.searchParams.get("status") || "");
+    const query =
+      url.searchParams
+        .get("q")
+        ?.trim()
+        .slice(0, FINANCE_REGISTER_SEARCH_LIMIT) || "";
+    const requestedPage = url.searchParams.get("page");
+    const statusFilter = parseStatusFilter(
+      url.searchParams.get("status") || "",
+    );
     const includeArchived = url.searchParams.get("includeArchived") === "1";
 
+    const where = buildEstimateListWhere({
+      orgId,
+      query,
+      statusValues: statusFilter,
+      includeArchived,
+      blankDraftsOnly: url.searchParams.get("view") === "blank-drafts",
+    });
+    const pagination =
+      requestedPage !== null
+        ? financeRegisterPage(
+            requestedPage,
+            await prisma.estimate.count({ where }),
+          )
+        : null;
     const estimates = await prisma.estimate.findMany({
-      where: buildEstimateListWhere({
-        orgId,
-        query,
-        statusValues: statusFilter,
-        includeArchived,
-      }),
+      where,
       include: estimateListInclude,
-      orderBy: [{ updatedAt: "desc" }],
-      take: 200,
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      skip: pagination?.offset,
+      take: pagination ? FINANCE_REGISTER_PAGE_SIZE : 200,
     });
 
     return NextResponse.json({
       ok: true,
       estimates: estimates.map(serializeEstimateSummary),
+      ...(pagination ? { pagination } : {}),
     });
   } catch (error) {
     await capturePortalError(error, {
@@ -79,10 +111,14 @@ export async function GET(req: Request) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load estimates.";
+    const message =
+      error instanceof Error ? error.message : "Failed to load estimates.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
@@ -90,10 +126,13 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const actor = await requireAppApiActor();
-    const payload = (await req.json().catch(() => null)) as EstimateCreatePayload | null;
+    const payload = (await req
+      .json()
+      .catch(() => null)) as EstimateCreatePayload | null;
     const orgId = await resolveActorOrgId({
       actor,
-      requestedOrgId: typeof payload?.orgId === "string" ? payload.orgId : undefined,
+      requestedOrgId:
+        typeof payload?.orgId === "string" ? payload.orgId : undefined,
     });
     assertOrgWriteAccess(actor, orgId);
 
@@ -113,10 +152,14 @@ export async function POST(req: Request) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to create estimate.";
+    const message =
+      error instanceof Error ? error.message : "Failed to create estimate.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

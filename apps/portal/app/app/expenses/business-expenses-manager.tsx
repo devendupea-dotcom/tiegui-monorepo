@@ -11,6 +11,38 @@ import {
 } from "@/lib/business-expenses";
 import type { PurchaseOrderListItem } from "@/lib/purchase-orders";
 
+import {
+  FINANCE_REGISTER_SEARCH_LIMIT,
+  type FinanceRegisterPage,
+} from "@/lib/finance-register-page";
+import FinanceRegisterControls from "../_lib/finance-register-controls";
+
+import {
+  retainSelectedReferenceOptions,
+  SCOPED_REFERENCE_QUERY_LIMIT,
+} from "@/lib/scoped-reference-picker";
+import { useScopedReferenceSearch } from "../_lib/use-scoped-reference-search";
+
+type JobReference = Pick<
+  JobListItem,
+  "id" | "customerName" | "projectType" | "address"
+>;
+type OrderReference = Pick<
+  PurchaseOrderListItem,
+  "id" | "poNumber" | "title"
+> & { status: string };
+
+type ExpenseSummary = {
+  totalCount: number;
+  total: number;
+  withReceipts: number;
+};
+const emptyExpenseSummary: ExpenseSummary = {
+  totalCount: 0,
+  total: 0,
+  withReceipts: 0,
+};
+
 type BusinessExpensesManagerProps = {
   orgId: string;
   orgName: string;
@@ -22,6 +54,9 @@ type BusinessExpensesManagerProps = {
 type ExpensesResponse = {
   ok?: boolean;
   expenses?: BusinessExpenseListItem[];
+  pagination?: FinanceRegisterPage;
+  summary?: ExpenseSummary;
+  categories?: string[];
   error?: string;
 } | null;
 
@@ -101,8 +136,9 @@ function buildScopedQuery(input: {
   search: string;
   category: string;
   jobId: string;
+  page: number;
 }): string {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ page: String(input.page) });
   if (input.internalUser) {
     params.set("orgId", input.orgId);
   }
@@ -334,6 +370,12 @@ export default function BusinessExpensesManager({
   });
 
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState<FinanceRegisterPage | null>(
+    null,
+  );
+  const [summary, setSummary] = useState<ExpenseSummary>(emptyExpenseSummary);
+  const [workspaceCategories, setWorkspaceCategories] = useState<string[]>([]);
   const deferredSearch = useDeferredValue(search);
   const [categoryFilter, setCategoryFilter] = useState("");
   const [jobFilter, setJobFilter] = useState(initialJobId || "");
@@ -436,7 +478,7 @@ export default function BusinessExpensesManager({
   ]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadExpenses() {
       setLoadingList(true);
@@ -449,32 +491,46 @@ export default function BusinessExpensesManager({
             search: deferredSearch,
             category: categoryFilter,
             jobId: jobFilter,
+            page,
           })}`,
           {
             method: "GET",
             cache: "no-store",
+            signal: controller.signal,
           },
         );
 
         const payload = (await response
           .json()
           .catch(() => null)) as ExpensesResponse;
-        if (!response.ok || !payload?.ok || !Array.isArray(payload.expenses)) {
+        if (
+          !response.ok ||
+          !payload?.ok ||
+          !payload.pagination ||
+          !payload.summary ||
+          !payload.categories ||
+          !Array.isArray(payload.expenses)
+        ) {
           throw new Error(payload?.error || copy.errors.loadExpenses);
         }
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setExpenses(payload.expenses);
+        setPagination(payload.pagination);
+        setSummary(payload.summary);
+        setWorkspaceCategories(payload.categories);
       } catch (loadError) {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setExpenses([]);
+        setPagination(null);
+        setSummary(emptyExpenseSummary);
         setError(
           loadError instanceof Error
             ? loadError.message
             : copy.errors.loadExpenses,
         );
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadingList(false);
         }
       }
@@ -482,7 +538,7 @@ export default function BusinessExpensesManager({
 
     void loadExpenses();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [
     categoryFilter,
@@ -492,48 +548,101 @@ export default function BusinessExpensesManager({
     jobFilter,
     orgId,
     refreshToken,
+    page,
   ]);
 
-  const categories = useMemo(() => {
-    const dynamic = Array.from(
-      new Set(expenses.map((expense) => expense.category)),
-    ).sort((a, b) => a.localeCompare(b));
-    return Array.from(
-      new Set([...businessExpenseCategorySuggestions, ...dynamic]),
-    );
-  }, [expenses]);
-  const purchaseOrderOptions = useMemo(() => {
-    const currentCancelledPurchaseOrder =
-      selectedExpense?.purchaseOrder &&
-      selectedExpense.purchaseOrder.status === "CANCELLED" &&
-      selectedExpense.purchaseOrder.id === form.purchaseOrderId
-        ? selectedExpense.purchaseOrder
-        : null;
-
-    if (
-      currentCancelledPurchaseOrder &&
-      !purchaseOrders.some(
-        (purchaseOrder) =>
-          purchaseOrder.id === currentCancelledPurchaseOrder.id,
-      )
-    ) {
-      return [currentCancelledPurchaseOrder, ...purchaseOrders];
-    }
-
-    return purchaseOrders;
-  }, [form.purchaseOrderId, purchaseOrders, selectedExpense?.purchaseOrder]);
-
-  const summary = useMemo(() => {
-    const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-    const withReceipts = expenses.filter(
-      (expense) => expense.receiptPhotoId,
-    ).length;
-    return {
-      totalCount: expenses.length,
-      total,
-      withReceipts,
-    };
-  }, [expenses]);
+  const categories = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...businessExpenseCategorySuggestions,
+          ...workspaceCategories,
+        ]),
+      ),
+    [workspaceCategories],
+  );
+  const [jobReferenceQuery, setJobReferenceQuery] = useState("");
+  const [orderReferenceQuery, setOrderReferenceQuery] = useState("");
+  const [pickedFilterJob, setPickedFilterJob] = useState<JobReference | null>(
+    null,
+  );
+  const [pickedEditorJob, setPickedEditorJob] = useState<JobReference | null>(
+    null,
+  );
+  const [pickedEditorOrder, setPickedEditorOrder] =
+    useState<OrderReference | null>(null);
+  const jobReference = useScopedReferenceSearch<JobReference>({
+    orgId,
+    path: "/api/jobs",
+    responseKey: "jobs",
+    query: jobReferenceQuery,
+  });
+  const orderReference = useScopedReferenceSearch<OrderReference>({
+    orgId,
+    path: "/api/purchase-orders",
+    responseKey: "purchaseOrders",
+    query: orderReferenceQuery,
+  });
+  const liveJobs = jobReference.active ? (jobReference.rows ?? []) : jobs;
+  const filterJobOptions = retainSelectedReferenceOptions<JobReference>(
+    liveJobs,
+    [jobFilter],
+    [pickedFilterJob, selectedExpense?.job, ...jobs],
+  );
+  const editorJobOptions = retainSelectedReferenceOptions<JobReference>(
+    liveJobs,
+    [form.jobId],
+    [pickedEditorJob, pickedFilterJob, selectedExpense?.job, ...jobs],
+  );
+  const currentOrders = (
+    orderReference.active ? (orderReference.rows ?? []) : purchaseOrders
+  ).filter(
+    (order) =>
+      order.status !== "CANCELLED" || order.id === form.purchaseOrderId,
+  );
+  const purchaseOrderOptions = retainSelectedReferenceOptions<OrderReference>(
+    currentOrders,
+    [form.purchaseOrderId],
+    [pickedEditorOrder, selectedExpense?.purchaseOrder, ...purchaseOrders],
+  );
+  const referenceCopy = locale.startsWith("es")
+    ? {
+        job: "Buscar trabajos anteriores",
+        editorJob: "Buscar trabajos para vincular",
+        order: "Buscar órdenes de compra anteriores",
+        pending: "Buscando…",
+        empty: "No se encontraron resultados.",
+        failed: "No se pudo buscar.",
+        selectedJob: "Trabajo seleccionado",
+        selectedOrder: "Orden de compra seleccionada",
+      }
+    : {
+        job: "Search older jobs",
+        editorJob: "Search jobs to link",
+        order: "Search older purchase orders",
+        pending: "Searching…",
+        empty: "No matches.",
+        failed: "Lookup failed.",
+        selectedJob: "Selected job",
+        selectedOrder: "Selected purchase order",
+      };
+  const referenceStatus = (lookup: {
+    active: boolean;
+    loading: boolean;
+    failed: boolean;
+    rows?: unknown[];
+  }) =>
+    lookup.active ? (
+      <small className="muted" role="status">
+        {lookup.loading
+          ? referenceCopy.pending
+          : lookup.failed
+            ? referenceCopy.failed
+            : lookup.rows?.length === 0
+              ? referenceCopy.empty
+              : ""}
+      </small>
+    ) : null;
 
   function resetEditor(nextJobId = jobFilter || initialJobId || "") {
     setSelectedExpenseId(null);
@@ -777,11 +886,11 @@ export default function BusinessExpensesManager({
   }
 
   return (
-    <div className="job-records-shell">
+    <div className="job-records-shell workspace-ledger">
       <section className="card">
         <div className="invoice-header-row">
           <div className="stack-cell">
-            <h2>{copy.title}</h2>
+            <h1>{copy.title}</h1>
             <p className="muted">{copy.subtitle(orgName)}</p>
             <p className="muted">{copy.operationalJobHint}</p>
           </div>
@@ -807,7 +916,10 @@ export default function BusinessExpensesManager({
           </div>
         </div>
 
-        <div className="grid three-col" style={{ marginTop: 16 }}>
+        <div
+          className="grid three-col workspace-ledger-totals"
+          style={{ marginTop: 16 }}
+        >
           <article className="card" style={{ margin: 0 }}>
             <p className="mini-label">{copy.summary.expenseCount}</p>
             <h3 style={{ marginTop: 6 }}>{summary.totalCount}</h3>
@@ -845,13 +957,21 @@ export default function BusinessExpensesManager({
             </div>
           </div>
 
-          <form className="filters" style={{ marginTop: 12 }}>
+          <form
+            className="filters"
+            style={{ marginTop: 12 }}
+            onSubmit={(event) => event.preventDefault()}
+          >
             <label>
               {copy.lookup.search}
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.currentTarget.value)}
+                maxLength={FINANCE_REGISTER_SEARCH_LIMIT}
+                onChange={(event) => {
+                  setSearch(event.currentTarget.value);
+                  setPage(1);
+                }}
                 placeholder={copy.lookup.searchPlaceholder}
               />
             </label>
@@ -859,9 +979,10 @@ export default function BusinessExpensesManager({
               {copy.lookup.category}
               <select
                 value={categoryFilter}
-                onChange={(event) =>
-                  setCategoryFilter(event.currentTarget.value)
-                }
+                onChange={(event) => {
+                  setCategoryFilter(event.currentTarget.value);
+                  setPage(1);
+                }}
               >
                 <option value="">{copy.lookup.allCategories}</option>
                 {categories.map((category) => (
@@ -871,20 +992,48 @@ export default function BusinessExpensesManager({
                 ))}
               </select>
             </label>
-            <label>
-              {copy.lookup.job}
-              <select
-                value={jobFilter}
-                onChange={(event) => setJobFilter(event.currentTarget.value)}
-              >
-                <option value="">{copy.lookup.allJobs}</option>
-                {jobs.map((job) => (
-                  <option key={job.id} value={job.id}>
-                    {formatJobReferenceLabel(job)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="stack-cell">
+              <label>
+                {referenceCopy.job}
+                <input
+                  type="search"
+                  value={jobReferenceQuery}
+                  maxLength={SCOPED_REFERENCE_QUERY_LIMIT}
+                  onChange={(event) =>
+                    setJobReferenceQuery(event.currentTarget.value)
+                  }
+                />
+              </label>
+              {referenceStatus(jobReference)}
+              <label>
+                {copy.lookup.job}
+                <select
+                  value={jobFilter}
+                  onChange={(event) => {
+                    const id = event.currentTarget.value;
+                    setPickedFilterJob(
+                      filterJobOptions.find((option) => option.id === id) ??
+                        null,
+                    );
+                    setJobFilter(id);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">{copy.lookup.allJobs}</option>
+                  {jobFilter &&
+                  !filterJobOptions.some((job) => job.id === jobFilter) ? (
+                    <option value={jobFilter}>
+                      {referenceCopy.selectedJob}
+                    </option>
+                  ) : null}
+                  {filterJobOptions.map((job) => (
+                    <option key={job.id} value={job.id}>
+                      {formatJobReferenceLabel(job)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </form>
 
           <div className="table-shell" style={{ marginTop: 16 }}>
@@ -905,22 +1054,31 @@ export default function BusinessExpensesManager({
                   </tr>
                 ) : expenses.length === 0 ? (
                   <tr>
-                    <td colSpan={5}>{copy.lookup.table.empty}</td>
+                    <td colSpan={5}>
+                      {deferredSearch.trim() || categoryFilter || jobFilter
+                        ? displayLocale.startsWith("es")
+                          ? "Ningún gasto coincide con estos filtros."
+                          : "No expenses match these filters."
+                        : copy.lookup.table.empty}
+                    </td>
                   </tr>
                 ) : (
                   expenses.map((expense) => (
-                    <tr
-                      key={expense.id}
-                      onClick={() => {
-                        setSelectedExpenseId(expense.id);
-                        setSelectedExpense(expense);
-                        setForm(applyExpenseToForm(expense));
-                      }}
-                      style={{ cursor: "pointer" }}
-                    >
+                    <tr key={expense.id}>
                       <td>{expense.expenseDate.slice(0, 10)}</td>
                       <td>
-                        <strong>{expense.description}</strong>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          aria-pressed={selectedExpenseId === expense.id}
+                          onClick={() => {
+                            setSelectedExpenseId(expense.id);
+                            setSelectedExpense(expense);
+                            setForm(applyExpenseToForm(expense));
+                          }}
+                        >
+                          {expense.description}
+                        </button>
                         <div className="muted">
                           {expense.vendorName || copy.lookup.table.noVendor}
                         </div>
@@ -943,6 +1101,17 @@ export default function BusinessExpensesManager({
               </tbody>
             </table>
           </div>
+          <FinanceRegisterControls
+            page={pagination}
+            loading={loadingList}
+            onPage={setPage}
+            label={
+              displayLocale.startsWith("es")
+                ? "Páginas de gastos"
+                : "Expense pages"
+            }
+            locale={displayLocale}
+          />
         </section>
 
         <section className="card">
@@ -993,43 +1162,98 @@ export default function BusinessExpensesManager({
             </div>
 
             <div className="grid two-col">
-              <label>
-                {copy.editor.job}
-                <select
-                  value={form.jobId}
-                  onChange={(event) =>
-                    updateForm("jobId", event.currentTarget.value)
-                  }
-                  disabled={!canManage}
-                >
-                  <option value="">{copy.editor.noLinkedJob}</option>
-                  {jobs.map((job) => (
-                    <option key={job.id} value={job.id}>
-                      {formatJobReferenceLabel(job)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {copy.editor.purchaseOrder}
-                <select
-                  value={form.purchaseOrderId}
-                  onChange={(event) =>
-                    updateForm("purchaseOrderId", event.currentTarget.value)
-                  }
-                  disabled={!canManage}
-                >
-                  <option value="">{copy.editor.noLinkedPo}</option>
-                  {purchaseOrderOptions.map((purchaseOrder) => (
-                    <option key={purchaseOrder.id} value={purchaseOrder.id}>
-                      {purchaseOrder.poNumber} • {purchaseOrder.title}
-                      {purchaseOrder.status === "CANCELLED"
-                        ? " (Cancelled)"
-                        : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="stack-cell">
+                <label>
+                  {referenceCopy.editorJob}
+                  <input
+                    type="search"
+                    value={jobReferenceQuery}
+                    maxLength={SCOPED_REFERENCE_QUERY_LIMIT}
+                    disabled={!canManage}
+                    onChange={(event) =>
+                      setJobReferenceQuery(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                {referenceStatus(jobReference)}
+                <label>
+                  {copy.editor.job}
+                  <select
+                    value={form.jobId}
+                    disabled={!canManage}
+                    onChange={(event) => {
+                      const id = event.currentTarget.value;
+                      setPickedEditorJob(
+                        editorJobOptions.find((option) => option.id === id) ??
+                          null,
+                      );
+                      updateForm("jobId", id);
+                    }}
+                  >
+                    <option value="">{copy.editor.noLinkedJob}</option>
+                    {form.jobId &&
+                    !editorJobOptions.some((job) => job.id === form.jobId) ? (
+                      <option value={form.jobId}>
+                        {referenceCopy.selectedJob}
+                      </option>
+                    ) : null}
+                    {editorJobOptions.map((job) => (
+                      <option key={job.id} value={job.id}>
+                        {formatJobReferenceLabel(job)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="stack-cell">
+                <label>
+                  {referenceCopy.order}
+                  <input
+                    type="search"
+                    value={orderReferenceQuery}
+                    maxLength={SCOPED_REFERENCE_QUERY_LIMIT}
+                    disabled={!canManage}
+                    onChange={(event) =>
+                      setOrderReferenceQuery(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                {referenceStatus(orderReference)}
+                <label>
+                  {copy.editor.purchaseOrder}
+                  <select
+                    value={form.purchaseOrderId}
+                    disabled={!canManage}
+                    onChange={(event) => {
+                      const id = event.currentTarget.value;
+                      setPickedEditorOrder(
+                        purchaseOrderOptions.find(
+                          (option) => option.id === id,
+                        ) ?? null,
+                      );
+                      updateForm("purchaseOrderId", id);
+                    }}
+                  >
+                    <option value="">{copy.editor.noLinkedPo}</option>
+                    {form.purchaseOrderId &&
+                    !purchaseOrderOptions.some(
+                      (order) => order.id === form.purchaseOrderId,
+                    ) ? (
+                      <option value={form.purchaseOrderId}>
+                        {referenceCopy.selectedOrder}
+                      </option>
+                    ) : null}
+                    {purchaseOrderOptions.map((purchaseOrder) => (
+                      <option key={purchaseOrder.id} value={purchaseOrder.id}>
+                        {purchaseOrder.poNumber} • {purchaseOrder.title}
+                        {purchaseOrder.status === "CANCELLED"
+                          ? " (Cancelled)"
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
 
             <div className="grid two-col">

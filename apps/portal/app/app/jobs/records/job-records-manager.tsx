@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  JOB_RECORDS_PAGE_SIZE,
+  JOB_RECORDS_SEARCH_LIMIT,
+} from "@/lib/job-records-pagination";
 import { useDeferredValue, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatEstimateCurrency } from "@/lib/estimates";
@@ -25,9 +29,12 @@ type JobRecordsManagerProps = {
   canManage: boolean;
 };
 
+type JobsPagination = { page: number; pageCount: number; total: number };
+
 type JobsResponse = {
   ok?: boolean;
   jobs?: JobListItem[];
+  pagination?: JobsPagination;
   error?: string;
 } | null;
 
@@ -130,6 +137,8 @@ export default function JobRecordsManager({
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState("");
+  const [requestedPage, setRequestedPage] = useState(1);
+  const [pagination, setPagination] = useState<JobsPagination | null>(null);
 
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -225,14 +234,14 @@ export default function JobRecordsManager({
   }, [internalUser, orgId]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadJobs() {
       setLoadingJobs(true);
       setError(null);
 
       try {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ page: String(requestedPage) });
         if (internalUser) {
           params.set("orgId", orgId);
         }
@@ -246,26 +255,34 @@ export default function JobRecordsManager({
         const response = await fetch(`/api/jobs?${params.toString()}`, {
           method: "GET",
           cache: "no-store",
+          signal: controller.signal,
         });
         const payload = (await response
           .json()
           .catch(() => null)) as JobsResponse;
-        if (!response.ok || !payload?.ok || !Array.isArray(payload.jobs)) {
+        if (
+          !response.ok ||
+          !payload?.ok ||
+          !payload.pagination ||
+          !Array.isArray(payload.jobs)
+        ) {
           throw new Error(payload?.error || "Failed to load jobs.");
         }
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setJobs(payload.jobs);
+        setPagination(payload.pagination);
       } catch (loadError) {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setJobs([]);
+        setPagination(null);
         setError(
           loadError instanceof Error
             ? loadError.message
             : "Failed to load jobs.",
         );
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadingJobs(false);
         }
       }
@@ -273,9 +290,16 @@ export default function JobRecordsManager({
 
     void loadJobs();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [deferredSearch, statusFilter, internalUser, orgId, refreshToken]);
+  }, [
+    deferredSearch,
+    statusFilter,
+    internalUser,
+    orgId,
+    refreshToken,
+    requestedPage,
+  ]);
 
   useEffect(() => {
     if (!selectedJobId) return;
@@ -521,15 +545,12 @@ export default function JobRecordsManager({
       <section className="card">
         <div className="invoice-header-row">
           <div className="stack-cell">
-            <h2>Operational Jobs</h2>
+            <h1>Job records &amp; costs</h1>
             <p className="muted">
-              Structured execution records for sold jobs in {orgName}:
-              measurements, materials, labor, linked estimates, and operational
-              notes.
+              Measurements, materials, labor, and estimates for {orgName}.
             </p>
             <p className="muted">
-              Use the Operational Job page for dispatch, schedule, tracking, and
-              customer communication.
+              Open a job to manage its schedule, crew, and progress.
             </p>
           </div>
           <div className="portal-empty-actions">
@@ -539,7 +560,7 @@ export default function JobRecordsManager({
                 type="button"
                 onClick={() => router.push(selectedOperationalJobHref)}
               >
-                Open Operational Job
+                Open job
               </button>
             ) : null}
             <button
@@ -588,7 +609,7 @@ export default function JobRecordsManager({
               type="button"
               onClick={beginCreateJob}
             >
-              New Operational Record
+              New job record
             </button>
           </div>
         </div>
@@ -609,21 +630,26 @@ export default function JobRecordsManager({
         <section className="card">
           <div className="invoice-header-row">
             <div className="stack-cell">
-              <h3>Operational Record Lookup</h3>
-              <p className="muted">
-                Find a sold job when you need records, costing, or other
-                structured deep-work detail.
-              </p>
+              <h2>Find a job</h2>
+              <p className="muted">Search by customer, address, or project.</p>
             </div>
           </div>
 
-          <form className="filters" style={{ marginTop: 12 }}>
+          <form
+            className="filters"
+            style={{ marginTop: 12 }}
+            onSubmit={(event) => event.preventDefault()}
+          >
             <label>
               Search
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.currentTarget.value)}
+                maxLength={JOB_RECORDS_SEARCH_LIMIT}
+                onChange={(event) => {
+                  setSearch(event.currentTarget.value);
+                  setRequestedPage(1);
+                }}
                 placeholder="Customer, address, project type"
               />
             </label>
@@ -631,7 +657,10 @@ export default function JobRecordsManager({
               Status
               <select
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.currentTarget.value)}
+                onChange={(event) => {
+                  setStatusFilter(event.currentTarget.value);
+                  setRequestedPage(1);
+                }}
               >
                 <option value="">All</option>
                 {jobStatusOptions.map((status) => (
@@ -649,11 +678,29 @@ export default function JobRecordsManager({
             </div>
           ) : jobs.length === 0 ? (
             <div className="portal-empty-state job-records-empty">
-              <strong>No operational records yet.</strong>
+              <strong>
+                {deferredSearch.trim() || statusFilter
+                  ? "No matching job records."
+                  : "No operational records yet."}
+              </strong>
               <p className="muted">
-                Create your first operational job record to track measurements,
-                materials, labor, and estimate links.
+                {deferredSearch.trim() || statusFilter
+                  ? "Try a different customer, address, or status."
+                  : "Create your first operational job record to track measurements, materials, labor, and estimate links."}
               </p>
+              {deferredSearch.trim() || statusFilter ? (
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("");
+                    setRequestedPage(1);
+                  }}
+                >
+                  Clear filters
+                </button>
+              ) : null}
             </div>
           ) : (
             <div className="job-records-list">
@@ -691,6 +738,46 @@ export default function JobRecordsManager({
               ))}
             </div>
           )}
+          {!loadingJobs && pagination && pagination.total > 0 ? (
+            <div className="filters">
+              <p className="muted" role="status">
+                Showing{" "}
+                {(
+                  (pagination.page - 1) * JOB_RECORDS_PAGE_SIZE +
+                  1
+                ).toLocaleString()}
+                –
+                {Math.min(
+                  pagination.page * JOB_RECORDS_PAGE_SIZE,
+                  pagination.total,
+                ).toLocaleString()}{" "}
+                of {pagination.total.toLocaleString()} jobs
+              </p>
+              {pagination.pageCount > 1 ? (
+                <nav
+                  className="portal-empty-actions"
+                  aria-label="Job record pages"
+                >
+                  <button
+                    className="btn secondary"
+                    type="button"
+                    disabled={pagination.page === 1}
+                    onClick={() => setRequestedPage(pagination.page - 1)}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    className="btn secondary"
+                    type="button"
+                    disabled={pagination.page === pagination.pageCount}
+                    onClick={() => setRequestedPage(pagination.page + 1)}
+                  >
+                    Next
+                  </button>
+                </nav>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <section className="card">

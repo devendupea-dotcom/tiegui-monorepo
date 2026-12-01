@@ -7,11 +7,9 @@ import {
   fieldNotesJsonSchema,
   normalizeParsedFieldNotes,
 } from "@/lib/field-notes";
-import { prisma } from "@/lib/prisma";
+import { reserveAiQuota } from "@/lib/ai-request-quota";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
 import { capturePortalError } from "@/lib/telemetry";
-import { maybeSendAiQuotaAlerts } from "@/lib/usage-alerts";
-import { startOfUtcDay, startOfUtcMonth } from "@/lib/usage";
 import {
   AppApiError,
   assertOrgReadAccess,
@@ -21,6 +19,7 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const DEFAULT_FIELD_NOTES_COST_CENTS = 4;
@@ -35,20 +34,18 @@ type ParseFieldNotesJsonPayload = {
   mimeType?: unknown;
 };
 
-type OpenAiResponsesPayload =
-  | {
-      output_text?: unknown;
-      output?: Array<{
-        content?: Array<{
-          type?: unknown;
-          text?: unknown;
-        }>;
-      }>;
-      error?: {
-        message?: unknown;
-      };
-    }
-  | null;
+type OpenAiResponsesPayload = {
+  output_text?: unknown;
+  output?: Array<{
+    content?: Array<{
+      type?: unknown;
+      text?: unknown;
+    }>;
+  }>;
+  error?: {
+    message?: unknown;
+  };
+} | null;
 
 function stripCodeFence(value: string): string {
   const trimmed = value.trim();
@@ -62,7 +59,10 @@ function stripCodeFence(value: string): string {
   }
 
   const lastFence = trimmed.lastIndexOf("```");
-  const body = lastFence > firstNewline ? trimmed.slice(firstNewline + 1, lastFence) : trimmed.slice(firstNewline + 1);
+  const body =
+    lastFence > firstNewline
+      ? trimmed.slice(firstNewline + 1, lastFence)
+      : trimmed.slice(firstNewline + 1);
   return body.trim();
 }
 
@@ -84,7 +84,11 @@ function extractOpenAiText(payload: OpenAiResponsesPayload): string {
   const chunks =
     payload?.output
       ?.flatMap((message) => message.content || [])
-      .map((item) => (item?.type === "output_text" && typeof item.text === "string" ? item.text : ""))
+      .map((item) =>
+        item?.type === "output_text" && typeof item.text === "string"
+          ? item.text
+          : "",
+      )
       .filter(Boolean) || [];
 
   return chunks.join("\n").trim();
@@ -92,11 +96,18 @@ function extractOpenAiText(payload: OpenAiResponsesPayload): string {
 
 function estimateBase64Size(value: string): number {
   const normalized = value.replace(/^data:[^,]+,/, "").replace(/\s/g, "");
-  const padding = normalized.endsWith("==") ? 2 : normalized.endsWith("=") ? 1 : 0;
+  const padding = normalized.endsWith("==")
+    ? 2
+    : normalized.endsWith("=")
+      ? 1
+      : 0;
   return Math.max(0, Math.floor((normalized.length * 3) / 4) - padding);
 }
 
-function normalizeDataUrl(value: string, mimeType: string | null): { dataUrl: string; mimeType: string } {
+function normalizeDataUrl(
+  value: string,
+  mimeType: string | null,
+): { dataUrl: string; mimeType: string } {
   const trimmed = value.trim();
   if (!trimmed) {
     throw new AppApiError("Image data is required.", 400);
@@ -109,14 +120,20 @@ function normalizeDataUrl(value: string, mimeType: string | null): { dataUrl: st
     }
     const detectedMimeType = match[1]?.toLowerCase() || "";
     if (!ALLOWED_IMAGE_TYPES.has(detectedMimeType)) {
-      throw new AppApiError("Use a JPG, PNG, or WebP image for field notes.", 400);
+      throw new AppApiError(
+        "Use a JPG, PNG, or WebP image for field notes.",
+        400,
+      );
     }
     return { dataUrl: trimmed, mimeType: detectedMimeType };
   }
 
   const normalizedMimeType = (mimeType || "").trim().toLowerCase();
   if (!normalizedMimeType || !ALLOWED_IMAGE_TYPES.has(normalizedMimeType)) {
-    throw new AppApiError("Base64 uploads must include mimeType as image/jpeg, image/png, or image/webp.", 400);
+    throw new AppApiError(
+      "Base64 uploads must include mimeType as image/jpeg, image/png, or image/webp.",
+      400,
+    );
   }
 
   return {
@@ -133,8 +150,11 @@ async function readImageInput(req: Request): Promise<{
   const contentType = req.headers.get("content-type") || "";
 
   if (contentType.includes("application/json")) {
-    const payload = (await req.json().catch(() => null)) as ParseFieldNotesJsonPayload | null;
-    const requestedOrgId = typeof payload?.orgId === "string" ? payload.orgId.trim() : undefined;
+    const payload = (await req
+      .json()
+      .catch(() => null)) as ParseFieldNotesJsonPayload | null;
+    const requestedOrgId =
+      typeof payload?.orgId === "string" ? payload.orgId.trim() : undefined;
     const imageValue =
       typeof payload?.image === "string"
         ? payload.image
@@ -161,15 +181,22 @@ async function readImageInput(req: Request): Promise<{
   }
 
   const formData = await req.formData();
-  const requestedOrgId = typeof formData.get("orgId") === "string" ? String(formData.get("orgId")).trim() : undefined;
-  const fileCandidate = formData.get("image") || formData.get("photo") || formData.get("file");
+  const requestedOrgId =
+    typeof formData.get("orgId") === "string"
+      ? String(formData.get("orgId")).trim()
+      : undefined;
+  const fileCandidate =
+    formData.get("image") || formData.get("photo") || formData.get("file");
 
   if (!(fileCandidate instanceof File) || fileCandidate.size <= 0) {
     throw new AppApiError("A field note image is required.", 400);
   }
 
   if (!ALLOWED_IMAGE_TYPES.has(fileCandidate.type)) {
-    throw new AppApiError("Use a JPG, PNG, or WebP image for field notes.", 400);
+    throw new AppApiError(
+      "Use a JPG, PNG, or WebP image for field notes.",
+      400,
+    );
   }
 
   if (fileCandidate.size > MAX_IMAGE_BYTES) {
@@ -183,123 +210,6 @@ async function readImageInput(req: Request): Promise<{
     imageDataUrl,
     sizeBytes: fileCandidate.size,
   };
-}
-
-async function reserveAiQuota(input: {
-  orgId: string;
-  actorId: string;
-  estimatedCostCents: number;
-}) {
-  const organization = await prisma.organization.findUnique({
-    where: { id: input.orgId },
-    select: {
-      aiMonthlyBudgetCents: true,
-      aiHardStop: true,
-      aiUserDailyRequestLimit: true,
-    },
-  });
-
-  if (!organization) {
-    throw new AppApiError("Organization not found.", 404);
-  }
-
-  const now = new Date();
-  const periodStart = startOfUtcMonth(now);
-  const dayStart = startOfUtcDay(now);
-
-  const quotaSnapshot = await prisma.$transaction(async (tx) => {
-    if (organization.aiUserDailyRequestLimit > 0) {
-      await tx.aiUserDayUsage.upsert({
-        where: {
-          orgId_userId_dayStart: {
-            orgId: input.orgId,
-            userId: input.actorId,
-            dayStart,
-          },
-        },
-        create: {
-          orgId: input.orgId,
-          userId: input.actorId,
-          dayStart,
-        },
-        update: {},
-      });
-
-      const updatedDaily = await tx.aiUserDayUsage.updateMany({
-        where: {
-          orgId: input.orgId,
-          userId: input.actorId,
-          dayStart,
-          requestsCount: { lt: organization.aiUserDailyRequestLimit },
-        },
-        data: {
-          requestsCount: { increment: 1 },
-          estimatedCostCents: { increment: input.estimatedCostCents },
-        },
-      });
-
-      if (updatedDaily.count === 0) {
-        throw new AppApiError("Daily AI request limit reached. Try again tomorrow.", 429);
-      }
-    }
-
-    await tx.aiUsage.upsert({
-      where: { orgId_periodStart: { orgId: input.orgId, periodStart } },
-      create: { orgId: input.orgId, periodStart },
-      update: {},
-    });
-
-    const monthlyBudget = organization.aiMonthlyBudgetCents || 0;
-    const hardStop = organization.aiHardStop ?? true;
-
-    if (monthlyBudget > 0 && hardStop) {
-      const updatedMonthly = await tx.$executeRaw`
-        UPDATE "AiUsage"
-        SET "requestsCount" = "requestsCount" + 1,
-            "estimatedCostCents" = "estimatedCostCents" + ${input.estimatedCostCents},
-            "updatedAt" = CURRENT_TIMESTAMP
-        WHERE "orgId" = ${input.orgId}
-          AND "periodStart" = ${periodStart}
-          AND ("estimatedCostCents" + ${input.estimatedCostCents}) <= ${monthlyBudget};
-      `;
-
-      if (Number(updatedMonthly) === 0) {
-        throw new AppApiError("AI budget limit reached for this month. Contact TieGui to raise the cap.", 429);
-      }
-    } else {
-      await tx.aiUsage.updateMany({
-        where: { orgId: input.orgId, periodStart },
-        data: {
-          requestsCount: { increment: 1 },
-          estimatedCostCents: { increment: input.estimatedCostCents },
-        },
-      });
-    }
-
-    const updated = await tx.aiUsage.findUnique({
-      where: { orgId_periodStart: { orgId: input.orgId, periodStart } },
-      select: { estimatedCostCents: true },
-    });
-
-    return {
-      usedCents: updated?.estimatedCostCents ?? 0,
-      limitCents: monthlyBudget,
-      periodStart,
-    };
-  });
-
-  if (quotaSnapshot.limitCents > 0) {
-    try {
-      await maybeSendAiQuotaAlerts({
-        orgId: input.orgId,
-        periodStart: quotaSnapshot.periodStart,
-        usedCents: quotaSnapshot.usedCents,
-        limitCents: quotaSnapshot.limitCents,
-      });
-    } catch (error) {
-      console.warn("Failed to send AI quota alert email for field notes.", error);
-    }
-  }
 }
 
 function buildPrompt(): string {
@@ -340,11 +250,15 @@ export async function POST(req: Request) {
     if (!rate.ok) {
       return NextResponse.json(
         { ok: false, error: "Too many scans. Try again shortly." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        },
       );
     }
 
-    const { requestedOrgId, imageDataUrl, sizeBytes } = await readImageInput(req);
+    const { requestedOrgId, imageDataUrl, sizeBytes } =
+      await readImageInput(req);
     const orgId = await resolveActorOrgId({
       actor,
       requestedOrgId,
@@ -353,17 +267,27 @@ export async function POST(req: Request) {
 
     const apiKey = normalizeEnvValue(process.env.OPENAI_API_KEY);
     if (!apiKey) {
-      throw new AppApiError("OPENAI_API_KEY is not configured.", 500);
+      console.error(
+        "Field note scanning is missing its provider configuration.",
+      );
+      throw new AppApiError(
+        "The notes scanner is not connected yet. Please contact your workspace administrator.",
+        503,
+      );
     }
 
     await reserveAiQuota({
       orgId,
       actorId: actor.id,
-      estimatedCostCents: Math.max(DEFAULT_FIELD_NOTES_COST_CENTS, Math.ceil(sizeBytes / (1024 * 1024))),
+      estimatedCostCents: Math.max(
+        DEFAULT_FIELD_NOTES_COST_CENTS,
+        Math.ceil(sizeBytes / (1024 * 1024)),
+      ),
     });
 
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
+      signal: AbortSignal.timeout(50_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
@@ -398,34 +322,58 @@ export async function POST(req: Request) {
       }),
     });
 
-    const payload = (await response.json().catch(() => null)) as OpenAiResponsesPayload;
+    const payload = (await response
+      .json()
+      .catch(() => null)) as OpenAiResponsesPayload;
     if (!response.ok) {
-      const message =
-        typeof payload?.error?.message === "string"
-          ? payload.error.message
-          : `Field note parsing failed (${response.status}).`;
-      throw new AppApiError(message, 502);
+      console.error("Field note provider request failed.", {
+        status: response.status,
+        requestId: response.headers.get("x-request-id"),
+      });
+      throw new AppApiError(
+        "The notes scanner is temporarily unavailable. Please try again shortly.",
+        502,
+      );
     }
 
     const rawText = extractOpenAiText(payload);
     if (!rawText) {
-      throw new AppApiError("The AI parser returned an empty result. Try a clearer photo.", 502);
+      throw new AppApiError(
+        "The AI parser returned an empty result. Try a clearer photo.",
+        502,
+      );
     }
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(extractJsonBody(rawText));
     } catch (error) {
-      const outputHash = createHash("sha256").update(rawText).digest("hex").slice(0, 16);
+      const outputHash = createHash("sha256")
+        .update(rawText)
+        .digest("hex")
+        .slice(0, 16);
       console.error("Field notes parser returned invalid JSON.", {
         outputLength: rawText.length,
         outputHash,
         error: error instanceof Error ? error.message : "unknown",
       });
-      throw new AppApiError("The AI response could not be organized into structured data. Try another photo.", 502);
+      throw new AppApiError(
+        "The AI response could not be organized into structured data. Try another photo.",
+        502,
+      );
     }
 
     const data = normalizeParsedFieldNotes(parsed);
+    if (
+      !Object.values(data).some((value) =>
+        Array.isArray(value) ? value.length > 0 : value.trim().length > 0,
+      )
+    ) {
+      throw new AppApiError(
+        "No job details could be read. Try a brighter photo with the full page visible.",
+        422,
+      );
+    }
 
     return NextResponse.json({
       ok: true,
@@ -436,11 +384,25 @@ export async function POST(req: Request) {
       route: "POST /api/ai/parse-field-notes",
     });
 
-    if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "The scan took too long. Please try again with a clear photo.",
+        },
+        { status: 504 },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to parse field notes.";
+    if (error instanceof AppApiError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
+    }
+
+    const message =
+      error instanceof Error ? error.message : "Failed to parse field notes.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

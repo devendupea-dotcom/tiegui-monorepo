@@ -1,3 +1,4 @@
+import { getPackageEntitlements } from "@/lib/package-entitlements";
 import { prisma } from "@/lib/prisma";
 import {
   canComposeManualSms,
@@ -27,6 +28,8 @@ export default async function ClientInboxPage(
   const organization = await prisma.organization.findUnique({
     where: { id: scope.orgId },
     select: {
+      package: true,
+      messagingLaunchMode: true,
       twilioConfig: {
         select: {
           phoneNumber: true,
@@ -39,14 +42,19 @@ export default async function ClientInboxPage(
     twilioConfig: organization?.twilioConfig || null,
   });
 
+  const smsDisabledForWorkspace = organization?.messagingLaunchMode === "NO_SMS" ||
+    !getPackageEntitlements(organization?.package).canUseLiveSms;
+
   return (
     <UnifiedInbox
+      key={scope.orgId}
       orgId={scope.orgId}
       internalUser={viewer.internalUser}
       onboardingComplete={scope.onboardingComplete}
       canManage={canManage}
       messagingReadinessCode={messagingReadiness.code}
-      canComposeMessages={canComposeManualSms(messagingReadiness.code)}
+      canComposeMessages={!smsDisabledForWorkspace && canComposeManualSms(messagingReadiness.code)}
+      smsDisabledForWorkspace={smsDisabledForWorkspace}
       initialLeadId={requestedLeadId}
       initialOpenContextEditor={requestedContext === "edit"}
     />

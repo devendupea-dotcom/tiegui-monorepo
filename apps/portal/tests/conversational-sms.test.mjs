@@ -58,3 +58,15 @@ test("renderSmsTemplate fills the new slot1/slot2/slot3 variables", () => {
   assert.match(body, /B\) Wed 1:00pm/);
   assert.match(body, /C\) Thu 3:30pm/);
 });
+
+test("follow-ups progress without announcing the final message twice", async () => {
+  const { getSmsToneTemplates } = await import("../lib/conversational-sms-templates.ts");
+  for (const tone of ["FRIENDLY", "PROFESSIONAL", "DIRECT", "SALES", "PREMIUM", "BILINGUAL", "CUSTOM"]) {
+    for (const locale of ["EN", "ES"]) {
+      const pack = getSmsToneTemplates({ tone, locale });
+      assert.notEqual(pack.followUp2, pack.followUp3, `${tone}/${locale}`);
+      assert.doesNotMatch(pack.followUp2, /\b(final|last|último)\b/i);
+      assert.doesNotMatch(pack.offerBooking, /\b(complimentary|free|gratis)\b|sin costo/i);
+    }
+  }
+});

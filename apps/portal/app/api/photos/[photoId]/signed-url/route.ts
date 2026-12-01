@@ -3,15 +3,17 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   AppApiError,
-  assertOrgReadAccess,
+  assertCanReadStoredPhoto,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
 import { getPhotoStorageRecord } from "@/lib/photo-storage";
 import { isR2Configured, requireR2 } from "@/lib/r2";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
-import { upstashRedis } from "@/lib/upstash";
 
 export const runtime = "nodejs";
+
+// Responses carry private images or short-lived credentials to private objects.
+const privateResponse = { headers: { "Cache-Control": "private, no-store" } };
 
 type RouteContext = {
   params: Promise<{ photoId: string }>;
@@ -32,16 +34,14 @@ export async function GET(_req: Request, props: RouteContext) {
     if (!rate.ok) {
       return NextResponse.json(
         { ok: false, error: "Too many requests. Try again shortly." },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+        {
+          status: 429,
+          headers: {
+            ...privateResponse.headers,
+            "Retry-After": String(rate.retryAfterSeconds),
+          },
+        },
       );
-    }
-
-    const cacheKey = `photo:signed-url:${params.photoId}`;
-    if (upstashRedis) {
-      const cached = await upstashRedis.get(cacheKey);
-      if (typeof cached === "string" && cached.length > 0) {
-        return NextResponse.json({ ok: true, url: cached });
-      }
     }
 
     const photo = await getPhotoStorageRecord({ photoId: params.photoId });
@@ -50,14 +50,17 @@ export async function GET(_req: Request, props: RouteContext) {
       throw new AppApiError("Photo not found.", 404);
     }
 
-    assertOrgReadAccess(actor, photo.orgId);
+    await assertCanReadStoredPhoto({ actor, orgId: photo.orgId, photoId: photo.id });
 
     if (photo.imageDataUrl) {
-      return NextResponse.json({ ok: true, url: photo.imageDataUrl });
+      return NextResponse.json(
+        { ok: true, url: photo.imageDataUrl },
+        privateResponse,
+      );
     }
 
     if (!isR2Configured()) {
-      return NextResponse.json({ ok: true, url: null });
+      return NextResponse.json({ ok: true, url: null }, privateResponse);
     }
 
     const { r2, bucket } = requireR2();
@@ -70,17 +73,20 @@ export async function GET(_req: Request, props: RouteContext) {
       { expiresIn: 60 },
     );
 
-    if (upstashRedis) {
-      await upstashRedis.set(cacheKey, url, { ex: 55 });
-    }
-
-    return NextResponse.json({ ok: true, url });
+    return NextResponse.json({ ok: true, url }, privateResponse);
   } catch (error) {
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { ...privateResponse, status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to sign photo URL.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    const message =
+      error instanceof Error ? error.message : "Failed to sign photo URL.";
+    return NextResponse.json(
+      { ok: false, error: message },
+      { ...privateResponse, status: 500 },
+    );
   }
 }

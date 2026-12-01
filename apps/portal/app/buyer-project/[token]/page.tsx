@@ -1,8 +1,14 @@
 import { AppApiError } from "@/lib/app-api-permissions";
-import { getBuyerProjectByToken } from "@/lib/buyer-projects";
+import {
+  formatBuyerProjectStageLabel,
+  getBuyerProjectByToken,
+} from "@/lib/buyer-projects";
+import BuyerJourneyForm from "@/components/buyer-journey-form";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
+  referrer: "no-referrer" as const,
   robots: {
     index: false,
     follow: false,
@@ -35,24 +41,43 @@ function resolveExternalHomeUrl(input: {
   website: string;
 }): string | null {
   if (!input.homeUrl) return null;
-  if (input.homeUrl.startsWith("http://") || input.homeUrl.startsWith("https://")) {
+  if (
+    input.homeUrl.startsWith("http://") ||
+    input.homeUrl.startsWith("https://")
+  ) {
     return input.homeUrl;
   }
   if (!input.website) return input.homeUrl;
   return `${input.website.replace(/\/$/, "")}/${input.homeUrl.replace(/^\//, "")}`;
 }
 
-export default async function BuyerProjectPage(
-  props: {
-    params: Promise<{
-      token: string;
-    }>;
-  }
-) {
+export default async function BuyerProjectPage(props: {
+  params: Promise<{
+    token: string;
+  }>;
+}) {
   const params = await props.params;
 
   try {
     const project = await getBuyerProjectByToken(params.token);
+    const updates = await prisma.buyerJourneyUpdate.findMany({
+      where: { buyerProjectId: project.projectId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        stage: true,
+        kind: true,
+        text: true,
+        author: true,
+        reviewedBy: true,
+        reviewedAt: true,
+        createdAt: true,
+        videoKey: true,
+        videoType: true,
+      },
+    });
+    const journeyEndpoint = `/api/buyer-journey/${encodeURIComponent(params.token)}`;
     const homeUrl = resolveExternalHomeUrl({
       homeUrl: project.selectedHome.url,
       website: project.organization.website,
@@ -60,7 +85,9 @@ export default async function BuyerProjectPage(
     const homeFacts = [
       project.selectedHome.type,
       project.selectedHome.beds ? `${project.selectedHome.beds} bed` : null,
-      project.selectedHome.bathsLabel ? `${project.selectedHome.bathsLabel} bath` : null,
+      project.selectedHome.bathsLabel
+        ? `${project.selectedHome.bathsLabel} bath`
+        : null,
       formatSquareFeet(project.selectedHome.sqft),
     ].filter(Boolean);
 
@@ -70,19 +97,29 @@ export default async function BuyerProjectPage(
           <header className="estimate-share-header">
             <div className="estimate-share-brand">
               <div className="stack-cell">
-                <span className="estimate-share-eyebrow">Endeavor Home Journey</span>
+                <span className="estimate-share-eyebrow">
+                  Endeavor Home Journey
+                </span>
                 <h1>{project.organization.name}</h1>
                 {project.organization.website ? (
-                  <a href={project.organization.website} target="_blank" rel="noreferrer">
+                  <a
+                    href={project.organization.website}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     {project.organization.website}
                   </a>
                 ) : null}
               </div>
             </div>
             <div className="stack-cell estimate-share-status">
-              <span className="badge status-scheduled">{project.currentStageLabel}</span>
+              <span className="badge status-scheduled">
+                {project.currentStageLabel}
+              </span>
               <strong>{project.projectName}</strong>
-              <span className="muted">Private project room for {project.buyerName}</span>
+              <span className="muted">
+                Private project room for {project.buyerName}
+              </span>
             </div>
           </header>
 
@@ -91,19 +128,29 @@ export default async function BuyerProjectPage(
               <span className="muted">Project Type</span>
               <strong>{project.projectTypeLabel}</strong>
               <span>{project.timeline || "Timeline to be confirmed"}</span>
-              <span className="muted">Updated {formatProjectDate(project.updatedAt)}</span>
+              <span className="muted">
+                Updated {formatProjectDate(project.updatedAt)}
+              </span>
             </article>
             <article className="estimate-share-panel">
               <span className="muted">Budget + Financing</span>
               <strong>{project.budgetRange || "Budget range pending"}</strong>
-              <span>{project.financingStatus || "Financing path to be confirmed"}</span>
-              <span className="muted">{project.landStatus || "Land/site status pending"}</span>
+              <span>
+                {project.financingStatus || "Financing path to be confirmed"}
+              </span>
+              <span className="muted">
+                {project.landStatus || "Land/site status pending"}
+              </span>
             </article>
             <article className="estimate-share-panel">
               <span className="muted">Contact</span>
               <strong>{project.organization.name}</strong>
-              {project.organization.phone ? <span>{project.organization.phone}</span> : null}
-              {project.organization.email ? <span>{project.organization.email}</span> : null}
+              {project.organization.phone ? (
+                <span>{project.organization.phone}</span>
+              ) : null}
+              {project.organization.email ? (
+                <span>{project.organization.email}</span>
+              ) : null}
             </article>
           </div>
 
@@ -112,17 +159,30 @@ export default async function BuyerProjectPage(
               <div>
                 <h2>Selected Home Context</h2>
                 <p className="muted">
-                  The details below come from the Endeavor website inquiry and keep the portal tied to the home path you started from.
+                  The details below come from the Endeavor website inquiry and
+                  keep the portal tied to the home path you started from.
                 </p>
               </div>
             </div>
 
             <article className="estimate-share-panel">
-              <span className="muted">{project.selectedHome.modelSeries || project.selectedHome.status || "Home starting point"}</span>
-              <strong>{project.selectedHome.title || "Home selection to be confirmed"}</strong>
-              {homeFacts.length > 0 ? <span>{homeFacts.join(" | ")}</span> : null}
-              {project.selectedHome.priceLabel ? <span>{project.selectedHome.priceLabel}</span> : null}
-              {project.selectedHome.locationLabel ? <span>{project.selectedHome.locationLabel}</span> : null}
+              <span className="muted">
+                {project.selectedHome.modelSeries ||
+                  project.selectedHome.status ||
+                  "Home starting point"}
+              </span>
+              <strong>
+                {project.selectedHome.title || "Home selection to be confirmed"}
+              </strong>
+              {homeFacts.length > 0 ? (
+                <span>{homeFacts.join(" | ")}</span>
+              ) : null}
+              {project.selectedHome.priceLabel ? (
+                <span>{project.selectedHome.priceLabel}</span>
+              ) : null}
+              {project.selectedHome.locationLabel ? (
+                <span>{project.selectedHome.locationLabel}</span>
+              ) : null}
               {homeUrl ? (
                 <a href={homeUrl} target="_blank" rel="noreferrer">
                   Review home details
@@ -136,7 +196,8 @@ export default async function BuyerProjectPage(
               <div>
                 <h2>Home Journey</h2>
                 <p className="muted">
-                  Endeavor uses these stages to keep the home, financing, land fit, delivery, setup, and move-in path connected.
+                  Endeavor uses these stages to keep the home, financing, land
+                  fit, delivery, setup, and move-in path connected.
                 </p>
               </div>
             </div>
@@ -156,13 +217,69 @@ export default async function BuyerProjectPage(
             </div>
           </section>
 
+          <section className="estimate-share-section buyer-journey">
+            <h2>Project updates</h2>
+            <p className="muted">
+              Your team reviews updates before marking a step complete.
+            </p>
+            <BuyerJourneyForm
+              endpoint={journeyEndpoint}
+              stages={project.milestones}
+              currentStage={project.currentStage}
+            />
+            {updates.map((update) => (
+              <article className="journey-entry" key={update.id}>
+                <strong>
+                  {formatBuyerProjectStageLabel(update.stage)} ·{" "}
+                  {update.kind === "BUYER"
+                    ? update.reviewedAt
+                      ? "Reviewed"
+                      : "Pending review"
+                    : update.kind === "ADVANCED"
+                      ? "Step completed"
+                      : "Team update"}
+                </strong>
+                <p className="muted">
+                  {update.author} ·{" "}
+                  {formatProjectDate(update.createdAt.toISOString())}
+                </p>
+                <p className="journey-update-text">{update.text}</p>
+                {update.reviewedBy ? (
+                  <p className="muted">Reviewed by {update.reviewedBy}</p>
+                ) : null}
+                {update.videoKey ? (
+                  <>
+                    <video
+                      controls
+                      playsInline
+                      preload="none"
+                      aria-label="Private progress video"
+                    >
+                      <source
+                        src={`${journeyEndpoint}?video=${encodeURIComponent(update.id)}`}
+                        type={update.videoType || undefined}
+                      />
+                    </video>
+                    <a
+                      href={`${journeyEndpoint}?video=${encodeURIComponent(update.id)}`}
+                      className="btn secondary"
+                    >
+                      Open video
+                    </a>
+                  </>
+                ) : null}
+              </article>
+            ))}
+          </section>
+
           {project.contractProject ? (
             <section className="estimate-share-section">
               <div className="dispatch-panel-head">
                 <div>
                   <h2>Contract + Build Updates</h2>
                   <p className="muted">
-                    Contract, deposit, change order, and build-start details stay connected to the same Endeavor project room.
+                    Contract, deposit, change order, and build-start details
+                    stay connected to the same Endeavor project room.
                   </p>
                 </div>
               </div>
@@ -172,8 +289,13 @@ export default async function BuyerProjectPage(
                   <span className="muted">Contract Status</span>
                   <strong>{project.contractProject.statusLabel}</strong>
                   {project.contractProject.contractDocumentUrl ? (
-                    <a href={project.contractProject.contractDocumentUrl} target="_blank" rel="noreferrer">
-                      {project.contractProject.contractDocumentLabel || "Open contract document"}
+                    <a
+                      href={project.contractProject.contractDocumentUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {project.contractProject.contractDocumentLabel ||
+                        "Open contract document"}
                     </a>
                   ) : (
                     <span>Contract document link pending</span>
@@ -187,7 +309,11 @@ export default async function BuyerProjectPage(
                 <article className="estimate-share-panel">
                   <span className="muted">Deposit + Payments</span>
                   <strong>{project.contractProject.paymentStatusLabel}</strong>
-                  <span>{formatProjectMoneyFromCents(project.contractProject.depositDueCents)}</span>
+                  <span>
+                    {formatProjectMoneyFromCents(
+                      project.contractProject.depositDueCents,
+                    )}
+                  </span>
                   <span className="muted">
                     {project.contractProject.depositPaidAt
                       ? `Deposit received ${formatProjectDate(project.contractProject.depositPaidAt)}`
@@ -196,14 +322,19 @@ export default async function BuyerProjectPage(
                 </article>
                 <article className="estimate-share-panel">
                   <span className="muted">Estimates</span>
-                  <strong>{project.contractProject.changeOrderStatusLabel}</strong>
+                  <strong>
+                    {project.contractProject.changeOrderStatusLabel}
+                  </strong>
                   <span>
                     {project.contractProject.activeStartedAt
                       ? `Build active since ${formatProjectDate(project.contractProject.activeStartedAt)}`
                       : "Build start pending"}
                   </span>
                   {project.contractProject.completedAt ? (
-                    <span className="muted">Completed {formatProjectDate(project.contractProject.completedAt)}</span>
+                    <span className="muted">
+                      Completed{" "}
+                      {formatProjectDate(project.contractProject.completedAt)}
+                    </span>
                   ) : null}
                 </article>
               </div>
@@ -215,17 +346,29 @@ export default async function BuyerProjectPage(
               <article className="estimate-share-panel">
                 <span className="muted">Next From Buyer</span>
                 <strong>{project.currentStageLabel}</strong>
-                <span>{project.buyerNextStep || project.milestones.find((step) => step.state === "current")?.buyerPrompt}</span>
+                <span>
+                  {project.buyerNextStep ||
+                    project.milestones.find((step) => step.state === "current")
+                      ?.buyerPrompt}
+                </span>
               </article>
               <article className="estimate-share-panel">
                 <span className="muted">Buyer Goal</span>
-                <strong>{project.buyerGoal ? "Shared with Endeavor" : "To be confirmed"}</strong>
+                <strong>
+                  {project.buyerGoal
+                    ? "Shared with Endeavor"
+                    : "To be confirmed"}
+                </strong>
                 {project.buyerGoal ? <span>{project.buyerGoal}</span> : null}
               </article>
               <article className="estimate-share-panel">
                 <span className="muted">Project Notes</span>
-                <strong>{project.publicNotes || "Updates will appear here"}</strong>
-                <span className="muted">Created {formatProjectDate(project.createdAt)}</span>
+                <strong>
+                  {project.publicNotes || "Updates will appear here"}
+                </strong>
+                <span className="muted">
+                  Created {formatProjectDate(project.createdAt)}
+                </span>
               </article>
             </div>
           </section>

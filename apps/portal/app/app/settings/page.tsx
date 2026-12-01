@@ -1,3 +1,4 @@
+import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -23,7 +24,7 @@ import {
   containsAutomationRevealLanguage,
   normalizeCustomTemplates,
 } from "@/lib/conversational-sms-templates";
-import { getRequestLocale, getRequestTranslator } from "@/lib/i18n";
+import { getRequestI18nContext, getRequestLocale, getRequestTranslator } from "@/lib/i18n";
 import type { ResolvedMessageLocale } from "@/lib/message-language";
 import { sendEmail } from "@/lib/mailer";
 import { normalizeE164 } from "@/lib/phone";
@@ -66,23 +67,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-type WorkspaceTeamMember = {
-  userId: string;
-  name: string | null;
-  email: string;
-  phoneE164: string | null;
-  timezone: string | null;
-  role: CalendarAccessRole;
-  status: MembershipStatus;
-  createdAt: Date;
-  mustChangePassword: boolean;
-};
-
-const TEAM_STATUS_RANK: Record<MembershipStatus, number> = {
-  ACTIVE: 0,
-  INVITED: 1,
-  SUSPENDED: 2,
-};
+const workspaceTeamPageSize = 20;
 
 function parseQuietHourMinute(value: string): number | null {
   const trimmed = value.trim();
@@ -224,27 +209,6 @@ function revalidateWorkspaceTeamPaths(orgId: string) {
   revalidatePath("/app/inbox");
   revalidatePath("/hq/businesses");
   revalidatePath(`/hq/businesses/${orgId}`);
-}
-
-function sortWorkspaceTeamMembers(members: WorkspaceTeamMember[]) {
-  return [...members].sort((left, right) => {
-    const statusDiff =
-      (TEAM_STATUS_RANK[left.status] ?? 99) -
-      (TEAM_STATUS_RANK[right.status] ?? 99);
-    if (statusDiff !== 0) return statusDiff;
-
-    const roleDiff =
-      TEAM_CALENDAR_ROLE_OPTIONS.indexOf(left.role) -
-      TEAM_CALENDAR_ROLE_OPTIONS.indexOf(right.role);
-    if (roleDiff !== 0) return roleDiff;
-
-    const leftLabel = (left.name || left.email).toLowerCase();
-    const rightLabel = (right.name || right.email).toLowerCase();
-    const labelDiff = leftLabel.localeCompare(rightLabel);
-    if (labelDiff !== 0) return labelDiff;
-
-    return left.userId.localeCompare(right.userId);
-  });
 }
 
 function getTeamRoleTranslationKey(role: CalendarAccessRole) {
@@ -1129,6 +1093,9 @@ async function updateSettingsAction(formData: FormData) {
     followUp3: customTemplateFollowUp3,
   };
   const smsAgentPlaybookInput: SmsAgentPlaybookFormValues = {
+    publicServicesAnswer: String(formData.get("smsAgentPublicServicesAnswer") || ""),
+    publicServiceAreaAnswer: String(formData.get("smsAgentPublicServiceAreaAnswer") || ""),
+    publicHoursAnswer: String(formData.get("smsAgentPublicHoursAnswer") || ""),
     primaryGoal: smsAgentPrimaryGoal,
     businessContext: smsAgentBusinessContext,
     servicesSummary: smsAgentServicesSummary,
@@ -1164,7 +1131,7 @@ async function updateSettingsAction(formData: FormData) {
   }
 
   for (const [key, value] of Object.entries(smsAgentPlaybookInput)) {
-    if (typeof value === "string" && value.length > 1600) {
+    if (typeof value === "string" && value.length > (key.startsWith("public") ? 600 : 1600)) {
       redirect(
         withOrgQuery(
           "/app/settings?error=invalid-message",
@@ -1601,7 +1568,7 @@ export default async function ClientSettingsPage(
   const searchParams = await props.searchParams;
   const locale = await getRequestLocale();
   const isSpanish = locale === "es";
-  const t = await getRequestTranslator();
+  const [t, { messages }] = await Promise.all([getRequestTranslator(), getRequestI18nContext()]);
   const requestedOrgId = getParam(searchParams?.orgId);
   const scope = await resolveAppScope({
     nextPath: "/app/settings",
@@ -1711,56 +1678,55 @@ export default async function ClientSettingsPage(
     redirect(scope.internalUser ? "/hq/businesses" : "/app");
   }
 
-  const [googleConnectedCount, messagingAutomationHealth, rawTeamMembers] =
+  const teamSearch = getParam(searchParams?.teamSearch).slice(0, 100);
+  const teamWhere = {
+    organizationId: scope.orgId,
+    user: {
+      is: {
+        role: "CLIENT",
+        ...(teamSearch ? { OR: [
+          { name: { contains: teamSearch, mode: "insensitive" } },
+          { email: { contains: teamSearch, mode: "insensitive" } },
+        ] } : {}),
+      },
+    },
+  } satisfies Prisma.OrganizationMembershipWhereInput;
+  const [googleConnectedCount, messagingAutomationHealth, teamCount, activeOwnerCount] =
     await Promise.all([
-    prisma.googleAccount.count({
-      where: {
-        orgId: scope.orgId,
-        isEnabled: true,
-      },
-    }),
-    getMessagingAutomationHealthSummary(scope.orgId),
-    prisma.organizationMembership.findMany({
-      where: {
-        organizationId: scope.orgId,
-        user: {
-          role: "CLIENT",
-        },
-      },
-      select: {
-        role: true,
-        status: true,
-        createdAt: true,
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            phoneE164: true,
-            timezone: true,
-            mustChangePassword: true,
-          },
-        },
-      },
-    }),
-  ]);
-
-  const teamMembers = sortWorkspaceTeamMembers(
-    rawTeamMembers.map((membership) => ({
-      userId: membership.user.id,
-      name: membership.user.name,
-      email: membership.user.email,
-      phoneE164: membership.user.phoneE164,
-      timezone: membership.user.timezone,
-      role: membership.role,
-      status: membership.status,
-      createdAt: membership.createdAt,
-      mustChangePassword: membership.user.mustChangePassword,
-    })),
-  );
-  const activeOwnerCount = teamMembers.filter(
-    (member) => member.status === "ACTIVE" && member.role === "OWNER",
-  ).length;
+      prisma.googleAccount.count({ where: { orgId: scope.orgId, isEnabled: true } }),
+      getMessagingAutomationHealthSummary(scope.orgId),
+      prisma.organizationMembership.count({ where: teamWhere }),
+      prisma.organizationMembership.count({
+        where: { organizationId: scope.orgId, status: "ACTIVE", role: "OWNER", user: { is: { role: "CLIENT" } } },
+      }),
+    ]);
+  const teamMaxPage = Math.max(1, Math.ceil(teamCount / workspaceTeamPageSize));
+  const teamPageParam = getParam(searchParams?.teamPage);
+  const teamPage = /^[1-9]\d{0,8}$/.test(teamPageParam)
+    ? Math.min(teamMaxPage, Number(teamPageParam)) : 1;
+  const teamOffset = (teamPage - 1) * workspaceTeamPageSize;
+  const teamMembers = (await prisma.organizationMembership.findMany({
+    where: teamWhere,
+    orderBy: [{ status: "asc" }, { role: "asc" }, { user: { name: "asc" } }, { user: { email: "asc" } }, { userId: "asc" }],
+    skip: teamOffset,
+    take: workspaceTeamPageSize,
+    select: {
+      role: true,
+      status: true,
+      user: { select: { id: true, name: true, email: true, phoneE164: true, timezone: true, mustChangePassword: true } },
+    },
+  })).map(({ user, status, role }) => ({
+    userId: user.id,
+    ...user,
+    status,
+    role,
+  }));
+  const teamDirectoryHref = (page: number, search = teamSearch) => buildSettingsPath({
+    orgId: scope.orgId,
+    internalUser: scope.internalUser,
+    params: { teamSearch: search, teamPage: page > 1 ? String(page) : undefined },
+    hash: "#settings-team-management",
+  });
 
   const twilioReadiness = resolveTwilioMessagingReadiness({
     twilioConfig: organization.twilioConfig,
@@ -1826,6 +1792,9 @@ export default async function ClientSettingsPage(
     messagingSettings?.aiIntakeProfile,
   );
   const initialAgentPlaybook: SmsAgentPlaybookFormValues = {
+    publicServicesAnswer: normalizedSmsAgentPlaybook.publicServicesAnswer,
+    publicServiceAreaAnswer: normalizedSmsAgentPlaybook.publicServiceAreaAnswer,
+    publicHoursAnswer: normalizedSmsAgentPlaybook.publicHoursAnswer,
     primaryGoal: normalizedSmsAgentPlaybook.primaryGoal,
     businessContext: normalizedSmsAgentPlaybook.businessContext,
     servicesSummary: normalizedSmsAgentPlaybook.servicesSummary,
@@ -1998,15 +1967,15 @@ export default async function ClientSettingsPage(
 
   return (
     <>
-      <section className="card">
-        <h2>{t("settings.title")}</h2>
+      <section className="card workspace-settings-head">
+        <h1>{t("settings.title")}</h1>
         <p className="muted">
           {t("settings.subtitle", { organizationName: organization.name })}
         </p>
         <div className="settings-integrations-grid" style={{ marginTop: 12 }}>
-          {scope.internalUser ? (
-            <>
-            <article className="settings-integration-card">
+          <article className="settings-integration-card"><strong>Contracts &amp; signatures</strong><p className="settings-integration-status">Your agreements, ready to accept.</p><p className="muted">Save contract wording or PDFs and send them for signature with invoices.</p><Link className="btn secondary" href={withOrgQuery("/app/settings/contracts",scope.orgId,scope.internalUser)}>Manage contracts</Link></article>
+
+          <article className="settings-integration-card">
             <strong>{t("settings.integrationGoogle")}</strong>
             <p
               className={`settings-integration-status ${googleConfigured ? "connected" : "warning"}`}
@@ -2055,8 +2024,6 @@ export default async function ClientSettingsPage(
               {settingsCopy.configureIntakeTemplates}
             </a>
           </article>
-            </>
-          ) : null}
 
           <article className="settings-integration-card">
             <strong>{settingsCopy.brandingTitle}</strong>
@@ -2210,38 +2177,22 @@ export default async function ClientSettingsPage(
                   >
                     {twilioStatusLabel}
                   </p>
-                  {scope.internalUser ? (
-                    <p className="muted">{twilioReadinessBody}</p>
-                  ) : (
-                    <p className="muted">
-                      {twilioAutomationReady
-                        ? "Texting is connected and ready."
-                        : "Texting needs attention. Contact TieGui support for setup help."}
-                    </p>
-                  )}
-                  {scope.internalUser && !twilioAutomationReady ? (
+                  <p className="muted">{twilioReadinessBody}</p>
+                  {!twilioAutomationReady ? (
                     <p className="muted">
                       {t("settings.twilioAutomationLocked")}
                     </p>
                   ) : null}
                 </article>
 
-                {scope.internalUser ? (
-                  <label>
-                    {t("settings.outboundNumberLabel")}
-                    <input
-                      name="smsFromNumberE164"
-                      defaultValue={organization.smsFromNumberE164 || ""}
-                      placeholder={t("settings.outboundNumberPlaceholder")}
-                    />
-                  </label>
-                ) : (
+                <label>
+                  {t("settings.outboundNumberLabel")}
                   <input
-                    type="hidden"
                     name="smsFromNumberE164"
-                    value={organization.smsFromNumberE164 || ""}
+                    defaultValue={organization.smsFromNumberE164 || ""}
+                    placeholder={t("settings.outboundNumberPlaceholder")}
                   />
-                )}
+                </label>
 
                 <label>
                   {t("settings.messageLanguageLabel")}
@@ -2477,7 +2428,7 @@ export default async function ClientSettingsPage(
                     disabled={!canManageAutomationSettings}
                     defaultValue={
                       organization.ghostBustingTemplateText ||
-                      t("settings.ghostTemplateDefault")
+                      messages.settings.ghostTemplateDefault
                     }
                   />
                 </label>
@@ -2658,13 +2609,9 @@ export default async function ClientSettingsPage(
             </details>
           </div>
 
-          <button
-            className="btn primary"
-            type="submit"
-            aria-label="Save settings"
-          >
+          <PendingSubmitButton>
             {t("buttons.saveSettings")}
-          </button>
+          </PendingSubmitButton>
 
           {saved ? <p className="form-status">{t("settings.saved")}</p> : null}
           {error === "missing-org" ? (
@@ -2848,9 +2795,17 @@ export default async function ClientSettingsPage(
           style={{ marginTop: 12 }}
         >
           <strong>{t("settings.teamMembersTitle")}</strong>
+          <form action="/app/settings#settings-team-management" method="get" className="lead-search-row">
+            {scope.internalUser ? <input type="hidden" name="orgId" value={scope.orgId} /> : null}
+            <input type="search" name="teamSearch" defaultValue={teamSearch} maxLength={100}
+              aria-label={isSpanish ? "Buscar por nombre o correo" : "Find a teammate by name or email"}
+              placeholder={isSpanish ? "Nombre o correo" : "Name or email"} />
+            <button type="submit" className="btn secondary">{isSpanish ? "Buscar" : "Search"}</button>
+            {teamSearch ? <Link className="btn secondary" href={teamDirectoryHref(1, "")} prefetch={false}>{isSpanish ? "Borrar" : "Clear"}</Link> : null}
+          </form>
           {teamMembers.length === 0 ? (
             <p className="muted" style={{ marginTop: 8 }}>
-              {t("settings.teamMembersEmpty")}
+              {teamSearch ? (isSpanish ? "No se encontraron miembros." : "No teammates match that search.") : t("settings.teamMembersEmpty")}
             </p>
           ) : (
             <div style={{ marginTop: 12, display: "grid", gap: 12 }}>
@@ -2988,6 +2943,13 @@ export default async function ClientSettingsPage(
               })}
             </div>
           )}
+          {teamMaxPage > 1 ? (
+            <nav className="portal-empty-actions" aria-label={isSpanish ? "Páginas del equipo" : "Team pages"}>
+              {teamPage > 1 ? <Link className="btn secondary" prefetch={false} href={teamDirectoryHref(teamPage - 1)}>{isSpanish ? "Anterior" : "Previous"}</Link> : null}
+              <span>{isSpanish ? `Página ${teamPage} de ${teamMaxPage}` : `Page ${teamPage} of ${teamMaxPage}`}</span>
+              {teamPage < teamMaxPage ? <Link className="btn secondary" prefetch={false} href={teamDirectoryHref(teamPage + 1)}>{isSpanish ? "Siguiente" : "Next"}</Link> : null}
+            </nav>
+          ) : null}
         </article>
       </section>
 

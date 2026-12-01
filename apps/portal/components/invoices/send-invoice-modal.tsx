@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { trapDialogFocus } from "@/lib/dialog-focus";
+
+type DeliveryContract = { id: string; title: string; signedAt: string | null };
 
 type SendInvoiceModalProps = {
+  contracts?: readonly DeliveryContract[];
+  deliveryBlocked?: boolean;
   businessName: string;
   buttonClassName?: string;
   buttonLabel?: string;
@@ -26,12 +31,15 @@ type SendInvoiceResponse = {
 };
 
 type SendInvoicePayload = {
+  expectedContractIds?: string[];
   message?: string;
   mode?: "invoice" | "reminder";
   refreshPayLink?: boolean;
 };
 
 export default function SendInvoiceModal({
+  contracts,
+  deliveryBlocked = false,
   businessName,
   buttonClassName = "btn primary",
   buttonLabel,
@@ -46,12 +54,23 @@ export default function SendInvoiceModal({
 }: SendInvoiceModalProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [previewContracts, setPreviewContracts] = useState<
+    DeliveryContract[] | null
+  >(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState(createSendAttemptKey);
   const [refreshPayLink, setRefreshPayLink] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const sendLock = useRef(false);
+  const attemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
+  const titleId = useId();
+  const descriptionId = useId();
 
   const normalizedCustomerEmail = customerEmail?.trim() || "";
   const canSend = normalizedCustomerEmail.length > 0;
@@ -60,42 +79,68 @@ export default function SendInvoiceModal({
   const subject = reminderMode
     ? `Payment reminder: Invoice #${invoiceNumber} from ${businessName}`
     : `Invoice #${invoiceNumber} from ${businessName}`;
-  const recipientLabel = canSend
-    ? `${customerName} (${normalizedCustomerEmail})`
-    : `${customerName} (No email on file)`;
+  const includedContracts = contracts ?? previewContracts;
+  const loadPreview = contracts === undefined;
   const modalTitle = reminderMode ? "Send Reminder" : "Send Invoice";
   const modalDescription = reminderMode
-    ? onlinePaymentsAvailable
-      ? "Email a payment reminder from the workspace. This reminder can include a fresh hosted Stripe pay link."
-      : "Email a payment reminder from the workspace. Payment collection is still tracked separately."
-    : onlinePaymentsAvailable
-      ? "Email the customer a PDF copy from the workspace. This email will also include a hosted Stripe pay link."
-      : "Email the customer a PDF copy from the workspace. Payment collection is still tracked separately.";
+    ? "Review the recipient and documents before emailing this payment reminder."
+    : "Review the recipient and documents before emailing your customer.";
   const messagePlaceholder = reminderMode
     ? "Just a quick reminder that this invoice is still open. Let us know if you need anything."
     : "Thanks for the opportunity. Let us know if you have any questions.";
   const freshPayLinkLabel = reminderMode
     ? "Create a fresh hosted pay link before sending this reminder."
     : "Create a fresh hosted pay link before sending this email.";
-  const sendButtonLabel = reminderMode ? "Send Reminder ->" : "Send Invoice ->";
+  const sendButtonLabel = reminderMode
+    ? "Send reminder"
+    : includedContracts?.some((contract) => !contract.signedAt)
+      ? "Send invoice & request signature"
+      : "Send invoice";
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
+    const dialog = dialogRef.current;
+    const trigger = triggerRef.current;
+    if (!open || !dialog) return;
+    dialog.showModal();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (dialog.open) dialog.close();
+      trigger?.focus();
+    };
+  }, [open]);
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !sending) {
-        setOpen(false);
+  useEffect(() => () => requestRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (!open || !loadPreview) return;
+    const controller = new AbortController();
+    async function loadDocuments() {
+      try {
+        const response = await fetch(sendHref, { signal: controller.signal });
+        const payload = await response.json();
+        if (!response.ok || !payload.ok || !Array.isArray(payload.contracts)) {
+          throw new Error(
+            payload.error || "Couldn't check included documents.",
+          );
+        }
+        if (!controller.signal.aborted) setPreviewContracts(payload.contracts);
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setPreviewError(
+            error instanceof Error
+              ? error.message
+              : "Couldn't check included documents.",
+          );
       }
     }
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, sending]);
+    void loadDocuments();
+    return () => controller.abort();
+  }, [open, loadPreview, sendHref, previewAttempt]);
 
   function closeModal() {
-    if (sending) {
+    if (sendLock.current) {
       return;
     }
 
@@ -103,9 +148,11 @@ export default function SendInvoiceModal({
   }
 
   function openModal() {
+    if (success) attemptRef.current = null;
     setError(null);
+    setPreviewContracts(null);
+    setPreviewError(null);
     setSuccess(null);
-    setIdempotencyKey(createSendAttemptKey());
     setRefreshPayLink(defaultRefreshPayLink);
     setOpen(true);
   }
@@ -115,26 +162,39 @@ export default function SendInvoiceModal({
   }
 
   async function handleSendInvoice() {
-    if (!canSend || sending || sendCompleted) {
+    if (!canSend || !includedContracts || sendLock.current || sendCompleted) {
       return;
     }
 
+    sendLock.current = true;
     setSending(true);
     setError(null);
     setSuccess(null);
 
+    const body = JSON.stringify({
+      expectedContractIds: includedContracts
+        .map((contract) => contract.id)
+        .sort(),
+      message: message.trim() || undefined,
+      mode,
+      refreshPayLink,
+    } satisfies SendInvoicePayload);
+    const fingerprint = `${sendHref}:${body}`;
+    if (attemptRef.current?.fingerprint !== fingerprint) {
+      attemptRef.current = { fingerprint, key: createSendAttemptKey() };
+    }
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 60_000);
     try {
       const response = await fetch(sendHref, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Idempotency-Key": idempotencyKey,
+          "Idempotency-Key": attemptRef.current.key,
         },
-        body: JSON.stringify({
-          message: message.trim() || undefined,
-          mode,
-          refreshPayLink,
-        } satisfies SendInvoicePayload),
+        body,
+        signal: controller.signal,
       });
 
       const payload = (await response
@@ -153,53 +213,114 @@ export default function SendInvoiceModal({
       router.refresh();
     } catch (sendError) {
       setError(
-        sendError instanceof Error
-          ? sendError.message
-          : `Failed to send ${reminderMode ? "reminder" : "invoice"}.`,
+        controller.signal.aborted
+          ? "Delivery confirmation took too long. Check the invoice status or retry this same message safely."
+          : sendError instanceof Error
+            ? sendError.message
+            : `Failed to send ${reminderMode ? "reminder" : "invoice"}.`,
       );
     } finally {
+      window.clearTimeout(timeout);
+      requestRef.current = null;
+      sendLock.current = false;
       setSending(false);
     }
   }
 
   return (
     <>
-      <button type="button" className={buttonClassName} onClick={openModal}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={buttonClassName}
+        disabled={deliveryBlocked}
+        onClick={openModal}
+      >
         {buttonLabel || modalTitle}
       </button>
 
       {open ? (
-        <div
+        <dialog
+          ref={dialogRef}
           className="quicklead-backdrop"
-          role="dialog"
-          aria-modal
-          aria-labelledby="send-invoice-modal-title"
-          onClick={closeModal}
+          aria-labelledby={titleId}
+          aria-describedby={descriptionId}
+          onCancel={(event) => {
+            event.preventDefault();
+            closeModal();
+          }}
+          onKeyDown={trapDialogFocus}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
         >
           <div
             className="quicklead-modal send-invoice-modal"
             onClick={(event) => event.stopPropagation()}
           >
             <header>
-              <h3 id="send-invoice-modal-title">{modalTitle}</h3>
-              <p className="muted">{modalDescription}</p>
+              <h2 id={titleId}>{modalTitle}</h2>
+              <p id={descriptionId} className="muted">
+                {modalDescription}
+              </p>
             </header>
 
             <div className="auth-form send-invoice-modal__fields">
-              <label>
-                To
-                <input readOnly value={recipientLabel} />
-              </label>
+              <dl className="invoice-recipient">
+                <div>
+                  <dt>To</dt>
+                  <dd>
+                    <strong>{customerName}</strong>
+                    <span>{normalizedCustomerEmail || "No email on file"}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Subject</dt>
+                  <dd>{subject}</dd>
+                </div>
+              </dl>
 
-              <label>
-                Subject
-                <input readOnly value={subject} />
-              </label>
+              <section
+                className="invoice-delivery-contents"
+                aria-label="Included in this email"
+              >
+                <strong>Included in this email</strong>
+                <ul>
+                  <li>Invoice PDF</li>
+                  {includedContracts?.map((contract) => (
+                    <li key={contract.id}>
+                      {contract.title}
+                      <small>
+                        {contract.signedAt
+                          ? "Signed record link"
+                          : "Secure signing link"}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+                {previewError ? (
+                  <>
+                    <p role="alert">{previewError}</p>
+                    <button
+                      className="btn secondary"
+                      type="button"
+                      onClick={() => {
+                        setPreviewError(null);
+                        setPreviewAttempt((attempt) => attempt + 1);
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </>
+                ) : !includedContracts ? (
+                  <p role="status">Checking attached contracts…</p>
+                ) : null}
+              </section>
 
               <label>
                 Add a message (optional)
                 <textarea
-                  rows={6}
+                  rows={3}
                   maxLength={4000}
                   placeholder={messagePlaceholder}
                   value={message}
@@ -209,34 +330,40 @@ export default function SendInvoiceModal({
               </label>
 
               {onlinePaymentsAvailable ? (
-                <label style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+                <label
+                  style={{ display: "flex", gap: 10, alignItems: "flex-start" }}
+                >
                   <input
                     type="checkbox"
                     checked={refreshPayLink}
                     disabled={sending || sendCompleted}
-                    onChange={(event) => setRefreshPayLink(event.target.checked)}
+                    onChange={(event) =>
+                      setRefreshPayLink(event.target.checked)
+                    }
                     style={{ marginTop: 4 }}
                   />
-                  <span>
-                    {freshPayLinkLabel}
-                  </span>
+                  <span>{freshPayLinkLabel}</span>
                 </label>
               ) : null}
             </div>
 
             {!canSend ? (
-              <p className="send-invoice-modal__notice error">
+              <p className="send-invoice-modal__notice error" role="alert">
                 Add a customer email before sending this invoice.
               </p>
             ) : null}
             {success ? (
-              <p className="send-invoice-modal__notice success">{success}</p>
+              <p className="send-invoice-modal__notice success" role="status">
+                {success}
+              </p>
             ) : null}
             {error ? (
-              <p className="send-invoice-modal__notice error">{error}</p>
+              <p className="send-invoice-modal__notice error" role="alert">
+                {error}
+              </p>
             ) : null}
 
-            <div className="quicklead-actions">
+            <div className="quicklead-actions invoice-compose-actions">
               <button
                 type="button"
                 className="btn secondary"
@@ -257,7 +384,9 @@ export default function SendInvoiceModal({
                 type="button"
                 className="btn primary"
                 onClick={() => void handleSendInvoice()}
-                disabled={!canSend || sending || sendCompleted}
+                disabled={
+                  !canSend || !includedContracts || sending || sendCompleted
+                }
               >
                 {sendCompleted
                   ? "Sent"
@@ -267,7 +396,7 @@ export default function SendInvoiceModal({
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       ) : null}
     </>
   );

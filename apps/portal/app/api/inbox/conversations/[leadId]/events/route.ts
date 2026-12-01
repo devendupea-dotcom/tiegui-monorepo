@@ -1,3 +1,5 @@
+import { inboxServerError } from "@/lib/inbox-api-error";
+import { resolveInboxDeliveryStatus } from "@/lib/inbox-delivery-status";
 import { NextResponse } from "next/server";
 import type {
   CallDirection,
@@ -40,7 +42,7 @@ export type TimelineEvent = {
   direction?: "inbound" | "outbound";
   leadId?: string;
   body?: string;
-  status?: "queued" | "sent" | "delivered" | "failed" | "read";
+  status?: "queued" | "sent" | "delivered" | "failed" | "read" | "saved_not_sent" | "unconfirmed";
   createdAt: string;
   meta?: Record<string, unknown>;
 };
@@ -131,9 +133,11 @@ function mapCommunicationEventToTimelineEvent(event: {
   summary: string;
   occurredAt: Date;
   metadataJson: unknown;
+  messageId?: string | null;
   providerMessageSid: string | null;
   providerCallSid: string | null;
   providerStatus: string | null;
+  message?: { status: MessageStatus | null } | null;
   voicemailArtifact: {
     recordingSid: string | null;
     recordingUrl: string | null;
@@ -147,10 +151,13 @@ function mapCommunicationEventToTimelineEvent(event: {
   if (event.channel === "SMS") {
     const direction =
       event.type === "INBOUND_SMS_RECEIVED" ? "inbound" : "outbound";
-    const rawStatus =
-      recordString(metadata, "status") || event.providerStatus || undefined;
+    const rawStatus = resolveInboxDeliveryStatus({
+      messageStatus: event.message?.status,
+      metadataStatus: recordString(metadata, "status"),
+      providerStatus: event.providerStatus,
+    });
     return {
-      id: event.id,
+      id: event.messageId || event.id,
       type: "message",
       channel: "sms",
       direction,
@@ -159,9 +166,10 @@ function mapCommunicationEventToTimelineEvent(event: {
         direction,
         status: rawStatus,
       }),
-      status: mapMessageStatusToTimelineStatus(
-        (rawStatus || "").toUpperCase() as MessageStatus,
-      ),
+      status: direction === "outbound" && rawStatus === "QUEUED" && metadata?.providerAcceptedUnknown === true
+        ? "unconfirmed"
+        : direction === "outbound" && rawStatus === "QUEUED" && !event.providerMessageSid ? "saved_not_sent"
+        : mapMessageStatusToTimelineStatus((rawStatus || "").toUpperCase() as MessageStatus),
       createdAt: event.occurredAt.toISOString(),
       meta: {
         providerMessageSid: event.providerMessageSid,
@@ -270,6 +278,7 @@ export async function GET(req: Request, props: RouteContext) {
         customer: {
           select: {
             id: true,
+            orgId: true,
             name: true,
             email: true,
             addressLine: true,
@@ -283,6 +292,7 @@ export async function GET(req: Request, props: RouteContext) {
           },
           select: {
             id: true,
+            orgId: true,
             jobId: true,
             type: true,
             status: true,
@@ -291,6 +301,7 @@ export async function GET(req: Request, props: RouteContext) {
             createdAt: true,
             updatedAt: true,
           },
+          orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
           take: 12,
         },
       },
@@ -316,17 +327,19 @@ export async function GET(req: Request, props: RouteContext) {
 
     const bookingProjection = deriveLeadBookingProjection({
       leadStatus: lead.status,
-      events: lead.events,
+      events: lead.events.filter((event) => event.orgId === lead.orgId),
     });
 
     const url = new URL(req.url);
-    const limit = Math.max(
-      20,
-      Math.min(240, Number(url.searchParams.get("limit") || 180)),
-    );
+    const rawLimit = url.searchParams.get("limit");
+    const requestedLimit = rawLimit === null ? 180 : Number(rawLimit);
+    if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) {
+      throw new AppApiError("Limit must be a positive whole number.", 400);
+    }
+    const limit = Math.max(20, Math.min(240, requestedLimit));
 
     const communicationEventsDesc = await prisma.communicationEvent.findMany({
-      where: { leadId: lead.id },
+      where: { orgId: lead.orgId, leadId: lead.id },
       select: {
         id: true,
         type: true,
@@ -338,6 +351,7 @@ export async function GET(req: Request, props: RouteContext) {
         providerCallSid: true,
         providerStatus: true,
         messageId: true,
+        message: { select: { status: true } },
         callId: true,
         voicemailArtifact: {
           select: {
@@ -364,6 +378,7 @@ export async function GET(req: Request, props: RouteContext) {
       await Promise.all([
         prisma.message.findMany({
           where: {
+            orgId: lead.orgId,
             leadId: lead.id,
             ...(communicationMessageIds.length > 0
               ? {
@@ -388,6 +403,7 @@ export async function GET(req: Request, props: RouteContext) {
         }),
         prisma.call.findMany({
           where: {
+            orgId: lead.orgId,
             leadId: lead.id,
             ...(communicationCallIds.length > 0
               ? {
@@ -416,6 +432,7 @@ export async function GET(req: Request, props: RouteContext) {
         }),
         prisma.message.count({
           where: {
+            orgId: lead.orgId,
             leadId: lead.id,
             direction: "OUTBOUND",
             status: "FAILED",
@@ -438,7 +455,8 @@ export async function GET(req: Request, props: RouteContext) {
           direction: mapMessageDirection(msg.direction),
           status: msg.status,
         }),
-        status: mapMessageStatusToTimelineStatus(msg.status),
+        status: msg.direction === "OUTBOUND" && msg.status === "QUEUED" && !msg.providerMessageSid
+          ? "unconfirmed" : mapMessageStatusToTimelineStatus(msg.status),
         createdAt: msg.createdAt.toISOString(),
         meta: {
           provider: msg.provider,
@@ -519,7 +537,9 @@ export async function GET(req: Request, props: RouteContext) {
             : null,
         estimatedRevenueCents: lead.estimatedRevenueCents,
         notes: lead.notes,
-        customer: lead.customer,
+        customer: lead.customer?.orgId === lead.orgId
+          ? { id: lead.customer.id, name: lead.customer.name, email: lead.customer.email, addressLine: lead.customer.addressLine }
+          : null,
         isBlockedCaller: Boolean(blockedCaller),
         potentialSpam: potentialSpamSignals.length > 0,
         potentialSpamSignals,
@@ -534,9 +554,7 @@ export async function GET(req: Request, props: RouteContext) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "Failed to load thread.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return inboxServerError("thread.load", error, "Could not load this conversation. Please try again.");
   }
 }
 
@@ -580,8 +598,6 @@ export async function POST(req: Request, props: RouteContext) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "Failed to update state.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return inboxServerError("thread.update", error, "Could not update this conversation. Please try again.");
   }
 }

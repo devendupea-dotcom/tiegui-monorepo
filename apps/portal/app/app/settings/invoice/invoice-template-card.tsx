@@ -7,6 +7,7 @@ type InvoiceTemplateCardProps = {
   isSelected: boolean;
   selectedLabel: string;
   onSelect: () => void;
+  disabled?: boolean;
 };
 
 export default function InvoiceTemplateCard({
@@ -16,6 +17,7 @@ export default function InvoiceTemplateCard({
   isSelected,
   selectedLabel,
   onSelect,
+  disabled = false,
 }: InvoiceTemplateCardProps) {
   return (
     <button
@@ -23,6 +25,7 @@ export default function InvoiceTemplateCard({
       className={`invoice-template-card${isSelected ? " selected" : ""}`}
       onClick={onSelect}
       aria-pressed={isSelected}
+      disabled={disabled}
     >
       <div className="invoice-template-card__preview">{previewImage}</div>
       <div className="invoice-template-card__copy">

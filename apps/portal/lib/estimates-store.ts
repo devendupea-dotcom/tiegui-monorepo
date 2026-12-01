@@ -50,16 +50,21 @@ import {
 import {
   buildEstimateAttachmentData,
   buildEstimateConversionJobLinkData,
+  buildOperationalJobEstimateLinkData,
+  jobReferencesEstimate,
 } from "@/lib/estimate-job-linking";
 import {
   bookingEventTypes,
   deriveJobBookingProjection,
 } from "@/lib/booking-read-model";
 import { maybeSendOrgDispatchNotifications } from "@/lib/org-owner-notifications";
-import { findOperationalJobForLead } from "@/lib/operational-jobs";
+import { findOperationalJobForLead, operationalJobCandidateSelect } from "@/lib/operational-jobs";
 import { prisma } from "@/lib/prisma";
 import { AppApiError } from "@/lib/app-api-permissions";
 import { roundMaterialNumber, type MaterialListItem } from "@/lib/materials";
+
+import { bookEstimateJobVisit, type EstimateJobVisit } from "@/lib/estimate-job-visit";
+import { enqueueGoogleSyncJob } from "@/lib/integrations/google-sync";
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -276,7 +281,7 @@ export async function reserveNextEstimateNumber(
   throw new Error("Failed to reserve estimate number. Try again.");
 }
 
-async function recomputeLeadEstimateStats(
+export async function recomputeLeadEstimateStats(
   tx: Prisma.TransactionClient,
   leadId: string | null,
 ) {
@@ -498,6 +503,11 @@ export async function saveEstimate(input: {
     payload: input.payload,
     existingEstimate: existing,
   });
+  if (!existing && normalized.status === "DRAFT" &&
+      ((!normalized.leadId && !normalized.customerName) ||
+        (normalized.title.toLowerCase() === "untitled estimate" && !normalized.lineItems.length))) {
+    throw new AppApiError("Enter a project title and a customer, or link a lead, before saving an estimate.", 422);
+  }
   if (requiresEstimateCustomerFacingReadiness(normalized.status)) {
     const readinessLead = await resolveEstimateLeadDefaults(
       input.orgId,
@@ -962,8 +972,9 @@ async function resolveCustomerForEstimateConversion(input: {
     );
   }
 
-  const lead = await input.tx.lead.findUnique({
-    where: { id: input.estimate.leadId },
+  await input.tx.$queryRaw`SELECT id FROM "Lead" WHERE id = ${input.estimate.leadId} AND "orgId" = ${input.estimate.orgId} FOR UPDATE`;
+  const lead = await input.tx.lead.findFirst({
+    where: { id: input.estimate.leadId, orgId: input.estimate.orgId },
     select: {
       id: true,
       orgId: true,
@@ -971,6 +982,7 @@ async function resolveCustomerForEstimateConversion(input: {
       contactName: true,
       businessName: true,
       phoneE164: true,
+      customer: { select: { addressLine: true } },
       intakeLocationText: true,
     },
   });
@@ -984,6 +996,7 @@ async function resolveCustomerForEstimateConversion(input: {
       customerId: lead.customerId,
       leadId: lead.id,
       phoneE164: lead.phoneE164,
+      address: lead.customer?.addressLine || lead.intakeLocationText,
     };
   }
 
@@ -1014,6 +1027,7 @@ async function resolveCustomerForEstimateConversion(input: {
     customerId: customer.id,
     leadId: lead.id,
     phoneE164: lead.phoneE164,
+    address: input.estimate.siteAddress || lead.intakeLocationText,
   };
 }
 
@@ -1024,56 +1038,82 @@ export async function convertEstimate(input: {
   createJob?: boolean;
   createInvoice?: boolean;
   dispatchDate?: string | null;
+  visit?: EstimateJobVisit;
+  visitJobId?: string;
+  invoiceJobId?: string;
 }) {
   if (!input.createJob && !input.createInvoice) {
     throw new AppApiError("Choose at least one conversion target.", 400);
   }
 
-  const existing = await prisma.estimate.findFirst({
-    where: {
-      id: input.estimateId,
-      orgId: input.orgId,
-      archivedAt: null,
-    },
-    include: estimateDetailInclude,
-  });
-
-  if (!existing) {
-    throw new AppApiError("Estimate not found.", 404);
-  }
-
-  if (
-    !canConvertEstimateForTargets(existing.status, {
-      createInvoice: input.createInvoice,
-    })
-  ) {
-    throw new AppApiError("Only approved estimates can be converted.", 400);
-  }
-
-  if (existing.lineItems.length === 0) {
-    throw new AppApiError(
-      "Add at least one line item before converting this estimate.",
-      400,
-    );
-  }
-
-  if (input.createInvoice && existing.total.lte(0)) {
-    throw new AppApiError(
-      "Set a positive total before creating an invoice from this estimate.",
-      400,
-    );
-  }
-
   const result = await prisma.$transaction(async (tx) => {
-    let createdJobId: string | null = null;
+    await tx.$queryRaw`SELECT id FROM "Estimate" WHERE id = ${input.estimateId} AND "orgId" = ${input.orgId} FOR UPDATE`;
+    const existing = await tx.estimate.findFirst({
+      where: {
+        id: input.estimateId,
+        orgId: input.orgId,
+        archivedAt: null,
+      },
+      include: estimateDetailInclude,
+    });
+
+    if (!existing) {
+      throw new AppApiError("Estimate not found.", 404);
+    }
+
+    if (
+      !(input.visit && existing.status === "CONVERTED" && existing.approvedAt) &&
+      !canConvertEstimateForTargets(existing.status, {
+        createInvoice: input.createInvoice,
+      })
+    ) {
+      throw new AppApiError("Only approved estimates can be converted.", 400);
+    }
+
+    if (existing.lineItems.length === 0) {
+      throw new AppApiError(
+        "Add at least one line item before converting this estimate.",
+        400,
+      );
+    }
+
+    if (input.createInvoice && existing.total.lte(0)) {
+      throw new AppApiError(
+        "Set a positive total before creating an invoice from this estimate.",
+        400,
+      );
+    }
+
+    if (input.invoiceJobId) {
+      await tx.$queryRaw`SELECT id FROM "Job" WHERE id = ${input.invoiceJobId} AND "orgId" = ${existing.orgId} FOR UPDATE`;
+    }
+    const invoiceJob = input.invoiceJobId
+      ? await tx.job.findFirst({
+          where: {
+            id: input.invoiceJobId, orgId: existing.orgId,
+            OR: [
+              { sourceEstimateId: existing.id },
+              { linkedEstimateId: existing.id },
+              { estimates: { some: { id: existing.id } } },
+            ],
+          },
+          select: { id: true, status: true, customerId: true, leadId: true },
+        })
+      : null;
+    if (input.invoiceJobId && (!invoiceJob || invoiceJob.status !== "COMPLETED" || !invoiceJob.customerId)) {
+      throw new AppApiError("This estimate needs a completed job with a customer to create its invoice.", 409);
+    }
+
+    let createdJobId: string | null = invoiceJob?.id || null;
     let createdInvoiceId: string | null = null;
+    let visitResult: Awaited<ReturnType<typeof bookEstimateJobVisit>> | null = null;
     let bookingSchedule = {
       scheduledDateKey: null as string | null,
       scheduledStartTime: null as string | null,
       scheduledEndTime: null as string | null,
     };
     const dispatchEvents: DispatchPersistedJobEvent[] = [];
-    const shouldEnsureOperationalJob = input.createJob || input.createInvoice;
+    const shouldEnsureOperationalJob = !invoiceJob && (input.createJob || input.createInvoice);
     const resolvedCustomer = shouldEnsureOperationalJob
       ? await resolveCustomerForEstimateConversion({
           tx,
@@ -1081,32 +1121,72 @@ export async function convertEstimate(input: {
           actorId: input.actorId,
         })
       : null;
-    const reusableOperationalJob =
-      shouldEnsureOperationalJob && resolvedCustomer
+    if (input.visitJobId && existing.jobId && existing.jobId !== input.visitJobId) {
+      throw new AppApiError("This estimate is no longer attached to that job. Reload the job and try again.", 409);
+    }
+    if (input.visitJobId) {
+      await tx.$queryRaw`SELECT id FROM "Job" WHERE id = ${input.visitJobId} AND "orgId" = ${existing.orgId} FOR UPDATE`;
+    }
+    const targetVisitJob = input.visitJobId
+      ? await tx.job.findFirst({
+          where: {
+            id: input.visitJobId,
+            orgId: existing.orgId,
+            AND: [
+              { OR: [{ leadId: existing.leadId }, { leadId: null }] },
+              { OR: [
+                ...(existing.jobId === input.visitJobId ? [{ id: existing.jobId }] : []),
+                { sourceEstimateId: existing.id },
+                { linkedEstimateId: existing.id },
+              ] },
+            ],
+          },
+          select: operationalJobCandidateSelect,
+        })
+      : null;
+    if (input.visitJobId && !targetVisitJob) {
+      throw new AppApiError("This estimate is no longer attached to that job. Reload the job and try again.", 409);
+    }
+    const candidate =
+      targetVisitJob ?? (shouldEnsureOperationalJob && resolvedCustomer
         ? await findOperationalJobForLead(tx, {
             orgId: existing.orgId,
             leadId: resolvedCustomer.leadId || existing.leadId || null,
             preferredJobId: existing.jobId || null,
             preferredEstimateId: existing.id,
           })
-        : null;
+        : null);
+
+    const reusableOperationalJob =
+      input.visit && !targetVisitJob && candidate && !existing.jobId &&
+      (candidate.linkedEstimateId || candidate.sourceEstimateId) &&
+      !jobReferencesEstimate(candidate, existing.id)
+        ? null
+        : candidate;
 
     if (shouldEnsureOperationalJob) {
       const jobStatus: JobStatus = "DRAFT";
-      const mergedNotes = mergeJobNotes(
-        reusableOperationalJob?.notes,
-        existing.description,
-        existing.notes,
-      );
+      const bookingCustomerId = targetVisitJob?.customerId || resolvedCustomer?.customerId || null;
+      if (
+        input.visit && reusableOperationalJob &&
+        ["IN_PROGRESS", "ON_HOLD", "COMPLETED", "CANCELLED"].includes(reusableOperationalJob.status)
+      ) {
+        throw new AppApiError("Open the existing job to manage its visits.", 409);
+      }
+      const mergedNotes = input.visit
+        ? mergeJobNotes(...[reusableOperationalJob?.notes, existing.description, existing.notes]
+            .flatMap((part) => part?.split("\n\n") ?? []))
+        : mergeJobNotes(reusableOperationalJob?.notes, existing.description, existing.notes);
       const customerName =
+        targetVisitJob?.customerName ||
         existing.customerName ||
         existing.lead?.contactName ||
         existing.lead?.businessName ||
         existing.title;
       const phone =
-        resolvedCustomer?.phoneE164 || existing.lead?.phoneE164 || null;
+        targetVisitJob?.phone || resolvedCustomer?.phoneE164 || existing.lead?.phoneE164 || null;
       const address =
-        existing.siteAddress || reusableOperationalJob?.address || "";
+        targetVisitJob?.address || existing.siteAddress || reusableOperationalJob?.address || resolvedCustomer?.address || "";
       const serviceType =
         existing.projectType ||
         reusableOperationalJob?.serviceType ||
@@ -1121,9 +1201,14 @@ export async function convertEstimate(input: {
         await tx.job.update({
           where: { id: reusableOperationalJob.id },
           data: {
-            customerId: resolvedCustomer?.customerId || null,
+            customerId: bookingCustomerId,
             leadId: resolvedCustomer?.leadId || existing.leadId || null,
-            ...buildEstimateConversionJobLinkData(existing.id),
+            ...(input.visit
+              ? buildOperationalJobEstimateLinkData({
+                  existingSourceEstimateId: reusableOperationalJob.sourceEstimateId,
+                  linkedEstimateId: existing.id,
+                })
+              : buildEstimateConversionJobLinkData(existing.id)),
             customerName,
             phone,
             address,
@@ -1142,7 +1227,7 @@ export async function convertEstimate(input: {
           data: {
             orgId: existing.orgId,
             createdByUserId: input.actorId,
-            customerId: resolvedCustomer?.customerId || null,
+            customerId: bookingCustomerId,
             leadId: resolvedCustomer?.leadId || existing.leadId || null,
             ...buildEstimateConversionJobLinkData(existing.id),
             customerName,
@@ -1208,12 +1293,27 @@ export async function convertEstimate(input: {
         });
       }
 
+      if (input.visit && targetJobId && resolvedCustomer && bookingCustomerId && input.actorId) {
+        visitResult = await bookEstimateJobVisit(tx, {
+          orgId: existing.orgId,
+          jobId: targetJobId,
+          leadId: resolvedCustomer.leadId,
+          customerId: bookingCustomerId,
+          actorId: input.actorId,
+          title: existing.title,
+          description: existing.description,
+          customerName,
+          address,
+          visit: input.visit,
+        });
+      }
+
       bookingSchedule = await getActiveBookingScheduleForJob(tx, {
         orgId: existing.orgId,
         jobId: targetJobId,
       });
 
-      if (input.createJob && createdJobId) {
+      if (input.createJob && createdJobId && (!visitResult || visitResult.created)) {
         const dispatchEvent = await tx.jobEvent.create({
           data: {
             orgId: existing.orgId,
@@ -1223,7 +1323,7 @@ export async function convertEstimate(input: {
             metadata: {
               source: "dispatch",
               origin: "estimate_conversion",
-              customerId: resolvedCustomer?.customerId || null,
+              customerId: bookingCustomerId,
               leadId: resolvedCustomer?.leadId || existing.leadId || null,
               linkedEstimateId: existing.id,
               scheduledDate: bookingSchedule.scheduledDateKey,
@@ -1246,7 +1346,7 @@ export async function convertEstimate(input: {
         dispatchEvents.push(dispatchEvent);
       }
 
-      await appendEstimateActivity(tx, {
+      if (!visitResult || visitResult.created) await appendEstimateActivity(tx, {
         estimateId: existing.id,
         type: "CONVERTED_TO_JOB",
         actorUserId: input.actorId,
@@ -1257,7 +1357,8 @@ export async function convertEstimate(input: {
     }
 
     if (input.createInvoice) {
-      if (!resolvedCustomer) {
+      const invoiceCustomerId = invoiceJob?.customerId || resolvedCustomer?.customerId;
+      if (!invoiceCustomerId) {
         throw new AppApiError("Customer conversion data is unavailable.", 500);
       }
       const existingInvoice = await tx.invoice.findFirst({
@@ -1266,9 +1367,15 @@ export async function convertEstimate(input: {
           sourceEstimateId: existing.id,
         },
         select: {
+          id: true,
+          sourceJobId: true,
           invoiceNumber: true,
         },
       });
+      if (existingInvoice && invoiceJob && existingInvoice.sourceJobId === invoiceJob.id) {
+        return { estimate: existing, jobId: invoiceJob.id, invoiceId: existingInvoice.id,
+          dispatchDate: null, dispatchEvents, visitResult };
+      }
       if (existingInvoice) {
         throw new AppApiError(
           `This estimate already has invoice ${existingInvoice.invoiceNumber}. Open that invoice instead of creating a duplicate.`,
@@ -1286,14 +1393,14 @@ export async function convertEstimate(input: {
       const invoice = await tx.invoice.create({
         data: {
           orgId: existing.orgId,
-          legacyLeadId: resolvedCustomer.leadId,
+          legacyLeadId: invoiceJob?.leadId || resolvedCustomer?.leadId || null,
           sourceEstimateId: existing.id,
           sourceJobId:
             createdJobId ||
             reusableOperationalJob?.id ||
             existing.jobId ||
             null,
-          customerId: resolvedCustomer.customerId,
+          customerId: invoiceCustomerId,
           invoiceNumber,
           status: "DRAFT",
           issueDate,
@@ -1354,12 +1461,22 @@ export async function convertEstimate(input: {
       estimate: converted,
       jobId: createdJobId,
       invoiceId: createdInvoiceId,
-      dispatchDate: bookingSchedule.scheduledDateKey,
+      dispatchDate: visitResult?.date || bookingSchedule.scheduledDateKey,
       dispatchEvents,
+      visitResult,
     };
-  });
+  }, input.visit ? { timeout: 15_000 } : undefined);
 
-  if (result.jobId && result.dispatchEvents.length > 0) {
+  if (input.visit && result.visitResult?.created) {
+    await enqueueGoogleSyncJob({
+      orgId: input.orgId,
+      userId: input.visit.workerId,
+      eventId: result.visitResult.eventId,
+      action: "UPSERT_EVENT",
+    }).catch(() => null);
+  }
+
+  if (!input.visit && result.jobId && result.dispatchEvents.length > 0) {
     await maybeSendDispatchCustomerNotifications({
       orgId: input.orgId,
       jobId: result.jobId,
@@ -1379,6 +1496,7 @@ export async function convertEstimate(input: {
     jobId: result.jobId,
     invoiceId: result.invoiceId,
     dispatchDate: result.dispatchDate,
+    eventId: result.visitResult?.eventId || null,
   };
 }
 

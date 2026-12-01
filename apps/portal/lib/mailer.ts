@@ -43,6 +43,8 @@ export async function sendEmail(params: {
   html?: string;
   from?: string;
   attachments?: Attachment[];
+  idempotencyKey?: string;
+  timeoutMs?: number;
 }): Promise<void> {
   const from = resolveFromAddress(params.from);
   const resend = getResendClient();
@@ -51,16 +53,39 @@ export async function sendEmail(params: {
     throw new Error("Email recipient list is empty.");
   }
 
-  const result = await resend.emails.send({
-    from,
-    to: recipients,
-    subject: params.subject,
-    text: params.text,
-    ...(params.html ? { html: params.html } : {}),
-    ...(params.attachments?.length ? { attachments: params.attachments } : {}),
-  });
+  const delivery = resend.emails.send(
+    {
+      from,
+      to: recipients,
+      subject: params.subject,
+      text: params.text,
+      ...(params.html ? { html: params.html } : {}),
+      ...(params.attachments?.length
+        ? { attachments: params.attachments }
+        : {}),
+    },
+    params.idempotencyKey
+      ? { idempotencyKey: params.idempotencyKey }
+      : undefined,
+  );
 
-  if (result.error) {
-    throw new Error(result.error.message || "Resend failed to send email.");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = params.timeoutMs
+      ? await Promise.race([
+          delivery,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("Email delivery timed out.")),
+              params.timeoutMs,
+            );
+          }),
+        ])
+      : await delivery;
+    if (result.error) {
+      throw new Error(result.error.message || "Resend failed to send email.");
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

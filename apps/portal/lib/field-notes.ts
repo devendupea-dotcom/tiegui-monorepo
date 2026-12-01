@@ -35,7 +35,11 @@ function sanitizeText(value: unknown, maxLength: number): string {
 
 function sanitizeMultilineText(value: unknown, maxLength: number): string {
   if (typeof value !== "string") return "";
-  return value.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, maxLength);
+  return value
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, maxLength);
 }
 
 function sanitizeMeasurements(value: unknown): FieldNoteMeasurement[] {
@@ -44,7 +48,10 @@ function sanitizeMeasurements(value: unknown): FieldNoteMeasurement[] {
   return value
     .slice(0, MAX_MEASUREMENTS)
     .map((entry) => {
-      const row = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+      const row =
+        entry && typeof entry === "object"
+          ? (entry as Record<string, unknown>)
+          : {};
       return {
         label: sanitizeText(row.label, 120),
         value: sanitizeText(row.value, 120),
@@ -61,7 +68,10 @@ function sanitizeMaterials(value: unknown): FieldNoteMaterial[] {
   return value
     .slice(0, MAX_MATERIALS)
     .map((entry) => {
-      const row = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+      const row =
+        entry && typeof entry === "object"
+          ? (entry as Record<string, unknown>)
+          : {};
       return {
         name: sanitizeText(row.name, 120),
         quantity: sanitizeText(row.quantity, 80),
@@ -88,7 +98,10 @@ export function createEmptyParsedFieldNotes(): ParsedFieldNotes {
 }
 
 export function normalizeParsedFieldNotes(value: unknown): ParsedFieldNotes {
-  const input = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const input =
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : {};
 
   return {
     customer_name: sanitizeText(input.customer_name, 160),
@@ -166,7 +179,10 @@ function listToLines(title: string, rows: string[]): string[] {
 
 export function buildFieldNotesLeadSummary(data: ParsedFieldNotes): string {
   const measurements = data.measurements.map((row) => {
-    const base = [row.label, row.value && `${row.value}${row.unit ? ` ${row.unit}` : ""}`.trim()]
+    const base = [
+      row.label,
+      row.value && `${row.value}${row.unit ? ` ${row.unit}` : ""}`.trim(),
+    ]
       .filter(Boolean)
       .join(": ");
     return row.notes ? `${base} (${row.notes})` : base;
@@ -224,7 +240,10 @@ export function buildFieldNotesEstimateDraft(input: {
     ...listToLines(
       "Measurements",
       data.measurements.map((row) => {
-        const primary = [row.label, row.value && `${row.value}${row.unit ? ` ${row.unit}` : ""}`.trim()]
+        const primary = [
+          row.label,
+          row.value && `${row.value}${row.unit ? ` ${row.unit}` : ""}`.trim(),
+        ]
           .filter(Boolean)
           .join(": ");
         return row.notes ? `${primary} (${row.notes})` : primary;
@@ -257,14 +276,16 @@ export function buildFieldNotesEstimateDraft(input: {
 }
 
 export function parseQuoteAmountToCents(value: string): number | null {
-  const matches = [...value.matchAll(/([0-9]{1,3}(?:,[0-9]{3})*(?:\.\d+)?|[0-9]+(?:\.\d+)?)/g)];
-  const first = matches[0]?.[1];
-  if (!first) return null;
-
-  const normalized = Number.parseFloat(first.replace(/,/g, ""));
-  if (!Number.isFinite(normalized) || normalized <= 0) {
-    return null;
-  }
-
-  return Math.round(normalized * 100);
+  // Ambiguous ranges, negatives and shorthand stay in the notes for review.
+  const match =
+    /^(?:USD\s*)?\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?:\s*USD)?$/i.exec(
+      value.trim(),
+    );
+  if (!match?.[1]) return null;
+  const cents =
+    Number(match[1].replace(/,/g, "")) * 100 +
+    Number((match[2] || "").padEnd(2, "0"));
+  return Number.isSafeInteger(cents) && cents > 0 && cents < 1_000_000_000_000
+    ? cents
+    : null;
 }

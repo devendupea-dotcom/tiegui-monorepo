@@ -1,4 +1,7 @@
 export type SmsAgentPlaybook = {
+  publicServicesAnswer?: string;
+  publicServiceAreaAnswer?: string;
+  publicHoursAnswer?: string;
   primaryGoal: string;
   businessContext: string;
   servicesSummary: string;
@@ -13,6 +16,9 @@ export type SmsAgentPlaybook = {
 };
 
 export type SmsAgentPlaybookInput = Partial<{
+  publicServicesAnswer: string | null;
+  publicServiceAreaAnswer: string | null;
+  publicHoursAnswer: string | null;
   primaryGoal: string | null;
   businessContext: string | null;
   servicesSummary: string | null;
@@ -38,6 +44,9 @@ export function normalizeSmsAgentPlaybook(value: unknown): SmsAgentPlaybook {
       : {};
 
   return {
+    publicServicesAnswer: sanitizeText(input.publicServicesAnswer),
+    publicServiceAreaAnswer: sanitizeText(input.publicServiceAreaAnswer),
+    publicHoursAnswer: sanitizeText(input.publicHoursAnswer),
     primaryGoal: sanitizeText(input.primaryGoal),
     businessContext: sanitizeText(input.businessContext),
     servicesSummary: sanitizeText(input.servicesSummary),

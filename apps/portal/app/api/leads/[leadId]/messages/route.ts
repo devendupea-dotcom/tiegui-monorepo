@@ -1,3 +1,4 @@
+import { inboxServerError } from "@/lib/inbox-api-error";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { normalizeE164 } from "@/lib/phone";
@@ -113,7 +114,7 @@ export async function GET(_req: Request, props: RouteContext) {
   return NextResponse.json({ ok: true, messages });
 }
 
-export async function POST(req: Request, props: RouteContext) {
+async function sendLeadMessage(req: Request, props: RouteContext) {
   const params = await props.params;
   const leadId = params.leadId;
   const scoped = await getScopedLeadOrResponse(leadId);
@@ -137,6 +138,10 @@ export async function POST(req: Request, props: RouteContext) {
     idempotencyKey = normalizeManualSmsIdempotencyKey(req, payload.idempotencyKey);
   } catch {
     return NextResponse.json({ ok: false, error: "Invalid request" }, { status: 400 });
+  }
+
+  if (!idempotencyKey) {
+    return NextResponse.json({ ok: false, error: "A valid send reference is required. Refresh the thread and try again." }, { status: 400 });
   }
 
   const cleanedBody = body.trim();
@@ -210,4 +215,15 @@ export async function POST(req: Request, props: RouteContext) {
   });
 
   return NextResponse.json(response.body, { status: response.httpStatus });
+}
+
+export async function POST(req: Request, props: RouteContext) {
+  try {
+    return await sendLeadMessage(req, props);
+  } catch (error) {
+    if (error instanceof AppApiError) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+    }
+    return inboxServerError("lead.sms.send", error, "Could not confirm whether this text was sent. Check the thread before sending a new text.");
+  }
 }

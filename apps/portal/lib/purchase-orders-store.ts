@@ -520,13 +520,15 @@ export async function buildPurchaseOrderSendDraft(input: {
   };
 }
 
-export async function listPurchaseOrders(input: {
+type PurchaseOrderListFilter = {
   orgId: string;
   query?: string;
   status?: string;
   jobId?: string | null;
-}) {
-  const where: Prisma.PurchaseOrderWhereInput = {
+};
+
+function purchaseOrderListWhere(input: PurchaseOrderListFilter): Prisma.PurchaseOrderWhereInput {
+  return {
     orgId: input.orgId,
     ...(input.status && purchaseOrderStatusOptions.includes(input.status as PurchaseOrderStatus)
       ? { status: input.status as PurchaseOrderStatus }
@@ -545,14 +547,43 @@ export async function listPurchaseOrders(input: {
       : {}),
   };
 
+}
+
+export async function listPurchaseOrders(input: PurchaseOrderListFilter) {
   const orders = await prisma.purchaseOrder.findMany({
-    where,
+    where: purchaseOrderListWhere(input),
     include: purchaseOrderListInclude,
-    orderBy: [{ updatedAt: "desc" }],
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: 200,
   });
-
   return orders.map(serializePurchaseOrderListItem);
+}
+
+export async function listPurchaseOrderPage(input: PurchaseOrderListFilter & { page: number }) {
+  const pageSize = 30;
+  const where = purchaseOrderListWhere(input);
+  return prisma.$transaction(async (tx) => {
+    const grouped = await tx.purchaseOrder.groupBy({
+      by: ["status"], where, _count: { _all: true }, _sum: { total: true },
+    });
+    const totalCount = grouped.reduce((sum, group) => sum + group._count._all, 0);
+    const draft = grouped.find((group) => group.status === "DRAFT");
+    const sent = grouped.find((group) => group.status === "SENT");
+    const lastPage = Math.max(1, Math.ceil(totalCount / pageSize));
+    const page = Math.min(lastPage, Math.max(1, input.page));
+    const orders = await tx.purchaseOrder.findMany({
+      where, include: purchaseOrderListInclude, orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * pageSize, take: pageSize,
+    });
+    return {
+      purchaseOrders: orders.map(serializePurchaseOrderListItem),
+      summary: {
+        totalCount, draftCount: draft?._count._all ?? 0, sentCount: sent?._count._all ?? 0,
+        totalOpen: Number(sent?._sum.total ?? 0),
+      },
+      pagination: { page, lastPage },
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
 export function summarizePurchaseOrderTotal(total: Prisma.Decimal | number | string | null | undefined): string {

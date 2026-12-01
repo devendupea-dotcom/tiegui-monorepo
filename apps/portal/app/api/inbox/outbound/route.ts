@@ -1,5 +1,8 @@
+import { encodeInboxPageBoundary, escapeInboxLike, inboxIdentityFilter, normalizeInboxListQuery, parseInboxPageBoundary } from "@/lib/inbox-conversation-page";
+import { inboxServerError } from "@/lib/inbox-api-error";
 import { NextResponse } from "next/server";
-import type { MessageStatus, MessageType } from "@prisma/client";
+import { resolveManualSmsOutcome, type ManualSmsRecordedState } from "@/lib/manual-sms-outcome";
+import type { MessageType } from "@prisma/client";
 import { sanitizeConversationSnippet } from "@/lib/inbox-message-display";
 import { prisma } from "@/lib/prisma";
 import {
@@ -20,7 +23,7 @@ type OutboundMessageRow = {
   body: string;
   bodyPreview: string;
   type: MessageType;
-  status: MessageStatus | null;
+  status: ManualSmsRecordedState | null;
   providerMessageSid: string | null;
   createdAt: string;
 };
@@ -37,6 +40,13 @@ export async function GET(req: Request) {
     const requestedOrgId = url.searchParams.get("orgId");
     const orgId = await resolveActorOrgId({ actor, requestedOrgId });
     const limit = clampInt(Number(url.searchParams.get("limit") || 120), 20, 300);
+    const rawCursor = url.searchParams.get("before");
+    const cursor = parseInboxPageBoundary(rawCursor);
+    if (rawCursor && !cursor) {
+      return NextResponse.json({ ok: false, error: "Invalid sent message page." }, { status: 400 });
+    }
+    const query = normalizeInboxListQuery(url.searchParams.get("q"));
+    const identity = inboxIdentityFilter(query, orgId);
     const workerScoped =
       !actor.internalUser && actor.calendarAccessRole === "WORKER";
 
@@ -44,26 +54,27 @@ export async function GET(req: Request) {
       where: {
         orgId,
         direction: "OUTBOUND",
-        ...(workerScoped
-          ? {
-              lead: {
-                OR: [
-                  { assignedToUserId: actor.id },
-                  { createdByUserId: actor.id },
-                  { events: { some: { assignedToUserId: actor.id } } },
-                  {
-                    events: {
-                      some: {
-                        workerAssignments: {
-                          some: { workerUserId: actor.id },
-                        },
-                      },
-                    },
-                  },
-                ],
-              },
-            }
-          : {}),
+        lead: {
+          orgId,
+          ...(workerScoped ? {
+            OR: [
+              { assignedToUserId: actor.id },
+              { createdByUserId: actor.id },
+              { events: { some: { orgId, assignedToUserId: actor.id } } },
+              { events: { some: { orgId, workerAssignments: { some: { workerUserId: actor.id } } } } },
+            ],
+          } : {}),
+        },
+        AND: [
+          ...(cursor ? [{ OR: [
+            { createdAt: { lt: cursor.at } },
+            { createdAt: cursor.at, id: { gt: cursor.leadId } },
+          ] }] : []),
+          ...(identity ? [{ OR: [
+            { lead: identity },
+            { body: { contains: escapeInboxLike(query), mode: "insensitive" as const } },
+          ] }] : []),
+        ],
       },
       select: {
         id: true,
@@ -74,6 +85,12 @@ export async function GET(req: Request) {
         status: true,
         providerMessageSid: true,
         createdAt: true,
+        communicationEvents: {
+          where: { orgId, type: "OUTBOUND_SMS_SENT" },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { metadataJson: true },
+        },
         lead: {
           select: {
             contactName: true,
@@ -82,17 +99,26 @@ export async function GET(req: Request) {
           },
         },
       },
-      orderBy: { createdAt: "desc" },
-      take: limit,
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      take: limit + 1,
     });
 
-    const outboundMessages: OutboundMessageRow[] = messages.map((message) => {
+    const page = messages.slice(0, limit);
+    const last = page.at(-1);
+    const nextCursor = messages.length > limit && last
+      ? encodeInboxPageBoundary({ at: last.createdAt, leadId: last.id })
+      : null;
+    const outboundMessages: OutboundMessageRow[] = page.map((message) => {
       const contactName =
         message.lead.contactName ||
         message.lead.businessName ||
         message.lead.phoneE164 ||
         message.toNumberE164;
 
+      const meta = message.communicationEvents[0]?.metadataJson;
+      const confirmationMissing =
+        (meta && typeof meta === "object" && !Array.isArray(meta) && meta.providerAcceptedUnknown === true) ||
+        (!meta && message.status === "QUEUED" && !message.providerMessageSid);
       return {
         id: message.id,
         leadId: message.leadId,
@@ -106,13 +132,17 @@ export async function GET(req: Request) {
           direction: "outbound",
         }),
         type: message.type,
-        status: message.status,
+        status: message.status ? resolveManualSmsOutcome({
+          status: message.status,
+          providerMessageSid: message.providerMessageSid,
+          providerAcceptedUnknown: message.status === "QUEUED" && Boolean(confirmationMissing),
+        }).deliveryState : null,
         providerMessageSid: message.providerMessageSid,
         createdAt: message.createdAt.toISOString(),
       };
     });
 
-    return NextResponse.json({ ok: true, outboundMessages });
+    return NextResponse.json({ ok: true, outboundMessages, nextCursor });
   } catch (error) {
     if (error instanceof AppApiError) {
       return NextResponse.json(
@@ -120,10 +150,6 @@ export async function GET(req: Request) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to load outbound messages.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return inboxServerError("outbound.load", error, "Could not load sent messages. Please try again.");
   }
 }

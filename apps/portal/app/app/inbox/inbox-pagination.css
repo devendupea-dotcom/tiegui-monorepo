@@ -1,0 +1,17 @@
+.inbox-page-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  padding: .65rem .75rem max(.65rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--workspace-line, #cbd5e1);
+}
+
+.inbox-page-controls .btn {
+  min-height: 44px;
+  padding-inline: .65rem;
+}
+
+.inbox-page-notice {
+  padding: .5rem .75rem;
+}

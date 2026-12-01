@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { Prisma } from "@prisma/client";
-import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { activeBookingEventStatuses, bookingEventTypes } from "@/lib/booking-read-model";
 import { prisma } from "@/lib/prisma";
+import { requireInternalUser } from "@/lib/session";
+import styles from "../hq.module.css";
+import { followUpsThroughToday } from "../lead-queues";
+import { HQ_INBOX_PAGE_SIZE, hqInboxHref, hqLeadDetailHref, inboxPageWindow, inboxRequestedPage, inboxSearchWhere, inboxStatusWhere } from "./queue";
 import {
   endOfToday,
   endOfWeek,
@@ -16,7 +20,7 @@ import {
 export const dynamic = "force-dynamic";
 
 function getParam(value: string | string[] | undefined): string {
-  return typeof value === "string" ? value : "";
+  return typeof value === "string" ? value.trim().slice(0, 100) : "";
 }
 
 function isLeadStatus(value: string): value is (typeof leadStatusOptions)[number] {
@@ -32,110 +36,91 @@ export default async function HqInboxPage(
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
   }
 ) {
+  await requireInternalUser("/hq/inbox");
   const searchParams = await props.searchParams;
-  const status = getParam(searchParams?.status);
+  const requestedStatus = getParam(searchParams?.status);
+  const status = isLeadStatus(requestedStatus) ? requestedStatus : "";
   const assignedToUserId = getParam(searchParams?.assignedToUserId);
   const orgId = getParam(searchParams?.orgId);
-  const priority = getParam(searchParams?.priority);
-  const due = getParam(searchParams?.due);
-
-  const where: Prisma.LeadWhereInput = {};
-
-  if (isLeadStatus(status) && status !== "BOOKED") {
-    where.status = status;
-  }
-
-  if (isLeadPriority(priority)) {
-    where.priority = priority;
-  }
-
-  if (orgId) {
-    where.orgId = orgId;
-  }
-
-  if (assignedToUserId === "unassigned") {
-    where.assignedToUserId = null;
-  } else if (assignedToUserId) {
-    where.assignedToUserId = assignedToUserId;
-  }
-
+  const requestedPriority = getParam(searchParams?.priority);
+  const priority = isLeadPriority(requestedPriority) ? requestedPriority : "";
+  const requestedDue = getParam(searchParams?.due);
+  const due = ["overdue", "through_today", "today", "this_week"].includes(requestedDue) ? requestedDue : "";
+  const contacted = getParam(searchParams?.contacted) === "no" ? "no" : "";
+  const requestedSort = getParam(searchParams?.sort);
+  const sort = requestedSort === "newest" || requestedSort === "oldest" ? requestedSort : "";
+  const q = getParam(searchParams?.q);
+  const filters = { q, status, assignedToUserId, orgId, priority, due, contacted, sort };
+  const requestedPage = inboxRequestedPage(getParam(searchParams?.page));
   const now = new Date();
-  if (due === "overdue") {
-    where.nextFollowUpAt = { lt: now };
-  } else if (due === "today") {
-    where.nextFollowUpAt = {
-      gte: startOfToday(now),
-      lte: endOfToday(now),
-    };
-  } else if (due === "this_week") {
-    where.nextFollowUpAt = {
-      gte: now,
-      lte: endOfWeek(now),
-    };
+
+  const clauses: Prisma.LeadWhereInput[] = [];
+  if (status) clauses.push(inboxStatusWhere(status));
+  if (q) clauses.push(inboxSearchWhere(q));
+  if (contacted) clauses.push({ firstContactedAt: null });
+  if (priority) clauses.push({ priority });
+  if (orgId) clauses.push({ orgId });
+  if (assignedToUserId) clauses.push({ assignedToUserId: assignedToUserId === "unassigned" ? null : assignedToUserId });
+  if (due) {
+    const date = due === "overdue" ? { lt: now }
+      : due === "today" ? { gte: startOfToday(now), lte: endOfToday(now) }
+      : due === "this_week" ? { gte: now, lte: endOfWeek(now) }
+      : { lte: endOfToday(now) };
+    clauses.push({ ...followUpsThroughToday(now), nextFollowUpAt: date });
   }
+  const where: Prisma.LeadWhereInput = clauses.length ? { AND: clauses } : {};
+  const orderBy: Prisma.LeadOrderByWithRelationInput[] = sort === "newest"
+    ? [{ createdAt: "desc" }, { id: "desc" }]
+    : sort === "oldest"
+      ? [{ createdAt: "asc" }, { id: "asc" }]
+      : [{ nextFollowUpAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }];
 
-  const [organizations, internalUsers, leads] = await Promise.all([
-    prisma.organization.findMany({
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
-    prisma.user.findMany({
-      where: { role: "INTERNAL" },
-      select: { id: true, name: true, email: true },
-      orderBy: { createdAt: "asc" },
-    }),
-    prisma.lead.findMany({
-      where,
-      include: {
-        org: { select: { id: true, name: true } },
-        assignedTo: { select: { id: true, name: true, email: true } },
-        events: {
-          where: {
-            type: {
-              in: ["JOB", "ESTIMATE"],
-            },
-          },
-          select: {
-            id: true,
-            jobId: true,
-            type: true,
-            status: true,
-            startAt: true,
-            endAt: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-          orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
-          take: 12,
-        },
-      },
-      orderBy: [{ nextFollowUpAt: "asc" }, { createdAt: "desc" }],
-      take: 300,
-    }),
+  const [organizations, internalUsers, total] = await Promise.all([
+    prisma.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    prisma.user.findMany({ where: { role: "INTERNAL" }, select: { id: true, name: true, email: true }, orderBy: { createdAt: "asc" } }),
+    prisma.lead.count({ where }),
   ]);
-
-  const visibleLeads = leads
-    .map((lead) => {
-      const bookingProjection = deriveLeadBookingProjection({
-        leadStatus: lead.status,
-        events: lead.events,
-      });
-
-      return {
-        ...lead,
-        status: bookingProjection.derivedLeadStatus,
-        nextFollowUpAt: bookingProjection.hasActiveBooking ? null : lead.nextFollowUpAt,
-      };
-    })
-    .filter((lead) => (isLeadStatus(status) ? lead.status === status : true));
+  const window = inboxPageWindow(total, requestedPage);
+  const currentHref = hqInboxHref(filters, window.page);
+  const leads = total ? await prisma.lead.findMany({
+    where, orderBy, skip: window.skip, take: HQ_INBOX_PAGE_SIZE,
+    select: {
+      id: true, contactName: true, businessName: true, phoneE164: true,
+      status: true, priority: true, nextFollowUpAt: true, createdAt: true,
+      org: { select: { name: true } },
+      assignedTo: { select: { name: true, email: true } },
+      events: { where: { type: { in: bookingEventTypes }, status: { in: activeBookingEventStatuses } }, select: { id: true }, take: 1 },
+    },
+  }) : [];
+  const visibleLeads = leads.map(({ events, ...lead }) => ({
+    ...lead,
+    status: events.length && lead.status !== "DNC" ? "BOOKED" : lead.status,
+    nextFollowUpAt: events.length ? null : lead.nextFollowUpAt,
+  }));
+  const activeFilterCount = [status, assignedToUserId, orgId, priority, due, contacted].filter(Boolean).length;
 
   return (
     <>
-      <section className="card">
-        <h2>HQ Inbox</h2>
-        <p className="muted">All leads across every client workspace.</p>
-
-        <form className="filters" method="get" style={{ marginTop: 12 }}>
+      <section className={styles.panel} data-workspace-no-fade>
+        <h1>{orgId ? (organizations.find(org => org.id === orgId)?.name || "Company") + " leads" : "Leads"}</h1>
+        <p className={styles.meta}>Open a lead to view the conversation and plan the next step.</p>
+        <form className={styles.form} method="get" action="/hq/inbox">
+          {Object.entries(filters).filter(([key, value]) => key !== "q" && Boolean(value)).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+          <label>Find a lead<input type="search" name="q" maxLength={100} defaultValue={q} placeholder="Name, business, phone or linked email" /></label>
+          <button type="submit" className="btn primary">Search leads</button>
+          {q ? <a className={styles.action} href={hqInboxHref({ ...filters, q: "" })}>Clear search</a> : null}
+        </form>
+        <div className={styles.actions}>
+          <a className={styles.action} href={`/hq/inbox?due=through_today${orgId ? "&orgId=" + encodeURIComponent(orgId) : ""}`}>Due through today</a>
+          <a className={styles.action} href={`/hq/inbox?status=NEW&contacted=no${orgId ? "&orgId=" + encodeURIComponent(orgId) : ""}`}>New and uncontacted</a>
+          <a className={styles.action} href={orgId ? `/hq/inbox?orgId=${encodeURIComponent(orgId)}` : "/hq/inbox"}>Clear filters</a>
+        </div>
+        {(due || contacted === "no") ? <p className={styles.meta}>{contacted === "no" ? "Showing leads not yet contacted." : due === "through_today" ? "Showing open follow-ups due through today." : "Showing selected follow-up dates."}</p> : null}
+      </section>
+      <details className={`${styles.panel} ${styles.tools}`} data-workspace-no-fade>
+        <summary>Filters and sort{activeFilterCount ? ` · ${activeFilterCount} active` : ""}</summary>
+        <form className={styles.form} method="get" action="/hq/inbox">
+          {q ? <input type="hidden" name="q" value={q} /> : null}
           <label>
             Status
             <select name="status" defaultValue={status}>
@@ -191,10 +176,25 @@ export default async function HqInboxPage(
               <option value="">Any</option>
               <option value="overdue">Overdue</option>
               <option value="today">Today</option>
+              <option value="through_today">Due through today</option>
               <option value="this_week">This week</option>
             </select>
           </label>
 
+          <label>
+            Contact history
+            <select name="contacted" defaultValue={contacted}>
+              <option value="">Any</option><option value="no">Not yet contacted</option>
+            </select>
+          </label>
+          <label>
+            Sort by
+            <select name="sort" defaultValue={sort}>
+              <option value="">Follow-up first</option>
+              <option value="newest">Newest added</option>
+              <option value="oldest">Oldest added</option>
+            </select>
+          </label>
           <button className="btn primary" type="submit">
             Apply filters
           </button>
@@ -202,72 +202,53 @@ export default async function HqInboxPage(
             Reset
           </Link>
         </form>
-      </section>
+      </details>
 
-      <section className="card">
-        <h2>Leads</h2>
+      <section className={styles.panel} data-workspace-no-fade>
+        <div className={styles.sectionHead}>
+          <h2>{total ? `${window.start.toLocaleString("en-US")}–${window.end.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} leads` : "No matching leads"}</h2>
+          {window.pages > 1 ? <HqInboxPager page={window.page} pages={window.pages} filters={filters} /> : null}
+        </div>
 
         {visibleLeads.length === 0 ? (
           <p className="muted" style={{ marginTop: 10 }}>
-            No leads yet.
+            No leads match these filters.
           </p>
         ) : (
-          <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Workspace</th>
-                  <th>Contact</th>
-                  <th>Phone</th>
-                  <th>Status</th>
-                  <th>Priority</th>
-                  <th>Assignee</th>
-                  <th>Follow-up</th>
-                  <th>Created</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleLeads.map((lead) => {
-                  const overdue = isOverdueFollowUp(lead.nextFollowUpAt);
-                  return (
-                    <tr key={lead.id}>
-                      <td>{lead.org.name}</td>
-                      <td>
-                        <Link href={`/hq/leads/${lead.id}`} className="table-link">
-                          {lead.contactName || lead.businessName || "Unnamed Lead"}
-                        </Link>
-                      </td>
-                      <td>{lead.phoneE164}</td>
-                      <td>
-                        <span className={`badge status-${lead.status.toLowerCase()}`}>
-                          {formatLabel(lead.status)}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`badge priority-${lead.priority.toLowerCase()}`}>
-                          {formatLabel(lead.priority)}
-                        </span>
-                      </td>
-                      <td>{lead.assignedTo?.name || lead.assignedTo?.email || "Unassigned"}</td>
-                      <td>
-                        {lead.nextFollowUpAt ? (
-                          <div className="stack-cell">
-                            <span>{formatDateTime(lead.nextFollowUpAt)}</span>
-                            {overdue && <span className="overdue-chip">Overdue</span>}
-                          </div>
-                        ) : (
-                          "-"
-                        )}
-                      </td>
-                      <td>{formatDateTime(lead.createdAt)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className={styles.summaryList}>
+            {visibleLeads.map((lead) => (
+              <a key={lead.id} className={styles.row} href={hqLeadDetailHref(lead.id, currentHref)}>
+                <span>
+                  <strong>{lead.contactName || lead.businessName || "Unnamed lead"}</strong>
+                  <small>{lead.org.name} · {formatLabel(lead.status)} · {formatLabel(lead.priority)} priority</small>
+                  <small>{lead.assignedTo?.name || lead.assignedTo?.email || "Unassigned"}{lead.phoneE164 ? ` · ${lead.phoneE164}` : ""}</small>
+                </span>
+                <span className={styles.meta}>
+                  {lead.nextFollowUpAt ? <>{isOverdueFollowUp(lead.nextFollowUpAt) ? "Overdue: " : "Follow-up: "}{formatDateTime(lead.nextFollowUpAt)}</> : <>Added {formatDateTime(lead.createdAt)}</>} →
+                </span>
+              </a>
+            ))}
           </div>
         )}
+        {window.pages > 1 ? <HqInboxPager page={window.page} pages={window.pages} filters={filters} /> : null}
       </section>
     </>
+  );
+}
+
+
+function HqInboxPager({ page, pages, filters }: {
+  page: number;
+  pages: number;
+  filters: Parameters<typeof hqInboxHref>[0];
+}) {
+  return (
+    <nav className={styles.actions} aria-label="Lead results pages">
+      {page > 2 ? <a className={styles.action} href={hqInboxHref(filters)}>First</a> : null}
+      {page > 1 ? <a className={styles.action} href={hqInboxHref(filters, page - 1)} rel="prev">Previous</a> : null}
+      <span className={styles.meta}>Page {page} of {pages}</span>
+      {page < pages ? <a className={styles.action} href={hqInboxHref(filters, page + 1)} rel="next">Next</a> : null}
+      {page < pages - 1 ? <a className={styles.action} href={hqInboxHref(filters, pages)}>Last</a> : null}
+    </nav>
   );
 }

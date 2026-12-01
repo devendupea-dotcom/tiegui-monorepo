@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import type {
   FieldNoteMaterial,
@@ -10,6 +10,9 @@ import type {
   ParsedFieldNotes,
 } from "@/lib/field-notes";
 import { createEmptyParsedFieldNotes } from "@/lib/field-notes";
+import { validateImageUpload } from "@/lib/image-upload-validation";
+import { isDefinitiveFieldNoteSaveRejection } from "./save-recovery";
+import styles from "./photo-notes.module.css";
 
 type FieldNotesScannerProps = {
   orgId: string;
@@ -26,10 +29,55 @@ type ParseResponse = {
 type SaveResponse = {
   ok?: boolean;
   leadId?: string;
+  estimateId?: string;
   redirectTo?: string;
   saveMode?: "lead" | "estimate";
   error?: string;
 } | null;
+
+const scanUploadLimit = 4 * 1024 * 1024;
+const scanSourceLimit = 25 * 1024 * 1024;
+
+async function prepareScanPhoto(file: File): Promise<File> {
+  if (
+    file.size <= scanUploadLimit &&
+    !validateImageUpload(file, "field-notes")
+  ) {
+    return file;
+  }
+
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new window.Image();
+    image.src = url;
+    await image.decode();
+    const longestSide = Math.max(image.naturalWidth, image.naturalHeight);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!longestSide || !context) throw new Error("Cannot decode photo");
+
+    for (const { maxSide, quality } of [
+      { maxSide: 2560, quality: 0.9 },
+      { maxSide: 2048, quality: 0.82 },
+    ]) {
+      const scale = Math.min(1, maxSide / longestSide);
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const result = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", quality),
+      );
+      if (result && result.size <= scanUploadLimit) {
+        return new File([result], "field-notes.jpg", { type: "image/jpeg" });
+      }
+    }
+    throw new Error("Cannot resize photo");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 function createEmptyMeasurement(): FieldNoteMeasurement {
   return {
@@ -47,16 +95,6 @@ function createEmptyMaterial(): FieldNoteMaterial {
     unit: "",
     notes: "",
   };
-}
-
-function badgeClass(input: {
-  step: number;
-  activeStep: number;
-  completed: boolean;
-}): string {
-  if (input.completed) return "badge status-success";
-  if (input.step === input.activeStep) return "badge status-running";
-  return "badge";
 }
 
 function renderMeasurement(
@@ -88,74 +126,18 @@ function getFieldNotesCopy(locale: string) {
         saveBeforeScan: "Ejecuta el escaneo con IA antes de guardar.",
         saveReviewed: "No se pudieron guardar las notas revisadas.",
       },
-      notices: {
-        organized:
-          "Notas de campo organizadas. Revisa cada campo antes de guardar.",
-      },
-      header: {
-        title: "Escáner IA de notas de campo",
-        subtitle: (orgName: string) =>
-          `Convierte notas manuscritas del sitio en datos limpios de trabajo para ${orgName}. Nada se guarda hasta que el contratista lo revise y confirme.`,
-        reviewFlow: "Flujo de revisión IA",
-        noAutoSave: "Sin guardado automático",
-        leadOrEstimate: "Lead o borrador de estimado",
-      },
-      steps: {
-        upload: "Subir",
-        aiParse: "Lectura IA",
-        review: "Revisar",
-        edit: "Editar",
-        save: "Guardar",
-      },
-      upload: {
-        title: "Paso 1: Subir notas manuscritas",
-        label: "Foto de las notas de campo manuscritas",
-        guidance:
-          "Mejores resultados: foto iluminada, página completa visible, pocas sombras y medidas o materiales claros.",
-        organizing: "Organizando...",
-        analyze: "Analizar notas",
-        clear: "Limpiar",
-        extractTitle: "Lo que extrae la IA",
-        badges: {
-          customer: "Cliente",
-          projectType: "Tipo de proyecto",
-          siteAddress: "Dirección del sitio",
-          measurements: "Medidas",
-          materials: "Materiales",
-          scope: "Alcance del trabajo",
-          labor: "Notas de mano de obra",
-          quote: "Monto cotizado",
-          timeline: "Cronograma",
-          followUp: "Seguimiento",
-        },
-        reviewRequired:
-          "Se requiere revisión antes de guardar cualquier cosa. TieGui nunca crea automáticamente un lead o estimado desde un escaneo.",
-      },
       processing: {
-        title: "Paso 2: Procesamiento con IA",
-        body: "Leyendo la letra, agrupando medidas y organizando el alcance del trabajo en campos limpios del CRM.",
-        scanning: "Escaneando letra",
-        structuring: "Estructurando medidas",
-        preparing: "Preparando formulario de revisión",
+        title: "Leyendo tus notas",
         previewAlt: "Vista previa de las notas de campo",
       },
       review: {
-        title: "Paso 3: Revisar datos organizados",
+        title: "Tu proyecto, organizado",
         subtitle:
           "Verifica los detalles extraídos del trabajo antes de editar o guardar nada.",
-        rerun: "Volver a ejecutar IA",
         uploadedAlt: "Notas de campo subidas",
-        cards: {
-          customer: "Cliente",
-          projectType: "Tipo de proyecto",
-          siteAddress: "Dirección del sitio",
-          quoteAmount: "Monto cotizado",
-          timeline: "Cronograma",
-          followUp: "Seguimiento",
-        },
       },
       edit: {
-        title: "Paso 4: Editar campos extraídos",
+        title: "Revisa y ajusta los detalles",
         subtitle:
           "Corrige cualquier cosa que el escaneo no capturó. Estos campos son la versión final que se guarda.",
         customerName: "Nombre del cliente",
@@ -213,9 +195,9 @@ function getFieldNotesCopy(locale: string) {
         empty: "Todavía no se capturaron materiales.",
       },
       save: {
-        title: "Paso 5: Confirmar y guardar",
+        title: "Guarda el trabajo revisado",
         subtitle:
-          "TieGui necesita un número de teléfono para crear un lead real. Guarda como lead si solo quieres la carpeta del trabajo, o como borrador de estimado si también quieres preparar el texto del borrador de factura.",
+          "Guarda el cliente y las notas revisadas, o crea también un estimado editable. Verifica el monto antes de guardar; los precios faltantes quedan pendientes de revisión.",
         customerPhone: "Teléfono del cliente",
         customerPhonePlaceholder: "(206) 555-0100",
         customerEmail: "Email del cliente (opcional)",
@@ -226,14 +208,12 @@ function getFieldNotesCopy(locale: string) {
         saveEstimate: "Guardar como borrador de estimado",
         successEstimate: "Borrador de estimado guardado",
         successLead: "Lead guardado",
-        leadId: "ID del lead",
         openCrmFolder: "Abrir lead",
+        openEstimate: "Abrir estimado",
         scanAnother: "Escanear otra página",
       },
       general: {
-        stepPrefix: "Paso",
         notCaptured: "No capturado",
-        notCapturedYet: "Todavía no capturado",
       },
     };
   }
@@ -245,73 +225,18 @@ function getFieldNotesCopy(locale: string) {
       saveBeforeScan: "Run the AI scan before saving.",
       saveReviewed: "Could not save the reviewed field notes.",
     },
-    notices: {
-      organized: "Field notes organized. Review every field before saving.",
-    },
-    header: {
-      title: "AI Field Notes Scanner",
-      subtitle: (orgName: string) =>
-        `Turn handwritten site notes into clean job data for ${orgName}. Nothing is saved until the contractor reviews and confirms it.`,
-      reviewFlow: "AI Review Flow",
-      noAutoSave: "No auto-save",
-      leadOrEstimate: "Lead or estimate draft",
-    },
-    steps: {
-      upload: "Upload",
-      aiParse: "AI Parse",
-      review: "Review",
-      edit: "Edit",
-      save: "Save",
-    },
-    upload: {
-      title: "Step 1: Upload handwritten notes",
-      label: "Photo of handwritten field notes",
-      guidance:
-        "Best results: bright photo, full page visible, minimal shadows, and clear measurements or material notes.",
-      organizing: "Organizing...",
-      analyze: "Analyze Notes",
-      clear: "Clear",
-      extractTitle: "What the AI extracts",
-      badges: {
-        customer: "Customer",
-        projectType: "Project type",
-        siteAddress: "Site address",
-        measurements: "Measurements",
-        materials: "Materials",
-        scope: "Scope of work",
-        labor: "Labor notes",
-        quote: "Quote amount",
-        timeline: "Timeline",
-        followUp: "Follow-up",
-      },
-      reviewRequired:
-        "Review is required before anything is saved. TieGui will never auto-create a lead or estimate from a scan.",
-    },
     processing: {
-      title: "Step 2: AI processing",
-      body: "Reading handwriting, grouping measurements, and organizing the job scope into clean CRM fields.",
-      scanning: "Scanning handwriting",
-      structuring: "Structuring measurements",
-      preparing: "Preparing review form",
+      title: "Reading your notes",
       previewAlt: "Field notes preview",
     },
     review: {
-      title: "Step 3: Review organized data",
+      title: "Your project, organized",
       subtitle:
         "Sanity-check the extracted job details before you edit or save anything.",
-      rerun: "Re-run AI",
       uploadedAlt: "Uploaded field notes",
-      cards: {
-        customer: "Customer",
-        projectType: "Project type",
-        siteAddress: "Site address",
-        quoteAmount: "Quote amount",
-        timeline: "Timeline",
-        followUp: "Follow-up",
-      },
     },
     edit: {
-      title: "Step 4: Edit extracted fields",
+      title: "Review and refine the details",
       subtitle:
         "Clean up anything the scan missed. These fields are the final version that gets saved.",
       customerName: "Customer name",
@@ -367,9 +292,9 @@ function getFieldNotesCopy(locale: string) {
       empty: "No materials were captured yet.",
     },
     save: {
-      title: "Step 5: Confirm and save",
+      title: "Save your reviewed work",
       subtitle:
-        "TieGui needs a phone number to create a real lead record. Save as a lead if you only want the job folder, or save as an estimate draft if you also want the invoice-draft text prepared.",
+        "Save the customer and reviewed notes, or also create an editable estimate. Check the quoted amount before saving; missing prices stay unpriced for your review.",
       customerPhone: "Customer phone",
       customerPhonePlaceholder: "(206) 555-0100",
       customerEmail: "Customer email (optional)",
@@ -380,14 +305,12 @@ function getFieldNotesCopy(locale: string) {
       saveEstimate: "Save as Estimate Draft",
       successEstimate: "Estimate draft saved",
       successLead: "Lead saved",
-      leadId: "Lead ID",
       openCrmFolder: "Open Lead",
+      openEstimate: "Open Estimate",
       scanAnother: "Scan Another Page",
     },
     general: {
-      stepPrefix: "Step",
       notCaptured: "Not captured",
-      notCapturedYet: "Not captured yet",
     },
   };
 }
@@ -400,10 +323,24 @@ export default function FieldNotesScanner({
   const locale = useLocale();
   const copy = useMemo(() => getFieldNotesCopy(locale), [locale]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const cameraButtonRef = useRef<HTMLButtonElement>(null);
+  const scanButtonRef = useRef<HTMLButtonElement>(null);
+  const reviewRef = useRef<HTMLHeadingElement>(null);
+  const resultRef = useRef<HTMLAnchorElement>(null);
+  const saveFormRef = useRef<HTMLFormElement>(null);
+  const [focusTarget, setFocusTarget] = useState<
+    "photo" | "review" | "result" | "start" | "recovery" | null
+  >(null);
+  const requestLock = useRef(false);
+  const scanController = useRef<AbortController | null>(null);
+  const saveAttempt = useRef<{ body: string; key: string; mode: "lead" | "estimate" } | null>(null);
+  const recoveryRef = useRef<HTMLHeadingElement>(null);
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [parseNotice, setParseNotice] = useState<string | null>(null);
   const [parsedData, setParsedData] = useState<ParsedFieldNotes | null>(null);
 
   const [phone, setPhone] = useState("");
@@ -415,6 +352,52 @@ export default function FieldNotesScanner({
   const [savedLeadId, setSavedLeadId] = useState<string | null>(null);
   const [savedRedirectTo, setSavedRedirectTo] = useState<string | null>(null);
   const [savedMode, setSavedMode] = useState<"lead" | "estimate" | null>(null);
+  const spanish = locale.startsWith("es");
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    const target =
+      focusTarget === "review"
+        ? reviewRef.current
+        : focusTarget === "result"
+          ? resultRef.current
+          : focusTarget === "photo"
+            ? scanButtonRef.current
+            : focusTarget === "recovery"
+              ? recoveryRef.current
+              : cameraButtonRef.current;
+    target?.focus();
+    setFocusTarget(null);
+  }, [focusTarget]);
+
+  useEffect(
+    () => () => {
+      scanController.current?.abort();
+    },
+    [],
+  );
+
+  function selectFile(file: File | null) {
+    if (requestLock.current) return;
+    resetParsedState();
+    const issue =
+      file &&
+      (!file.size ||
+        file.size > scanSourceLimit ||
+        (!/^(image\/(jpeg|png|webp|heic|heif))$/i.test(file.type) &&
+          !(!file.type && /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name))));
+    if (issue) {
+      setSelectedFile(null);
+      setParseError(
+        spanish
+          ? "Elige una foto JPG, PNG, WebP o HEIC de hasta 25 MB."
+          : "Choose a JPG, PNG, WebP, or HEIC photo up to 25 MB.",
+      );
+      return;
+    }
+    setSelectedFile(file);
+    if (file) setFocusTarget("photo");
+  }
 
   useEffect(() => {
     if (!selectedFile) {
@@ -430,9 +413,21 @@ export default function FieldNotesScanner({
     };
   }, [selectedFile]);
 
-  const activeStep = savedLeadId ? 5 : processing ? 2 : parsedData ? 4 : 1;
+  const paused = Boolean(savingMode);
+  const reviewReady = Boolean(parsedData) && !processing && !savedLeadId;
+
+  function startOver() {
+    if (requestLock.current) return;
+    setSelectedFile(null);
+    setPhone("");
+    setEmail("");
+    resetParsedState();
+    setFocusTarget("start");
+  }
 
   function resetSaveState() {
+    saveAttempt.current = null;
+    setSaveUnconfirmed(false);
     setSaveError(null);
     setSavedLeadId(null);
     setSavedRedirectTo(null);
@@ -442,7 +437,6 @@ export default function FieldNotesScanner({
   function resetParsedState() {
     setParsedData(null);
     setParseError(null);
-    setParseNotice(null);
     resetSaveState();
   }
 
@@ -534,19 +528,35 @@ export default function FieldNotesScanner({
   }
 
   async function handleAnalyze() {
+    if (requestLock.current) return;
     if (!selectedFile) {
       setParseError(copy.errors.chooseFile);
       return;
     }
 
+    requestLock.current = true;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 60_000);
+    scanController.current = controller;
     setProcessing(true);
     setParseError(null);
-    setParseNotice(null);
     resetSaveState();
 
     try {
+      const photo = await prepareScanPhoto(selectedFile).catch(() => {
+        throw new Error(
+          spanish
+            ? "No se pudo abrir esta foto. Toma otra o elige una imagen JPG."
+            : "This photo couldn’t be opened. Take another photo or choose a JPG.",
+        );
+      });
+      controller.signal.throwIfAborted();
       const formData = new FormData();
-      formData.set("image", selectedFile);
+      formData.set("image", photo);
       if (internalUser) {
         formData.set("orgId", orgId);
       }
@@ -554,6 +564,7 @@ export default function FieldNotesScanner({
       const response = await fetch("/api/ai/parse-field-notes", {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
 
       const payload = (await response
@@ -564,316 +575,355 @@ export default function FieldNotesScanner({
       }
 
       setParsedData(payload.data);
-      setParseNotice(copy.notices.organized);
+      setFocusTarget("review");
     } catch (error) {
-      setParsedData(null);
+      if (controller.signal.aborted && !timedOut) {
+        setFocusTarget(parsedData ? "review" : "photo");
+        return;
+      }
+      setFocusTarget(parsedData ? "review" : "photo");
       setParseError(
-        error instanceof Error ? error.message : copy.errors.analyze,
+        timedOut
+          ? locale.startsWith("es")
+            ? "El análisis tardó demasiado. Tu foto sigue aquí; vuelve a intentarlo."
+            : "The scan took too long. Your photo is still here; please try again."
+          : error instanceof Error
+            ? error.message
+            : copy.errors.analyze,
       );
     } finally {
+      window.clearTimeout(timeout);
+      requestLock.current = false;
+      scanController.current = null;
       setProcessing(false);
     }
   }
 
-  async function handleSave(mode: "lead" | "estimate") {
+  async function handleSave(mode: "lead" | "estimate", recover = false) {
+    if (requestLock.current || savedLeadId || saveUnconfirmed !== recover) return;
+    if (!recover && saveFormRef.current && !saveFormRef.current.reportValidity()) return;
     if (!parsedData) {
       setSaveError(copy.errors.saveBeforeScan);
       return;
     }
+    const priorAttempt = saveAttempt.current;
+    if (recover && !priorAttempt) return;
+    const body = recover && priorAttempt ? priorAttempt.body : JSON.stringify({
+      ...(internalUser ? { orgId } : {}),
+      mode,
+      phone,
+      email,
+      data: parsedData,
+    });
+    if (saveAttempt.current?.body !== body) {
+      saveAttempt.current = {
+        body,
+        mode,
+        key: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      };
+    }
+    const attempt = saveAttempt.current;
+    if (!attempt) return;
 
-    setSavingMode(mode);
+    requestLock.current = true;
+    setSavingMode(attempt.mode);
     setSaveError(null);
-
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 20_000);
     try {
       const response = await fetch("/api/ai/field-notes/save", {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "content-type": "application/json",
+          "idempotency-key": attempt.key,
         },
-        body: JSON.stringify({
-          ...(internalUser ? { orgId } : {}),
-          mode,
-          phone,
-          email,
-          data: parsedData,
-        }),
+        body: attempt.body,
       });
-
       const payload = (await response.json().catch(() => null)) as SaveResponse;
-      if (
-        !response.ok ||
-        !payload?.ok ||
-        !payload.leadId ||
-        !payload.redirectTo
-      ) {
-        throw new Error(payload?.error || copy.errors.saveReviewed);
+      if (!response.ok && payload?.ok === false && isDefinitiveFieldNoteSaveRejection(response.status)) {
+        // A rejection on retry does not prove the earlier unconfirmed request failed.
+        if (recover && response.status !== 422 && response.status !== 400) {
+          setSaveError(payload.error || copy.errors.saveReviewed);
+          return;
+        }
+        resetSaveState();
+        setSaveError(payload.error || copy.errors.saveReviewed);
+        setFocusTarget("review");
+        return;
       }
-
+      if (!response.ok || !payload?.ok || !payload.leadId || !payload.redirectTo ||
+          (attempt.mode === "estimate" && !payload.estimateId)) {
+        throw new Error("Unconfirmed save");
+      }
+      setSaveUnconfirmed(false);
       setSavedLeadId(payload.leadId);
       setSavedRedirectTo(payload.redirectTo);
-      setSavedMode(payload.saveMode || mode);
-    } catch (error) {
-      setSaveError(
-        error instanceof Error ? error.message : copy.errors.saveReviewed,
-      );
+      setSavedMode(payload.saveMode || attempt.mode);
+      setFocusTarget("result");
+    } catch {
+      setSaveUnconfirmed(true);
+      setFocusTarget("recovery");
     } finally {
+      window.clearTimeout(timeout);
+      requestLock.current = false;
       setSavingMode(null);
     }
   }
 
   return (
-    <div className="field-notes-shell">
-      <section className="card">
-        <div className="invoice-header-row">
-          <div className="stack-cell">
-            <h2>{copy.header.title}</h2>
-            <p className="muted">{copy.header.subtitle(orgName)}</p>
-          </div>
-          <div className="quick-meta">
-            <span className="badge status-running">
-              {copy.header.reviewFlow}
-            </span>
-            <span className="badge">{copy.header.noAutoSave}</span>
-            <span className="badge">{copy.header.leadOrEstimate}</span>
-          </div>
+    <div className={styles.page} data-photo-notes>
+      <header className={styles.heading}>
+        <div className={styles.eyebrow}>
+          <span className={styles.dot} aria-hidden="true" />
+          {spanish ? "HERRAMIENTAS DE OBRA" : "FIELD TOOLS"}
         </div>
+        <h1>{spanish ? "Notas de obra" : "Photo notes"}</h1>
+        <p>
+          {spanish
+            ? "Convierte una foto en un lead o un estimado."
+            : "Turn a photo of your notes into a lead or estimate."}
+        </p>
+        {internalUser ? <p className={styles.workspace}>{orgName}</p> : null}
+      </header>
 
-        <div className="field-notes-stepper" style={{ marginTop: 14 }}>
-          {[1, 2, 3, 4, 5].map((step) => {
-            const completed =
-              step === 1
-                ? Boolean(selectedFile)
-                : step === 2
-                  ? Boolean(parsedData) || Boolean(savedLeadId)
-                  : step === 3
-                    ? Boolean(parsedData) || Boolean(savedLeadId)
-                    : step === 4
-                      ? Boolean(parsedData) || Boolean(savedLeadId)
-                      : Boolean(savedLeadId);
+      {parseError ? (
+        <p className={styles.error} role="alert">
+          {parseError}
+        </p>
+      ) : null}
 
-            const label =
-              step === 1
-                ? copy.steps.upload
-                : step === 2
-                  ? copy.steps.aiParse
-                  : step === 3
-                    ? copy.steps.review
-                    : step === 4
-                      ? copy.steps.edit
-                      : copy.steps.save;
+      {!reviewReady && !savedLeadId ? (
+        <section
+          className={styles.surface}
+          data-workspace-fade
+          aria-label={spanish ? "Foto de las notas" : "Notes photo"}
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault();
+            const file = event.dataTransfer.files[0];
+            if (file) selectFile(file);
+          }}
+        >
+          {[
+            { ref: cameraInputRef, camera: true },
+            { ref: fileInputRef, camera: false },
+          ].map(({ ref, camera }) => (
+            <input
+              key={String(camera)}
+              ref={ref}
+              type="file"
+              hidden
+              accept={
+                camera
+                  ? "image/*"
+                  : "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+              }
+              capture={camera ? "environment" : undefined}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) selectFile(file);
+                event.currentTarget.value = "";
+              }}
+            />
+          ))}
 
-            return (
-              <span
-                key={step}
-                className={badgeClass({ step, activeStep, completed })}
+          {processing ? (
+            <>
+              <div className={styles.status} role="status">
+                <span className={styles.spinner} aria-hidden="true" />
+                <div>
+                  <h2>{copy.processing.title}</h2>
+                  <p>
+                    {spanish
+                      ? "Podrás corregir todo antes de guardar."
+                      : "You can correct anything before saving."}
+                  </p>
+                </div>
+              </div>
+              <button
+                className={styles.quiet}
+                type="button"
+                onClick={() => {
+                  scanController.current?.abort();
+                }}
               >
-                {copy.general.stepPrefix} {step}: {label}
-              </span>
-            );
-          })}
-        </div>
-
-        {parseNotice ? (
-          <p className="form-status" style={{ marginTop: 12 }}>
-            {parseNotice}
-          </p>
-        ) : null}
-        {parseError ? (
-          <p className="form-status" style={{ marginTop: 12 }}>
-            {parseError}
-          </p>
-        ) : null}
-        {saveError ? (
-          <p className="form-status" style={{ marginTop: 12 }}>
-            {saveError}
-          </p>
-        ) : null}
-      </section>
-
-      <section className="card">
-        <div className="field-notes-layout">
-          <div className="stack-cell">
-            <h3>{copy.upload.title}</h3>
-            <div className="field-notes-dropzone">
-              <label className="stack-cell">
-                <span>{copy.upload.label}</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  disabled={processing || Boolean(savingMode)}
-                  onChange={(event) => {
-                    const nextFile = event.currentTarget.files?.[0] || null;
-                    setSelectedFile(nextFile);
-                    resetParsedState();
-                  }}
-                />
-              </label>
-
-              <p className="muted">{copy.upload.guidance}</p>
-
-              <div className="portal-empty-actions">
-                <button
-                  className="btn primary"
-                  type="button"
-                  disabled={!selectedFile || processing || Boolean(savingMode)}
-                  onClick={() => {
-                    void handleAnalyze();
-                  }}
-                >
-                  {processing ? copy.upload.organizing : copy.upload.analyze}
-                </button>
-
-                {selectedFile ? (
-                  <button
-                    className="btn secondary"
-                    type="button"
-                    disabled={processing || Boolean(savingMode)}
-                    onClick={() => {
-                      setSelectedFile(null);
-                      resetParsedState();
-                    }}
-                  >
-                    {copy.upload.clear}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
-          <div className="stack-cell">
-            <h3>{copy.upload.extractTitle}</h3>
-            <div className="field-notes-facts">
-              <span className="badge">{copy.upload.badges.customer}</span>
-              <span className="badge">{copy.upload.badges.projectType}</span>
-              <span className="badge">{copy.upload.badges.siteAddress}</span>
-              <span className="badge">{copy.upload.badges.measurements}</span>
-              <span className="badge">{copy.upload.badges.materials}</span>
-              <span className="badge">{copy.upload.badges.scope}</span>
-              <span className="badge">{copy.upload.badges.labor}</span>
-              <span className="badge">{copy.upload.badges.quote}</span>
-              <span className="badge">{copy.upload.badges.timeline}</span>
-              <span className="badge">{copy.upload.badges.followUp}</span>
-            </div>
-            <p className="muted">{copy.upload.reviewRequired}</p>
-          </div>
-        </div>
-      </section>
-
-      {processing ? (
-        <section className="card">
-          <div className="field-notes-layout">
-            <div className="stack-cell">
-              <h3>{copy.processing.title}</h3>
-              <p className="muted">{copy.processing.body}</p>
-              <div className="quick-meta">
-                <span className="badge status-running">
-                  {copy.processing.scanning}
-                </span>
-                <span className="badge status-running">
-                  {copy.processing.structuring}
-                </span>
-                <span className="badge status-running">
-                  {copy.processing.preparing}
-                </span>
-              </div>
-            </div>
-            {previewUrl ? (
-              <div className="field-notes-preview-card">
+                {spanish ? "Cancelar lectura" : "Cancel scan"}
+              </button>
+            </>
+          ) : selectedFile ? (
+            <>
+              {previewUrl ? (
                 <Image
-                  className="field-notes-preview-image"
+                  className={styles.preview}
                   src={previewUrl}
                   alt={copy.processing.previewAlt}
-                  width={1200}
-                  height={1600}
+                  width={800}
+                  height={530}
                   unoptimized
-                  loader={({ src }) => src}
                 />
+              ) : null}
+              <p className={styles.fileName}>{selectedFile.name}</p>
+              <div className={styles.actions}>
+                <button
+                  ref={scanButtonRef}
+                  className={styles.primary}
+                  type="button"
+                  onClick={() => void handleAnalyze()}
+                >
+                  {spanish ? "Leer notas" : "Read notes"}
+                </button>
+                <button
+                  className={styles.quiet}
+                  type="button"
+                  onClick={startOver}
+                >
+                  {spanish ? "Quitar foto" : "Remove photo"}
+                </button>
               </div>
-            ) : null}
-          </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.captureIntro}>
+                <span className={styles.icon} aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.65"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M8 5 9.5 3h5L16 5h3a2 2 0 0 1 2 2v12H3V7a2 2 0 0 1 2-2h3Z"
+                    />
+                    <circle cx="12" cy="12" r="3.5" />
+                  </svg>
+                </span>
+                <div>
+                  <h2>{spanish ? "Agrega una foto" : "Add a photo"}</h2>
+                  <p>
+                    {spanish
+                      ? "Incluye toda la página con buena luz."
+                      : "Use good light and get the whole page in frame."}
+                  </p>
+                </div>
+              </div>
+              <div className={styles.actions}>
+                <button
+                  ref={cameraButtonRef}
+                  className={styles.primary}
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  {spanish ? "Tomar foto" : "Take photo"}
+                </button>
+                <button
+                  className={styles.secondary}
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {spanish ? "Elegir foto" : "Choose photo"}
+                </button>
+              </div>
+              <p className={styles.hint}>
+                {spanish
+                  ? "También puedes arrastrar una foto aquí. Hasta 25 MB."
+                  : "You can also drop a photo here. Up to 25 MB."}
+              </p>
+            </>
+          )}
         </section>
       ) : null}
 
-      {parsedData ? (
-        <>
-          <section className="card">
-            <div className="invoice-header-row">
-              <div className="stack-cell">
-                <h3>{copy.review.title}</h3>
-                <p className="muted">{copy.review.subtitle}</p>
-              </div>
-              <div className="field-notes-inline-actions">
+      {saveUnconfirmed && !savedLeadId ? (
+        <section className={styles.surface} aria-labelledby="field-note-save-recovery">
+          <h2 id="field-note-save-recovery" ref={recoveryRef} tabIndex={-1}>
+            {spanish ? "Guardado sin confirmar" : "Save not confirmed"}
+          </h2>
+          <p role="status">
+            {spanish
+              ? "Es posible que ya se haya guardado. Comprueba la solicitud original antes de iniciar otra."
+              : "This may already be saved. Check the original request before starting a new one."}
+          </p>
+          {saveError ? <p role="alert" className={styles.error}>{saveError}</p> : null}
+          <button className={styles.primary} type="button" disabled={Boolean(savingMode)}
+            onClick={() => { if (saveAttempt.current) void handleSave(saveAttempt.current.mode, true); }}>
+            {savingMode
+              ? (spanish ? "Comprobando…" : "Checking…")
+              : (spanish ? "Comprobar guardado" : "Check original save")}
+          </button>
+        </section>
+      ) : null}
+
+      {reviewReady && parsedData && !saveUnconfirmed ? (
+        <fieldset
+          className={`field-notes-review-fields ${styles.review}`}
+          disabled={paused}
+        >
+          <section className={styles.surface} data-workspace-fade>
+            <div className={styles.sectionHead}>
+              <span className={styles.eyebrow}>
+                {spanish ? "REVISIÓN" : "REVIEW"}
+              </span>
+              <h2 ref={reviewRef} tabIndex={-1}>
+                {spanish ? "Revisa tus notas" : "Check your notes"}
+              </h2>
+              <p>
+                {spanish
+                  ? "Corrige lo necesario. Nada se guarda hasta que tú lo decidas."
+                  : "Fix anything the scan missed. Nothing is saved until you choose."}
+              </p>
+            </div>
+            {previewUrl ? (
+              <details className={styles.photoDetails}>
+                <summary>
+                  {spanish ? "Ver foto original" : "View original photo"}
+                </summary>
+                <Image
+                  className={styles.preview}
+                  src={previewUrl}
+                  alt={copy.review.uploadedAlt}
+                  width={800}
+                  height={530}
+                  unoptimized
+                />
                 <button
-                  className="btn secondary"
+                  className={styles.quiet}
                   type="button"
-                  disabled={Boolean(savingMode)}
                   onClick={() => {
-                    void handleAnalyze();
+                    if (
+                      window.confirm(
+                        spanish
+                          ? "¿Volver a leer la foto y reemplazar estas notas?"
+                          : "Read the photo again and replace these notes?",
+                      )
+                    )
+                      void handleAnalyze();
                   }}
                 >
-                  {copy.review.rerun}
+                  {spanish ? "Volver a leer" : "Scan again"}
                 </button>
-              </div>
-            </div>
-
-            <div className="field-notes-layout" style={{ marginTop: 14 }}>
-              {previewUrl ? (
-                <div className="field-notes-preview-card">
-                  <Image
-                    className="field-notes-preview-image"
-                    src={previewUrl}
-                    alt={copy.review.uploadedAlt}
-                    width={1200}
-                    height={1600}
-                    unoptimized
-                    loader={({ src }) => src}
-                  />
-                </div>
-              ) : null}
-
-              <div className="field-notes-summary-grid">
-                <div className="card field-notes-nested-card">
-                  <h4>{copy.review.cards.customer}</h4>
-                  <p>
-                    {parsedData.customer_name || copy.general.notCapturedYet}
-                  </p>
-                </div>
-                <div className="card field-notes-nested-card">
-                  <h4>{copy.review.cards.projectType}</h4>
-                  <p>
-                    {parsedData.project_type || copy.general.notCapturedYet}
-                  </p>
-                </div>
-                <div className="card field-notes-nested-card">
-                  <h4>{copy.review.cards.siteAddress}</h4>
-                  <p>
-                    {parsedData.site_address || copy.general.notCapturedYet}
-                  </p>
-                </div>
-                <div className="card field-notes-nested-card">
-                  <h4>{copy.review.cards.quoteAmount}</h4>
-                  <p>
-                    {parsedData.quote_amount || copy.general.notCapturedYet}
-                  </p>
-                </div>
-                <div className="card field-notes-nested-card">
-                  <h4>{copy.review.cards.timeline}</h4>
-                  <p>{parsedData.timeline || copy.general.notCapturedYet}</p>
-                </div>
-                <div className="card field-notes-nested-card">
-                  <h4>{copy.review.cards.followUp}</h4>
-                  <p>{parsedData.follow_up || copy.general.notCapturedYet}</p>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="card">
-            <div className="stack-cell">
-              <h3>{copy.edit.title}</h3>
-              <p className="muted">{copy.edit.subtitle}</p>
-            </div>
+              </details>
+            ) : null}
+            <button
+              type="button"
+              className={styles.quiet}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    spanish
+                      ? "¿Descartar estas notas y agregar otra foto?"
+                      : "Discard these notes and add another photo?",
+                  )
+                )
+                  startOver();
+              }}
+            >
+              {spanish ? "Cambiar foto" : "Change photo"}
+            </button>
 
             <form
               className="auth-form"
@@ -994,12 +1044,16 @@ export default function FieldNotesScanner({
             </form>
           </section>
 
-          <section className="card">
-            <div className="invoice-header-row">
-              <div className="stack-cell">
-                <h3>{copy.measurements.title}</h3>
-                <p className="muted">{copy.measurements.subtitle}</p>
-              </div>
+          <details
+            className={styles.surface}
+            data-workspace-fade
+            open={parsedData.measurements.length > 0 || undefined}
+          >
+            <summary className={styles.sectionSummary}>
+              {copy.measurements.title}{" "}
+              <span>{parsedData.measurements.length}</span>
+            </summary>
+            <div className={styles.rowActions}>
               <button
                 className="btn secondary"
                 type="button"
@@ -1098,14 +1152,17 @@ export default function FieldNotesScanner({
                 <p>{copy.measurements.empty}</p>
               </div>
             )}
-          </section>
+          </details>
 
-          <section className="card">
-            <div className="invoice-header-row">
-              <div className="stack-cell">
-                <h3>{copy.materials.title}</h3>
-                <p className="muted">{copy.materials.subtitle}</p>
-              </div>
+          <details
+            className={styles.surface}
+            data-workspace-fade
+            open={parsedData.materials.length > 0 || undefined}
+          >
+            <summary className={styles.sectionSummary}>
+              {copy.materials.title} <span>{parsedData.materials.length}</span>
+            </summary>
+            <div className={styles.rowActions}>
               <button
                 className="btn secondary"
                 type="button"
@@ -1204,15 +1261,23 @@ export default function FieldNotesScanner({
                 <p>{copy.materials.empty}</p>
               </div>
             )}
-          </section>
+          </details>
 
-          <section className="card">
-            <div className="stack-cell">
-              <h3>{copy.save.title}</h3>
-              <p className="muted">{copy.save.subtitle}</p>
+          <section className={styles.surface} data-workspace-fade>
+            <div className={styles.sectionHead}>
+              <span className={styles.eyebrow}>
+                {spanish ? "GUARDAR" : "SAVE"}
+              </span>
+              <h2>{spanish ? "Guarda tus notas" : "Save your notes"}</h2>
+              <p>
+                {spanish
+                  ? "Agrega un teléfono. El estimado queda como borrador."
+                  : "Add a phone number. Estimates stay as drafts."}
+              </p>
             </div>
 
             <form
+              ref={saveFormRef}
               className="auth-form"
               style={{ marginTop: 14 }}
               onSubmit={(event) => event.preventDefault()}
@@ -1221,6 +1286,8 @@ export default function FieldNotesScanner({
                 <label>
                   {copy.save.customerPhone}
                   <input
+                    type="tel"
+                    autoComplete="tel"
                     value={phone}
                     onChange={(event) => {
                       setPhone(event.currentTarget.value);
@@ -1234,6 +1301,8 @@ export default function FieldNotesScanner({
                 <label>
                   {copy.save.customerEmail}
                   <input
+                    type="email"
+                    autoComplete="email"
                     value={email}
                     onChange={(event) => {
                       setEmail(event.currentTarget.value);
@@ -1244,11 +1313,13 @@ export default function FieldNotesScanner({
                 </label>
               </div>
 
-              <div className="portal-empty-actions">
+              <div className={styles.actions}>
                 <button
-                  className="btn primary"
+                  className={styles.primary}
                   type="button"
-                  disabled={processing || Boolean(savingMode)}
+                  disabled={
+                    processing || Boolean(savingMode) || Boolean(savedLeadId)
+                  }
                   onClick={() => {
                     void handleSave("lead");
                   }}
@@ -1259,56 +1330,60 @@ export default function FieldNotesScanner({
                 </button>
 
                 <button
-                  className="btn secondary"
+                  className={styles.secondary}
                   type="button"
-                  disabled={processing || Boolean(savingMode)}
-                  onClick={() => {
-                    void handleSave("estimate");
-                  }}
+                  onClick={() => void handleSave("estimate")}
+                  disabled={
+                    processing || Boolean(savingMode) || Boolean(savedLeadId)
+                  }
                 >
                   {savingMode === "estimate"
                     ? copy.save.savingEstimate
                     : copy.save.saveEstimate}
                 </button>
               </div>
+              {saveError ? (
+                <p className="form-status" role="alert">
+                  {saveError}
+                </p>
+              ) : null}
             </form>
-
-            {savedLeadId && savedRedirectTo ? (
-              <div className="field-notes-success-card">
-                <div className="quick-meta">
-                  <span className="badge status-success">
-                    {savedMode === "estimate"
-                      ? copy.save.successEstimate
-                      : copy.save.successLead}
-                  </span>
-                  <span className="badge">
-                    {copy.save.leadId}: {savedLeadId}
-                  </span>
-                </div>
-                <div className="portal-empty-actions" style={{ marginTop: 12 }}>
-                  <Link className="btn primary" href={savedRedirectTo}>
-                    {copy.save.openCrmFolder}
-                  </Link>
-                  <button
-                    className="btn secondary"
-                    type="button"
-                    onClick={() => {
-                      setSelectedFile(null);
-                      setPhone("");
-                      setEmail("");
-                      setParsedData(null);
-                      setParseNotice(null);
-                      setParseError(null);
-                      resetSaveState();
-                    }}
-                  >
-                    {copy.save.scanAnother}
-                  </button>
-                </div>
-              </div>
-            ) : null}
           </section>
-        </>
+        </fieldset>
+      ) : null}
+      {savedLeadId && savedRedirectTo ? (
+        <section
+          className={styles.surface}
+          data-workspace-fade
+          aria-label={spanish ? "Notas guardadas" : "Saved notes"}
+        >
+          <p className={styles.eyebrow} role="status">
+            {spanish ? "GUARDADO" : "SAVED"}
+          </p>
+          <h2>
+            {savedMode === "estimate"
+              ? copy.save.successEstimate
+              : copy.save.successLead}
+          </h2>
+          <div className={styles.actions}>
+            <Link
+              ref={resultRef}
+              className={styles.primary}
+              href={savedRedirectTo}
+            >
+              {savedMode === "estimate"
+                ? copy.save.openEstimate
+                : copy.save.openCrmFolder}
+            </Link>
+            <button
+              className={styles.secondary}
+              type="button"
+              onClick={startOver}
+            >
+              {copy.save.scanAnother}
+            </button>
+          </div>
+        </section>
       ) : null}
     </div>
   );

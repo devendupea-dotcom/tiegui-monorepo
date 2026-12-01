@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { normalizeE164 } from "@/lib/phone";
+import { reserveNextEstimateNumber } from "@/lib/estimates-store";
+import {
+  claimClientMutationReceipt,
+  normalizeClientMutationIdempotencyKey,
+  storeClientMutationReceiptResponse,
+} from "@/lib/client-mutation-receipts";
 import {
   buildFieldNotesEstimateDraft,
   buildFieldNotesLeadSummary,
@@ -12,6 +18,7 @@ import { capturePortalError, trackPortalEvent } from "@/lib/telemetry";
 import {
   AppApiError,
   assertCanCreateOrganicLead,
+  assertOrgWriteAccess,
   requireAppApiActor,
   resolveActorOrgId,
 } from "@/lib/app-api-permissions";
@@ -27,7 +34,16 @@ type SaveFieldNotesPayload = {
   data?: unknown;
 };
 
-function normalizeOptionalText(value: unknown, maxLength: number): string | null {
+type SavedFieldNotes = {
+  lead: { id: string; customerId: string | null };
+  estimateId: string | null;
+  replayed?: boolean;
+};
+
+function normalizeOptionalText(
+  value: unknown,
+  maxLength: number,
+): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -38,8 +54,11 @@ function buildRedirectPath(input: {
   leadId: string;
   orgId: string;
   internalUser: boolean;
+  estimateId?: string | null;
 }): string {
-  const path = `/app/jobs/${input.leadId}`;
+  const path = input.estimateId
+    ? `/app/estimates/${input.estimateId}`
+    : `/app/jobs/${input.leadId}`;
   if (!input.internalUser) {
     return path;
   }
@@ -53,7 +72,12 @@ function normalizeSaveMode(value: unknown): "lead" | "estimate" {
   return value === "estimate" ? "estimate" : "lead";
 }
 
-function toMeasurementRows(data: ParsedFieldNotes, orgId: string, leadId: string, actorId: string) {
+function toMeasurementRows(
+  data: ParsedFieldNotes,
+  orgId: string,
+  leadId: string,
+  actorId: string,
+) {
   return data.measurements
     .filter((row) => row.label || row.value)
     .map((row) => ({
@@ -70,7 +94,9 @@ function toMeasurementRows(data: ParsedFieldNotes, orgId: string, leadId: string
 export async function POST(req: Request) {
   try {
     const actor = await requireAppApiActor();
-    const payload = (await req.json().catch(() => null)) as SaveFieldNotesPayload | null;
+    const payload = (await req
+      .json()
+      .catch(() => null)) as SaveFieldNotesPayload | null;
 
     if (!payload) {
       throw new AppApiError("Invalid JSON payload.", 400);
@@ -78,12 +104,18 @@ export async function POST(req: Request) {
 
     const orgId = await resolveActorOrgId({
       actor,
-      requestedOrgId: typeof payload.orgId === "string" ? payload.orgId : undefined,
+      requestedOrgId:
+        typeof payload.orgId === "string" ? payload.orgId : undefined,
     });
 
     await assertCanCreateOrganicLead(actor, orgId);
 
     const mode = normalizeSaveMode(payload.mode);
+    if (mode === "estimate") assertOrgWriteAccess(actor, orgId);
+    const rawKey = req.headers.get("idempotency-key");
+    const key = normalizeClientMutationIdempotencyKey(rawKey);
+    if (rawKey && !key)
+      throw new AppApiError("Invalid save request identifier.", 400);
     const data = normalizeParsedFieldNotes(payload.data);
     const customerName = data.customer_name.trim();
     const rawPhone = typeof payload.phone === "string" ? payload.phone : "";
@@ -95,7 +127,10 @@ export async function POST(req: Request) {
     }
 
     if (!phoneE164) {
-      throw new AppApiError("A valid phone number is required to save this scan as a lead or estimate draft.", 400);
+      throw new AppApiError(
+        "A valid phone number is required to save this scan as a lead or estimate draft.",
+        400,
+      );
     }
 
     const leadSummary = buildFieldNotesLeadSummary(data);
@@ -108,106 +143,200 @@ export async function POST(req: Request) {
           })
         : null;
 
-    const existingCustomer = await prisma.customer.findFirst({
-      where: {
-        orgId,
-        phoneE164,
-      },
-      orderBy: [{ updatedAt: "desc" }],
-      select: {
-        id: true,
-        name: true,
-        email: true,
-      },
-    });
+    const created = await prisma.$transaction(
+      async (tx): Promise<SavedFieldNotes> => {
+        const receipt = key
+          ? await claimClientMutationReceipt(tx, {
+              orgId,
+              route: "field-notes-save",
+              idempotencyKey: `field-notes:${actor.id}:${key}`,
+            })
+          : null;
+        if (receipt?.status === "completed")
+          return {
+            ...(receipt.responseJson as unknown as SavedFieldNotes),
+            replayed: true,
+          };
+        if (receipt?.status === "in_flight")
+          throw new AppApiError(
+            "This scan is already saving. Please wait and retry.",
+            409,
+          );
+        if (mode === "estimate" && (estimatedRevenueCents === null || estimatedRevenueCents <= 0)) {
+          throw new AppApiError("Enter a reviewed price above $0 to save an estimate, or save these notes as a lead.", 422);
+        }
 
-    const created = await prisma.$transaction(async (tx) => {
-      const customer =
-        existingCustomer ||
-        (await tx.customer.create({
+        // Resolve inside the transaction and only after checking for a completed replay.
+        // Shared numbers are intentional in some workspaces; never choose a customer by recency.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${phoneE164}))`;
+        const matches = await tx.customer.findMany({
+          where: { orgId, phoneE164 },
+          take: 2,
+          select: { id: true, name: true },
+        });
+        if (matches.length > 1) {
+          throw new AppApiError(
+            "More than one customer uses this phone number. Check the number or open the existing customer's lead in the CRM.",
+            422,
+          );
+        }
+        const customer =
+          matches[0] ||
+          (await tx.customer.create({
+            data: {
+              orgId,
+              createdByUserId: actor.id,
+              name: customerName,
+              phoneE164,
+              email,
+              addressLine: data.site_address || null,
+            },
+            select: {
+              id: true,
+              name: true,
+            },
+          }));
+
+        const lead = await tx.lead.create({
           data: {
             orgId,
+            customerId: customer.id,
             createdByUserId: actor.id,
-            name: customerName,
+            assignedToUserId: actor.id,
+            contactName: customerName,
             phoneE164,
-            email,
-            addressLine: data.site_address || null,
+            businessType: data.project_type || null,
+            sourceType: "ORGANIC",
+            sourceDetail: "AI field notes scanner",
+            sourceChannel: "OTHER",
+            attributionLocked: true,
+            commissionEligible: false,
+            leadSource: "OTHER",
+            intakeLocationText: data.site_address || null,
+            intakeWorkTypeText: data.project_type || null,
+            estimatedRevenueCents,
+            invoiceStatus: invoiceDraftText ? "DRAFT_READY" : "NONE",
+            invoiceDraftText,
+            notes: leadSummary,
           },
           select: {
             id: true,
-            name: true,
+            orgId: true,
+            customerId: true,
           },
-        }));
+        });
 
-      const lead = await tx.lead.create({
-        data: {
+        if (leadSummary) {
+          await tx.leadNote.create({
+            data: {
+              orgId,
+              leadId: lead.id,
+              createdByUserId: actor.id,
+              body: leadSummary,
+            },
+          });
+        }
+
+        const measurementRows = toMeasurementRows(
+          data,
           orgId,
-          customerId: customer.id,
-          createdByUserId: actor.id,
-          assignedToUserId: actor.id,
-          contactName: customerName,
-          phoneE164,
-          businessType: data.project_type || null,
-          sourceType: "ORGANIC",
-          sourceDetail: "AI field notes scanner",
-          sourceChannel: "OTHER",
-          attributionLocked: true,
-          commissionEligible: false,
-          leadSource: "OTHER",
-          intakeLocationText: data.site_address || null,
-          intakeWorkTypeText: data.project_type || null,
-          estimatedRevenueCents,
-          invoiceStatus: invoiceDraftText ? "DRAFT_READY" : "NONE",
-          invoiceDraftText,
-          notes: leadSummary,
-        },
-        select: {
-          id: true,
-          orgId: true,
-          customerId: true,
-        },
+          lead.id,
+          actor.id,
+        );
+        if (measurementRows.length > 0) {
+          await tx.leadMeasurement.createMany({
+            data: measurementRows,
+          });
+        }
+
+        // Save the customer, measurements and reviewed, priced estimate together.
+        let estimateId: string | null = null;
+        if (mode === "estimate") {
+          const total =
+            estimatedRevenueCents === null ? 0 : estimatedRevenueCents / 100;
+          const estimate = await tx.estimate.create({
+            data: {
+              orgId,
+              leadId: lead.id,
+              createdByUserId: actor.id,
+              estimateNumber: await reserveNextEstimateNumber(tx, orgId),
+              status: "DRAFT",
+              title: data.project_type || `Estimate for ${customerName}`,
+              customerName,
+              siteAddress: data.site_address || null,
+              projectType: data.project_type || null,
+              description: data.scope_of_work || null,
+              notes: leadSummary,
+              subtotal: total,
+              total,
+              ...(total > 0
+                ? {
+                    lineItems: {
+                      create: {
+                        type: "CUSTOM_MATERIAL",
+                        name: data.project_type || "Reviewed project scope",
+                        description: data.scope_of_work || null,
+                        quantity: 1,
+                        unit: "project",
+                        unitPrice: total,
+                        total,
+                      },
+                    },
+                  }
+                : {}),
+              activities: {
+                create: {
+                  type: "CREATED",
+                  actorUserId: actor.id,
+                  metadata: { source: "field-notes" },
+                },
+              },
+            },
+            select: { id: true },
+          });
+          estimateId = estimate.id;
+          await tx.lead.update({
+            where: { id: lead.id },
+            data: { latestEstimateId: estimate.id, estimateCount: 1 },
+          });
+        }
+
+        const result = {
+          lead: { id: lead.id, customerId: lead.customerId },
+          estimateId,
+        };
+        if (receipt?.status === "acquired")
+          await storeClientMutationReceiptResponse(tx, {
+            receiptId: receipt.receiptId,
+            responseJson: result,
+          });
+        return result;
+      },
+    );
+
+    if (!created.replayed)
+      await trackPortalEvent("Lead Created", {
+        orgId,
+        actorId: actor.id,
+        leadId: created.lead.id,
+        source: "field-notes",
+        saveMode: mode,
+      }).catch((error) => {
+        console.error("Field note save analytics unavailable.", {
+          message: error instanceof Error ? error.name : "unknown",
+        });
       });
-
-      if (leadSummary) {
-        await tx.leadNote.create({
-          data: {
-            orgId,
-            leadId: lead.id,
-            createdByUserId: actor.id,
-            body: leadSummary,
-          },
-        });
-      }
-
-      const measurementRows = toMeasurementRows(data, orgId, lead.id, actor.id);
-      if (measurementRows.length > 0) {
-        await tx.leadMeasurement.createMany({
-          data: measurementRows,
-        });
-      }
-
-      return {
-        customer,
-        lead,
-      };
-    });
-
-    await trackPortalEvent("Lead Created", {
-      orgId,
-      actorId: actor.id,
-      leadId: created.lead.id,
-      source: "field-notes",
-      saveMode: mode,
-    });
 
     return NextResponse.json({
       ok: true,
       leadId: created.lead.id,
       customerId: created.lead.customerId,
+      estimateId: created.estimateId,
       redirectTo: buildRedirectPath({
         leadId: created.lead.id,
         orgId,
         internalUser: actor.internalUser,
+        estimateId: created.estimateId,
       }),
       saveMode: mode,
     });
@@ -217,10 +346,15 @@ export async function POST(req: Request) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to save field notes.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, error: "Could not confirm that these notes were saved." },
+      { status: 500 },
+    );
   }
 }

@@ -1,6 +1,8 @@
 import type { LeadPreferredLanguage, Prisma } from "@prisma/client";
 import { findBlockedCallerByPhone } from "@/lib/blocked-callers";
 
+import { lockInboundLeadPhone } from "@/lib/website-intake-dedupe";
+
 type Tx = Prisma.TransactionClient;
 
 export function defaultContactNameForPhone(phoneE164: string | null) {
@@ -28,9 +30,7 @@ export async function ensureLeadAndContactForInboundPhone(
     };
   }
 
-  await tx.$executeRaw`
-    SELECT pg_advisory_xact_lock(hashtext(${input.orgId}), hashtext(${input.phoneE164}))
-  `;
+  await lockInboundLeadPhone(tx, input.orgId, input.phoneE164);
 
   const lead =
     (input.existingLeadId

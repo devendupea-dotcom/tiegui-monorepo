@@ -6,7 +6,12 @@ import {
   requireAppApiActor,
   resolveActorOrgId,
 } from "@/lib/app-api-permissions";
-import { listBusinessExpenses, saveBusinessExpense } from "@/lib/business-expenses-store";
+import {
+  getBusinessExpenseRegister,
+  listBusinessExpenses,
+  saveBusinessExpense,
+} from "@/lib/business-expenses-store";
+import { FINANCE_REGISTER_SEARCH_LIMIT } from "@/lib/finance-register-page";
 import { capturePortalError } from "@/lib/telemetry";
 
 export const runtime = "nodejs";
@@ -35,16 +40,26 @@ export async function GET(req: Request) {
 
     assertOrgReadAccess(actor, orgId);
 
-    const expenses = await listBusinessExpenses({
+    const input = {
       orgId,
-      query: url.searchParams.get("q")?.trim() || "",
+      query:
+        url.searchParams
+          .get("q")
+          ?.trim()
+          .slice(0, FINANCE_REGISTER_SEARCH_LIMIT) || "",
       category: url.searchParams.get("category")?.trim() || "",
       jobId: url.searchParams.get("jobId")?.trim() || null,
-    });
-
+    };
+    const requestedPage = url.searchParams.get("page");
+    if (requestedPage !== null) {
+      return NextResponse.json({
+        ok: true,
+        ...(await getBusinessExpenseRegister({ ...input, requestedPage })),
+      });
+    }
     return NextResponse.json({
       ok: true,
-      expenses,
+      expenses: await listBusinessExpenses(input),
     });
   } catch (error) {
     await capturePortalError(error, {
@@ -52,10 +67,16 @@ export async function GET(req: Request) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load business expenses.";
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Failed to load business expenses.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
@@ -63,10 +84,13 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const actor = await requireAppApiActor();
-    const payload = (await req.json().catch(() => null)) as BusinessExpenseCreatePayload | null;
+    const payload = (await req
+      .json()
+      .catch(() => null)) as BusinessExpenseCreatePayload | null;
     const orgId = await resolveActorOrgId({
       actor,
-      requestedOrgId: typeof payload?.orgId === "string" ? payload.orgId : undefined,
+      requestedOrgId:
+        typeof payload?.orgId === "string" ? payload.orgId : undefined,
     });
 
     assertOrgWriteAccess(actor, orgId);
@@ -87,10 +111,16 @@ export async function POST(req: Request) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to create business expense.";
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Failed to create business expense.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

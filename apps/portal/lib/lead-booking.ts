@@ -16,6 +16,7 @@ export async function syncLeadBookingState(
     customerName?: string | null;
     addressLine?: string | null;
     createdByUserId?: string | null;
+    persistJobChanges?: boolean;
   },
 ): Promise<string | null> {
   // Event is the canonical booking row. LeadConversationState keeps only a

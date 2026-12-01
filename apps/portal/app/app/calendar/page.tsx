@@ -28,7 +28,7 @@ export default async function ClientCalendarPage(
     if (!scope.onboardingComplete) {
       return (
         <section className="card">
-          <h2>{t("calendar.title")}</h2>
+          <h1>{t("calendar.title")}</h1>
           <div className="portal-empty-state">
             <strong>{t("calendar.emptyTitle")}</strong>
             <p className="muted">{t("calendar.emptyBody")}</p>
@@ -153,7 +153,7 @@ export default async function ClientCalendarPage(
     const t = await getRequestTranslator();
     return (
       <section className="card">
-        <h2>{t("calendar.unavailableTitle")}</h2>
+        <h1>{t("calendar.unavailableTitle")}</h1>
         <p className="muted">{t("calendar.unavailableBody")}</p>
       </section>
     );

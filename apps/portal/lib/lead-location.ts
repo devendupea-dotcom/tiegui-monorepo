@@ -77,3 +77,31 @@ export function buildMapsHrefFromLocation(value: string | null | undefined): str
 
   return `https://maps.google.com/?q=${encodeURIComponent(normalized)}`;
 }
+
+/**
+ * Only offer navigation when a candidate looks like a physical street address.
+ * City/ZIP and free-form work notes are still useful labels, not destinations.
+ */
+export function resolveDirectionsAddress(
+  ...candidates: (string | null | undefined)[]
+): string | null {
+  for (const candidate of candidates) {
+    const normalized = sanitizeLocationText(candidate);
+    if (!normalized || normalized.length > 200 || containsSuspiciousLeadFieldText(normalized)) continue;
+    if (!/^\d{1,7}[A-Z]?(?:[-–]\d{1,7}[A-Z]?)?\s+(?=[^,]*[\p{L}])/iu.test(normalized)) continue;
+    if (/[<>@]|:\/\//.test(normalized)) continue;
+    // Typical field notes and post boxes are not suitable driving destinations.
+    if (/^\d+[A-Z]?\s+(?:hours?|days?|weeks?|yards?|feet|foot|people|acres?|units?|miles?|P(?:\.|\s)*O(?:\.|\s)*\s*Box)\b/i.test(normalized)) continue;
+    return normalized;
+  }
+  return null;
+}
+
+export function buildDirectionsHref(address: string | null | undefined): string | null {
+  const destination = resolveDirectionsAddress(address);
+  if (!destination) return null;
+
+  // Use an ordinary external link rather than geocoding or prefetching a home address.
+  const params = new URLSearchParams({ api: "1", destination, travelmode: "driving" });
+  return `https://www.google.com/maps/dir/?${params}`;
+}

@@ -1,0 +1,48 @@
+import type { PortalNavLinkId } from "./portal-navigation";
+
+const aliases: Partial<Record<PortalNavLinkId, string>> = {
+  jobs: "leads crm prospectos photos fotos notes notas",
+  customers: "client clients contacts customer directory clientes contactos",
+  jobRecords: "projects work trabajos proyectos",
+  inbox: "messages sms calls conversations mensajes llamadas conversaciones",
+  estimates: "quotes proposals pricing presupuestos cotizaciones propuestas",
+  invoices: "payments billing receipts cobros pagos facturas",
+  calendar: "appointments schedule booking citas agenda reservas",
+  fieldNotes:
+    "ai scan handwriting photos notes ia escanear manuscritas fotos notas",
+  materials: "catalog price book inventory catalogo inventario precios",
+  settings:
+    "ai automation sms voice integrations team ia automatizacion equipo",
+};
+
+function normalize(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+export function matchesWorkspaceTool(
+  tool: { id: PortalNavLinkId; label: string; section: string },
+  query: string,
+): boolean {
+  const text = normalize(
+    `${tool.label} ${tool.section} ${aliases[tool.id] || ""}`,
+  );
+  const terms = text.split(/[^a-z0-9]+/);
+  return normalize(query)
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => terms.some((term) => term.startsWith(word)));
+}
+
+export function buildWorkspaceHref(
+  path: string,
+  context: { orgId: string | null; mobile: boolean },
+): string {
+  const target = new URL(path, "https://app.tieguisolutions.com");
+  if (context.orgId) target.searchParams.set("orgId", context.orgId);
+  if (context.mobile) target.searchParams.set("mobile", "1");
+  return `${target.pathname}${target.search}${target.hash}`;
+}

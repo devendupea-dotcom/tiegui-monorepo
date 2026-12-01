@@ -59,7 +59,7 @@ export const SMS_TEMPLATES = {
     opener:
       "Hi, this is {bizName}. Sorry we missed your call. What kind of work do you need help with? Reply STOP to unsubscribe.",
     afterJob: "Thanks. What is the property address? A nearby cross street works too.",
-    afterAddress: "Thanks. Are you looking for ASAP, this week, next week, or just a quote?",
+    afterAddress: "When would you like the work done?",
     afterTimeline: "Available estimate times: {slot1}, {slot2}, {slot3}. Which works best for you?",
   },
   professional: {
@@ -87,7 +87,7 @@ export const SMS_TEMPLATES = {
     afterJob: "Understood. What's the property address?",
     afterAddress: "What's your preferred timeline — planning ahead or looking to move quickly?",
     afterTimeline:
-      "I'd like to arrange a complimentary on-site consultation. Available: {slot1}, {slot2}, {slot3}. What suits you?",
+      "We can arrange an on-site estimate. Available: {slot1}, {slot2}, {slot3}. What suits you?",
   },
   bilingual: {
     opener:
@@ -106,11 +106,11 @@ const FRIENDLY_EN: SmsTemplatePack = {
   askTimeframe: SMS_TEMPLATES.friendly.afterAddress,
   offerBooking: SMS_TEMPLATES.friendly.afterTimeline,
   followUp1: "Following up from {bizName}. When you have a moment, send {missingField}.",
-  followUp2: "Last follow-up from {bizName}. Send {missingField} if you'd like us to keep this moving.",
+  followUp2: "Still looking for help from {bizName}? Send {missingField} when you’re ready.",
   followUp3: "Last follow-up from {bizName}. Send {missingField} if you'd like us to keep this moving.",
   bookingConfirmation: "You're booked ✅ {bizName} estimate at {address} — {slotLabel}. Reply RESCHEDULE to change.",
   clarification:
-    "Sorry, I didn't catch that. Could you reply with just {missingField}? Example: '123 Oak St' or 'this week'.",
+    "Could you share {missingField}?",
   optOutConfirmation: "You've been unsubscribed from {bizName} messages. Reply START to re-subscribe.",
   humanAck: "Thanks. Someone from {bizName} will follow up shortly.",
 };
@@ -118,12 +118,12 @@ const FRIENDLY_EN: SmsTemplatePack = {
 const FRIENDLY_ES: SmsTemplatePack = {
   initial:
     "Hola, habla {bizName} — perdón que no contestamos. ¿Qué trabajo necesitas? Reply STOP to unsubscribe / Responde STOP para cancelar.",
-  askAddress: "Perfecto 👍 ¿Cuál es la dirección de la propiedad (o calles cercanas)?",
+  askAddress: "¿Cuál es la dirección de la propiedad? También sirven las calles cercanas.",
   askCity: "No hay problema — ¿en qué ciudad/zona está la propiedad?",
-  askTimeframe: "Perfecto. ¿Lo quieres ASAP, esta semana, la próxima semana, o solo una cotización?",
+  askTimeframe: "¿Para cuándo necesitas el trabajo?",
   offerBooking: "Perfecto — tengo: {slot1}, {slot2}, {slot3}. ¿Cuál te funciona? O dime otro horario.",
   followUp1: "Seguimiento de {bizName}. Cuando puedas, comparte {missingField}.",
-  followUp2: "Último seguimiento de {bizName}. Envíanos {missingField} si quieres que sigamos con esto.",
+  followUp2: "¿Sigues buscando ayuda de {bizName}? Comparte {missingField} para continuar.",
   followUp3: "Último seguimiento de {bizName}. Envíanos {missingField} si quieres que sigamos con esto.",
   bookingConfirmation: "Quedó agendado ✅ {bizName} en {address} — {slotLabel}. Responde REAGENDAR para cambiar.",
   clarification:
@@ -139,10 +139,10 @@ const PROFESSIONAL_EN: SmsTemplatePack = {
   askTimeframe: SMS_TEMPLATES.professional.afterAddress,
   offerBooking: SMS_TEMPLATES.professional.afterTimeline,
   followUp1: "{bizName} follow-up: please share {missingField} when convenient.",
-  followUp2: "Final follow-up from {bizName}: send {missingField} if you would like us to continue.",
+  followUp2: "Still looking for help from {bizName}? Send {missingField} when you’re ready.",
   followUp3: "Final follow-up from {bizName}: send {missingField} if you would like us to continue.",
   bookingConfirmation: "Confirmed: {bizName} estimate at {address} on {slotLabel}. Reply RESCHEDULE to change.",
-  clarification: "Could you send only {missingField}? Example: '123 Oak St' or 'this week'.",
+  clarification: "Could you share {missingField}?",
   optOutConfirmation: "You've been unsubscribed from {bizName} messages. Reply START to re-subscribe.",
   humanAck: "Understood. Someone from {bizName} will contact you shortly.",
 };
@@ -162,7 +162,7 @@ const DIRECT_EN: SmsTemplatePack = {
   askTimeframe: SMS_TEMPLATES.direct.afterAddress,
   offerBooking: SMS_TEMPLATES.direct.afterTimeline,
   followUp1: "{bizName}: please send {missingField} when ready.",
-  followUp2: "{bizName}: final follow-up. Send {missingField} if you'd like to continue.",
+  followUp2: "Still looking for help from {bizName}? Send {missingField} when you’re ready.",
   followUp3: "{bizName}: final follow-up. Send {missingField} if you'd like to continue.",
   bookingConfirmation: "Booked: {address} — {slotLabel}. Reply RESCHEDULE to change.",
   clarification: "Please send only {missingField}.",
@@ -187,7 +187,7 @@ const SALES_EN: SmsTemplatePack = {
   askTimeframe: SMS_TEMPLATES.highEnergy.afterAddress,
   offerBooking: SMS_TEMPLATES.highEnergy.afterTimeline,
   followUp1: "{bizName} follow-up: send {missingField} when you're ready.",
-  followUp2: "Final follow-up from {bizName}: send {missingField} if you'd like us to continue.",
+  followUp2: "Still looking for help from {bizName}? Send {missingField} when you’re ready.",
   followUp3: "Final follow-up from {bizName}: send {missingField} if you'd like us to continue.",
   bookingConfirmation: "Estimate scheduled ✅ {address} — {slotLabel}. Reply RESCHEDULE to change.",
   clarification: "Could you resend only {missingField}?",
@@ -199,9 +199,9 @@ const SALES_ES: SmsTemplatePack = {
   ...FRIENDLY_ES,
   initial:
     "¡Gracias por llamar a {bizName}! ¿Qué trabajo necesitas? Reply STOP to unsubscribe / Responde STOP para cancelar.",
-  askAddress: "Me encanta — vamos a dejar esto encaminado. ¿Cuál es la dirección de la propiedad?",
+  askAddress: "¿Cuál es la dirección de la propiedad?",
   askTimeframe: "¿Quieres hacerlo ASAP o solo estás explorando opciones?",
-  offerBooking: "Vamos a agendar tu estimado gratis. Tengo {slot1}, {slot2} o {slot3}.",
+  offerBooking: "Podemos agendar una visita para cotizar. Tengo {slot1}, {slot2} o {slot3}.",
 };
 
 const PREMIUM_EN: SmsTemplatePack = {
@@ -211,10 +211,10 @@ const PREMIUM_EN: SmsTemplatePack = {
   askTimeframe: SMS_TEMPLATES.luxury.afterAddress,
   offerBooking: SMS_TEMPLATES.luxury.afterTimeline,
   followUp1: "{bizName} follow-up: share {missingField} when convenient.",
-  followUp2: "Final follow-up from {bizName}: send {missingField} if you'd like to proceed.",
+  followUp2: "Still looking for help from {bizName}? Send {missingField} when you’re ready.",
   followUp3: "Final follow-up from {bizName}: send {missingField} if you'd like to proceed.",
   bookingConfirmation: "Scheduled ✅ {bizName} estimate at {address} — {slotLabel}. Reply RESCHEDULE to adjust.",
-  clarification: "Please reply with {missingField} only, so we can proceed quickly.",
+  clarification: "Could you share {missingField}?",
   optOutConfirmation: "You've been unsubscribed from {bizName} messages. Reply START to re-subscribe.",
   humanAck: "Acknowledged. Someone from {bizName} will follow up shortly.",
 };
@@ -226,7 +226,7 @@ const PREMIUM_ES: SmsTemplatePack = {
   askAddress: "Entendido. ¿Cuál es la dirección de la propiedad?",
   askTimeframe: "¿Cuál es tu plazo preferido: planeando con tiempo o quieres moverte rápido?",
   offerBooking:
-    "Quiero agendar una consulta en sitio sin costo. Disponible: {slot1}, {slot2}, {slot3}. ¿Cuál te acomoda?",
+    "Podemos agendar una visita para cotizar. Disponible: {slot1}, {slot2}, {slot3}. ¿Cuál te acomoda?",
 };
 
 const BILINGUAL_EN: SmsTemplatePack = {

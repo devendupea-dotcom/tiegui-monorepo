@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { AppApiError } from "@/lib/app-api-error";
 import { prisma } from "@/lib/prisma";
 import { isInternalRole } from "@/lib/session";
+import { workerJobScope, workerLeadScope } from "@/lib/job-worker-scope";
 import {
   type AgencyOrgAccessInput,
   buildAccessibleOrgContexts,
@@ -276,30 +277,72 @@ export async function assertCanCreateOrganicLead(actor: AppApiActor, orgId: stri
   }
 }
 
-async function canWorkerMutateLead(input: {
+async function canWorkerAccessLead(input: {
   actor: AppApiActor;
   orgId: string;
   leadId: string;
 }): Promise<boolean> {
-  if (input.actor.calendarAccessRole !== "WORKER") {
-    return false;
-  }
-
+  if (input.actor.calendarAccessRole !== "WORKER") return false;
   const scoped = await prisma.lead.findFirst({
+    where: { id: input.leadId, ...workerLeadScope(input.orgId, input.actor.id) },
+    select: { id: true },
+  });
+  return Boolean(scoped);
+}
+
+export async function assertCanReadLeadAttachment(input: {
+  actor: AppApiActor;
+  orgId: string;
+  leadId: string;
+}) {
+  assertOrgReadAccess(input.actor, input.orgId);
+  if (!input.actor.internalUser && input.actor.calendarAccessRole === "WORKER" &&
+      !(await canWorkerAccessLead(input))) {
+    throw new AppApiError("Attachment not found.", 404);
+  }
+}
+
+export async function assertCanReadStoredPhoto(input: {
+  actor: AppApiActor;
+  orgId: string;
+  photoId: string;
+}) {
+  assertOrgReadAccess(input.actor, input.orgId);
+  if (input.actor.internalUser || input.actor.calendarAccessRole !== "WORKER") return;
+  const linked = await prisma.photo.findFirst({
     where: {
-      id: input.leadId,
       orgId: input.orgId,
+      id: input.photoId,
       OR: [
-        { assignedToUserId: input.actor.id },
-        { createdByUserId: input.actor.id },
-        { events: { some: { assignedToUserId: input.actor.id } } },
-        { events: { some: { workerAssignments: { some: { workerUserId: input.actor.id } } } } },
+        { leadPhotos: { some: {
+          orgId: input.orgId,
+          lead: { is: workerLeadScope(input.orgId, input.actor.id) },
+        } } },
+        { expenseReceipts: { some: {
+          orgId: input.orgId,
+          createdByUserId: input.actor.id,
+        } } },
       ],
     },
     select: { id: true },
   });
+  if (!linked) throw new AppApiError("Photo not found.", 404);
+}
 
-  return Boolean(scoped);
+export async function assertOperationalJobAccess(input: {
+  actor: AppApiActor;
+  orgId: string;
+  jobId: string;
+  write?: boolean;
+}) {
+  if (input.write) assertOrgWriteAccess(input.actor, input.orgId);
+  else assertOrgReadAccess(input.actor, input.orgId);
+  if (input.actor.internalUser || input.actor.calendarAccessRole !== "WORKER") return;
+  const scoped = await prisma.job.findFirst({
+    where: { id: input.jobId, ...workerJobScope(input.orgId, input.actor.id) },
+    select: { id: true },
+  });
+  if (!scoped) throw new AppApiError("Job not found.", 404);
 }
 
 export async function assertCanMutateLeadJob(input: {
@@ -313,7 +356,7 @@ export async function assertCanMutateLeadJob(input: {
     return;
   }
 
-  const allowed = await canWorkerMutateLead(input);
+  const allowed = await canWorkerAccessLead(input);
   if (!allowed) {
     throw new AppApiError("Workers can only update jobs assigned to them.", 403);
   }

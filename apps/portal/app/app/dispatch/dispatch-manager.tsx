@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useState,
+  type FormEvent,
+} from "react";
 import { useLocale } from "next-intl";
 import { formatDateTimeForDisplay } from "@/lib/calendar/dates";
 import { formatEstimateCurrency } from "@/lib/estimates";
@@ -833,8 +839,20 @@ export default function DispatchManager({
     }
   }, [selectedDate, showNewJob]);
 
+  // Check the current selection when a board response arrives. Opening a
+  // job must not trigger a second fetch of the entire date's board.
+  const reconcileBoardSelection = useEffectEvent(
+    (next: DispatchDaySnapshot) => {
+      if (selectedJobId && !next.jobs.some((job) => job.id === selectedJobId)) {
+        setSelectedJobId(null);
+        setSelectedJob(null);
+        setDetailError(null);
+      }
+    },
+  );
+
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadSnapshot() {
       if (!selectedDate) return;
@@ -850,6 +868,7 @@ export default function DispatchManager({
         const response = await fetch(`/api/dispatch?${query}`, {
           method: "GET",
           cache: "no-store",
+          signal: controller.signal,
         });
         const payload = (await response
           .json()
@@ -859,19 +878,11 @@ export default function DispatchManager({
           throw new Error(payload?.error || copy.errors.loadDispatch);
         }
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setSnapshot(payload.snapshot);
-
-        if (
-          selectedJobId &&
-          !payload.snapshot.jobs.some((job) => job.id === selectedJobId)
-        ) {
-          setSelectedJobId(null);
-          setSelectedJob(null);
-          setDetailError(null);
-        }
+        reconcileBoardSelection(payload.snapshot);
       } catch (loadError) {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setSnapshot(null);
         setError(
           loadError instanceof Error
@@ -879,7 +890,7 @@ export default function DispatchManager({
             : copy.errors.loadDispatch,
         );
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -888,7 +899,7 @@ export default function DispatchManager({
     void loadSnapshot();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [
     copy.errors.loadDispatch,
@@ -896,13 +907,12 @@ export default function DispatchManager({
     orgId,
     refreshToken,
     selectedDate,
-    selectedJobId,
   ]);
 
   useEffect(() => {
     if (!selectedJobId) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadJobDetail() {
       setLoadingDetail(true);
@@ -917,6 +927,7 @@ export default function DispatchManager({
           {
             method: "GET",
             cache: "no-store",
+            signal: controller.signal,
           },
         );
         const payload = (await response
@@ -926,11 +937,11 @@ export default function DispatchManager({
           throw new Error(payload?.error || copy.errors.loadDispatchJob);
         }
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setSelectedJob(payload.job);
         setDetailForm(toFormState(payload.job));
       } catch (loadError) {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setSelectedJob(null);
         setDetailError(
           loadError instanceof Error
@@ -938,7 +949,7 @@ export default function DispatchManager({
             : copy.errors.loadDispatchJob,
         );
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadingDetail(false);
         }
       }
@@ -947,7 +958,7 @@ export default function DispatchManager({
     void loadJobDetail();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [copy.errors.loadDispatchJob, selectedJobId]);
 
@@ -1414,7 +1425,7 @@ export default function DispatchManager({
     <section className="card">
       <div className="dispatch-header">
         <div>
-          <h2>{copy.title}</h2>
+          <h1>{copy.title}</h1>
           <p className="muted">{copy.subtitle(orgName)}</p>
         </div>
         {!canManage ? <span className="badge">{copy.readOnly}</span> : null}

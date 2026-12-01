@@ -25,6 +25,7 @@ export type SmsOutboundComplianceBlockCode =
 
 export type SmsOutboundComplianceAllowCode =
   | "CUSTOMER_EXPLICITLY_OPTED_IN"
+  | "CUSTOMER_INITIATED_CONVERSATION"
   | "CUSTOMER_EXPLICIT_OPT_IN_NOT_REQUIRED"
   | "INTERNAL_ORG_MESSAGE"
   | "INTERNAL_TEST_MESSAGE";
@@ -50,8 +51,8 @@ export type SmsOutboundComplianceDecision =
     };
 
 type SmsOutboundComplianceClient =
-  | Pick<PrismaClient, "smsConsent" | "lead">
-  | Pick<Prisma.TransactionClient, "smsConsent" | "lead">;
+  | Pick<PrismaClient, "smsConsent" | "lead" | "message">
+  | Pick<Prisma.TransactionClient, "smsConsent" | "lead" | "message">;
 
 const ACCEPTED_EXPLICIT_OPT_IN_SOURCES = new Set<SmsConsentSource>([
   "TWILIO_START",
@@ -151,6 +152,7 @@ export async function canSendSms(input: {
   leadId?: string | null;
   legacyLeadStatus?: string | null;
   requiresExplicitOptIn?: boolean;
+  allowCustomerInitiatedReply?: boolean;
 }): Promise<SmsOutboundComplianceDecision> {
   const audience = input.audience || "CUSTOMER";
   const useCase =
@@ -244,12 +246,37 @@ export async function canSendSms(input: {
   }
 
   if ((input.requiresExplicitOptIn ?? true) && consent.status !== "OPTED_IN") {
+    // A provider-backed customer text permits a conversational reply, without
+    // changing their consent record or granting permission for marketing.
+    if (useCase === "CONVERSATIONAL" && input.allowCustomerInitiatedReply) {
+      const inbound = await client.message.findFirst({
+        where: {
+          orgId: input.orgId,
+          fromNumberE164: normalizedToNumberE164,
+          direction: "INBOUND",
+          provider: "TWILIO",
+          providerMessageSid: { not: null },
+          ...(input.leadId ? { leadId: input.leadId } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+        select: { body: true },
+      });
+      if (inbound?.body.trim() && !/^(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT|REVOKE|OPTOUT|HELP|INFO)\b/i.test(inbound.body.trim())) {
+        return allow({
+          audience,
+          useCase,
+          code: "CUSTOMER_INITIATED_CONVERSATION",
+          normalizedToNumberE164,
+          consent,
+        });
+      }
+    }
     return block({
       audience,
       useCase,
       code: "MISSING_EXPLICIT_OPT_IN",
       reason:
-        "Customer SMS is blocked until explicit opt-in consent is recorded for this organization.",
+        "Customer SMS requires an incoming customer text or recorded explicit opt-in consent for this organization.",
       normalizedToNumberE164,
       consent,
     });

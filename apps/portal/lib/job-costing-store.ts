@@ -386,9 +386,11 @@ export async function getJobCostingOverview(input: {
   orgId: string;
   query: string;
   status: string;
+  workerScope?: Prisma.JobWhereInput;
 }) {
+  const search = buildJobCostingWhere(input);
   const jobs = await prisma.job.findMany({
-    where: buildJobCostingWhere(input),
+    where: input.workerScope ? { AND: [search, input.workerScope] } : search,
     include: jobCostingListInclude,
     orderBy: [{ updatedAt: "desc" }],
     take: 200,

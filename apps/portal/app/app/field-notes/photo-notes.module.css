@@ -1,0 +1,302 @@
+.page {
+  --notes-ink: #172520;
+  --notes-muted: #485a51;
+  --notes-accent: #19493a;
+  --notes-line: #d8e3dc;
+  --notes-focus: #245c9f;
+  --notes-bg: #fbfdfb;
+  --notes-wash: #f3f9f5;
+  --notes-glow: #e2f0e8;
+  --notes-tint: #e3f0e8;
+  --notes-hover: #edf5ef;
+  --notes-secondary: #fff;
+  --notes-accent-fill: #19493a;
+  --notes-accent-hover: #123c30;
+  --notes-accent-text: #fff;
+  width: min(100%, 52rem);
+  display: grid;
+  gap: clamp(12px, 2.5vw, 22px);
+  margin: 0 auto 30px;
+  color: var(--notes-ink);
+}
+:global(html[data-theme="dark"]) .page {
+  --notes-ink: #edf7f1;
+  --notes-muted: #b1c7bb;
+  --notes-accent: #ace2cb;
+  --notes-line: #31473d;
+  --notes-focus: #95caff;
+  --notes-bg: #182620;
+  --notes-wash: #20342a;
+  --notes-glow: #294335;
+  --notes-tint: #2b4538;
+  --notes-hover: #294438;
+  --notes-secondary: #192e26;
+  --notes-accent-fill: #a8e1c8;
+  --notes-accent-hover: #c5f4dd;
+  --notes-accent-text: #132a21;
+}
+.page :is(h1, h2, p, figure) {
+  margin: 0;
+}
+.heading {
+  padding: clamp(10px, 3vw, 26px) clamp(0px, 1.5vw, 10px) 3px;
+  display: grid;
+  gap: 7px;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  gap: 7px;
+  color: var(--notes-accent);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  letter-spacing: 0.11em;
+  font-weight: 750;
+}
+.dot {
+  border-radius: 100%;
+  width: 7px;
+  height: 7px;
+  background: #39795f;
+}
+.page .heading h1 {
+  color: var(--notes-ink);
+  font-size: clamp(2rem, 5.4vw, 3.5rem);
+  font-weight: 720;
+  letter-spacing: -0.052em;
+  line-height: 1.02;
+}
+.heading p,
+.surface p {
+  color: var(--notes-muted);
+  line-height: 1.48;
+}
+.heading p {
+  font-size: clamp(0.95rem, 2.5vw, 1.08rem);
+}
+.heading .workspace {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.surface {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 4vw, 26px);
+  min-inline-size: 0;
+  border: 1px solid var(--notes-line);
+  border-radius: 20px;
+  background: var(--notes-bg);
+  box-shadow: 0 10px 32px rgb(26 59 45 / 0.07);
+}
+.surface::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  background:
+    linear-gradient(151deg, var(--notes-wash), transparent 64%),
+    radial-gradient(ellipse at top right, var(--notes-glow), transparent 70%);
+}
+.surface h2 {
+  color: var(--notes-ink);
+  font-size: clamp(1.28rem, 3.6vw, 1.7rem);
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+}
+.captureIntro,
+.status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.captureIntro p,
+.status p,
+.sectionHead p {
+  margin-top: 4px;
+  font-size: 0.94rem;
+}
+.icon {
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
+  display: grid;
+  place-items: center;
+  color: var(--notes-accent);
+  background: var(--notes-tint);
+  border: 1px solid var(--notes-line);
+  border-radius: 14px;
+}
+.icon svg {
+  width: 24px;
+  height: 24px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+.actions > * {
+  flex: 1 1 auto;
+}
+.page :is(.primary, .secondary, .quiet) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+  font: inherit;
+  font-size: 0.94rem;
+  font-weight: 710;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.page .primary {
+  background: var(--notes-accent-fill);
+  color: var(--notes-accent-text);
+  box-shadow: 0 5px 12px rgb(25 73 58 / 0.2);
+}
+.page .secondary {
+  background: var(--notes-secondary);
+  border-color: var(--notes-line);
+  color: var(--notes-accent);
+}
+.page .quiet {
+  justify-self: start;
+  background: transparent;
+  color: var(--notes-accent);
+}
+.page .primary:hover {
+  background: var(--notes-accent-hover);
+}
+.page :is(.quiet, .secondary):hover {
+  background: var(--notes-hover);
+}
+.page :is(.primary, .secondary, .quiet):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.page :is(button, a, input, textarea, summary):focus-visible {
+  outline: 3px solid var(--notes-focus);
+  outline-offset: 3px;
+}
+.page .hint,
+.page .fileName {
+  font-size: 0.81rem;
+}
+.fileName {
+  overflow-wrap: anywhere;
+}
+.preview {
+  display: block;
+  width: 100%;
+  height: clamp(140px, 38vw, 300px);
+  object-fit: contain;
+  background: var(--notes-tint);
+  border-radius: 12px;
+}
+.error {
+  color: #8c261e !important;
+  background: #fff4f1;
+  border: 1px solid #efb7ab;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.spinner {
+  flex: 0 0 25px;
+  height: 25px;
+  border: 3px solid #c7dfd0;
+  border-top-color: var(--notes-accent);
+  border-radius: 50%;
+}
+.page .review {
+  display: grid;
+  gap: 12px;
+}
+.sectionHead {
+  display: grid;
+  gap: 4px;
+}
+.sectionHead h2 {
+  scroll-margin-top: 84px;
+}
+.sectionSummary,
+.photoDetails > summary {
+  color: var(--notes-accent);
+  cursor: pointer;
+  font-weight: 730;
+  padding-block: 9px;
+}
+.sectionSummary span {
+  display: inline-block;
+  text-align: center;
+  margin-inline-start: 5px;
+  min-width: 1.6rem;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: var(--notes-tint);
+  font-size: 0.8rem;
+}
+.photoDetails > summary {
+  width: fit-content;
+}
+.rowActions {
+  margin-block: 10px;
+}
+@media (max-width: 767px) {
+  :global(.portal-content):has(> :global(.workspace-content) > .page)
+    > :global(.mobile-action-bar) {
+    display: none;
+  }
+  :global(.portal-content):has(> :global(.workspace-content) > .page)
+    > :global(.portal-topbar:not(:has(.quicklead-backdrop))) {
+    display: none;
+  }
+  .surface details > summary,
+  .sectionSummary {
+    min-height: 44px;
+    align-content: center;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .page :is(.primary, .secondary, .quiet) {
+    transition:
+      background-color 0.16s ease,
+      transform 0.16s ease;
+  }
+  .page :is(.primary, .secondary, .quiet):active {
+    transform: scale(0.98);
+  }
+  .spinner {
+    animation: spin 0.9s linear infinite;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+
+/* The capture action stands apart from the quieter review surfaces. */
+.surface:has(.captureIntro) {
+  border-style: dashed;
+  border-radius: 8px 22px 22px 22px;
+  box-shadow: none;
+}
+.captureIntro .icon {
+  border-radius: 50%;
+}

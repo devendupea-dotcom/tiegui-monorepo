@@ -1,3 +1,7 @@
+import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
+import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
+import DirectionsLink from "@/app/_components/directions-link";
+import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
@@ -17,7 +21,7 @@ import {
 import { sanitizeLeadBusinessTypeLabel } from "@/lib/lead-display";
 import { leadPhotoSelect, resolveLeadPhotoUrls } from "@/lib/lead-photos";
 import {
-  buildMapsHrefFromLocation,
+  resolveDirectionsAddress,
   normalizeLeadCity,
   resolveLeadLocationLabel,
 } from "@/lib/lead-location";
@@ -232,6 +236,9 @@ async function blockSpamLeadAction(formData: FormData) {
   "use server";
 
   const scoped = await requireLeadActionAccess(formData);
+  if (!isSpamBlockConfirmed(formData.get(spamBlockConfirmationField))) {
+    redirect(appendQuery(scoped.returnPath, "error", "spam-confirmation"));
+  }
   const now = new Date();
 
   await prisma.$transaction(async (tx) => {
@@ -258,6 +265,9 @@ async function deleteSpamLeadAction(formData: FormData) {
   "use server";
 
   const scoped = await requireLeadActionAccess(formData);
+  if (!isSpamBlockConfirmed(formData.get(spamBlockConfirmationField))) {
+    redirect(appendQuery(scoped.returnPath, "error", "spam-confirmation"));
+  }
   const now = new Date();
   const jobsListPath = withOrgQuery(
     "/app/jobs",
@@ -544,6 +554,9 @@ export default async function ClientJobDetailPage(
   const params = await props.params;
   const requestedOrgId = getParam(searchParams?.orgId);
   const currentTab = getTab(searchParams?.tab);
+  const messagePageParam = getParam(searchParams?.messagePage);
+  const messagePageRequested = /^\d{1,9}$/.test(messagePageParam) ? Number(messagePageParam) : 1;
+  const messagePageSize = 50;
   const saved = getParam(searchParams?.saved);
   const error = getParam(searchParams?.error);
 
@@ -611,6 +624,7 @@ export default async function ClientJobDetailPage(
       customer: {
         select: {
           addressLine: true,
+          orgId: true,
         },
       },
       calls: {
@@ -631,23 +645,17 @@ export default async function ClientJobDetailPage(
         take: 40,
       },
       messages: {
-        select: {
-          id: true,
-          direction: true,
-          fromNumberE164: true,
-          toNumberE164: true,
-          body: true,
-          provider: true,
-          providerMessageSid: true,
-          status: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "asc" },
+        where: { orgId: scope.orgId },
+        select: { direction: true, createdAt: true },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
       },
       events: {
         select: {
           id: true,
           jobId: true,
+          orgId: true,
+          addressLine: true,
           type: true,
           title: true,
           description: true,
@@ -771,6 +779,28 @@ export default async function ClientJobDetailPage(
     notFound();
   }
 
+  const threadWhere = { orgId: scope.orgId, leadId: lead.id };
+  const messageCount = currentTab === "messages" ? await prisma.message.count({ where: threadWhere }) : 0;
+  const messageLastPage = Math.max(1, Math.ceil(messageCount / messagePageSize));
+  const messagePage = Math.min(messageLastPage, Math.max(1, messagePageRequested));
+  const threadMessages = currentTab === "messages"
+    ? await prisma.message.findMany({
+      where: threadWhere,
+      select: {
+        id: true, direction: true, fromNumberE164: true, toNumberE164: true, body: true,
+        provider: true, providerMessageSid: true, status: true, createdAt: true,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (messagePage - 1) * messagePageSize,
+      take: messagePageSize,
+    })
+    : [];
+  const messagePageHref = (page: number) => withOrgQuery(
+    `/app/jobs/${lead.id}?tab=messages${page > 1 ? `&messagePage=${page}` : ""}`,
+    scope.orgId,
+    scope.internalUser,
+  );
+
   const resolvedLeadPhotos =
     currentTab === "photos" ? await resolveLeadPhotoUrls(lead.leadPhotos) : [];
   const twilioReadiness = resolveTwilioMessagingReadiness({
@@ -854,7 +884,7 @@ export default async function ClientJobDetailPage(
     lead.estimates.find((estimate) => estimate.status !== "CONVERTED") ||
     lead.estimates[0] ||
     null;
-  const latestMessage = lead.messages[lead.messages.length - 1] || null;
+  const latestMessage = lead.messages[0] || null;
   const hasMessagingWorkspace = Boolean(
     lead.org.twilioConfig?.phoneNumber ||
     lead.org.smsFromNumberE164 ||
@@ -881,7 +911,7 @@ export default async function ClientJobDetailPage(
     ? null
     : lead.nextFollowUpAt;
   const locationLabel = resolveLeadLocationLabel({
-    customerAddressLine: lead.customer?.addressLine,
+    customerAddressLine: lead.customer?.orgId === lead.orgId ? lead.customer.addressLine : null,
     intakeLocationText: lead.intakeLocationText,
     city: lead.city,
   });
@@ -947,7 +977,11 @@ export default async function ClientJobDetailPage(
     scope.orgId,
     scope.internalUser,
   );
-  const mapsHref = buildMapsHrefFromLocation(locationLabel);
+  const directionsAddress = resolveDirectionsAddress(
+    scheduledJobEvent?.orgId === lead.orgId ? scheduledJobEvent.addressLine : null,
+    lead.customer?.orgId === lead.orgId ? lead.customer.addressLine : null,
+    lead.intakeLocationText,
+  );
   const workflow = resolveContractorWorkflow({
     now,
     hasMessagingWorkspace,
@@ -1021,7 +1055,7 @@ export default async function ClientJobDetailPage(
           ← Back to Leads
         </Link>
         <div className="job-title-row" style={{ marginTop: 8 }}>
-          <h2>{lead.contactName || lead.businessName || lead.phoneE164}</h2>
+          <h1>{lead.contactName || lead.businessName || lead.phoneE164}</h1>
           <span
             className={`badge job-hero-status status-${primaryStatusValue.toLowerCase()}`}
           >
@@ -1051,6 +1085,9 @@ export default async function ClientJobDetailPage(
             <span className="overdue-chip">Overdue</span>
           ) : null}
         </div>
+        {error === "spam-confirmation" ? (
+          <p role="alert">Confirm the spam action before continuing.</p>
+        ) : null}
         {saved === "spam-blocked" ? (
           <p className="form-status">
             Caller blocked as spam. Future auto-text and forwarding will stay
@@ -1091,16 +1128,10 @@ export default async function ClientJobDetailPage(
           >
             Text
           </a>
-          {mapsHref ? (
-            <a
-              className="btn secondary job-secondary-action"
-              href={mapsHref}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Maps
-            </a>
-          ) : null}
+          <DirectionsLink
+            address={directionsAddress}
+            className="btn secondary job-secondary-action"
+          />
         </div>
         <p className="muted" style={{ marginTop: 10 }}>
           {operationalJobHref
@@ -1119,13 +1150,11 @@ export default async function ClientJobDetailPage(
               scope.internalUser,
             )}
           />
-          <button
-            className="btn secondary"
-            type="submit"
+          <ConfirmSpamSubmit message="Block this caller? Future automatic texts and forwarding will stay suppressed."
             style={{ borderColor: "#b91c1c", color: "#b91c1c" }}
           >
             Block Spam
-          </button>
+          </ConfirmSpamSubmit>
         </form>
         <form action={deleteSpamLeadAction} style={{ marginTop: 10 }}>
           <input type="hidden" name="leadId" value={lead.id} />
@@ -1139,13 +1168,11 @@ export default async function ClientJobDetailPage(
               scope.internalUser,
             )}
           />
-          <button
-            className="btn secondary"
-            type="submit"
+          <ConfirmSpamSubmit message="Block this caller and delete this lead if it has no linked records?"
             style={{ borderColor: "#7f1d1d", color: "#7f1d1d" }}
           >
             Delete Spam Lead
-          </button>
+          </ConfirmSpamSubmit>
         </form>
         <div
           className="job-detail-mobile-sticky-actions"
@@ -1456,8 +1483,19 @@ export default async function ClientJobDetailPage(
             Text, call, and keep the customer moving toward an estimate or
             booked job.
           </p>
+          {messageLastPage > 1 && (
+            <nav className="lead-queue-pages" aria-label="Message history pages">
+              <span>History {messagePage} of {messageLastPage} · {messageCount} messages</span>
+              <div>
+                {messagePage > 1 && <Link className="btn secondary" href={messagePageHref(messagePage - 1)} prefetch={false}>Newer messages</Link>}
+                {messagePage < messageLastPage && <Link className="btn secondary" href={messagePageHref(messagePage + 1)} prefetch={false}>Older messages</Link>}
+              </div>
+            </nav>
+          )}
           <LeadMessageThread
+            key={messagePage}
             leadId={lead.id}
+            readOnlyHistory={messagePage > 1}
             senderNumber={
               lead.org.twilioConfig?.phoneNumber ||
               lead.org.smsFromNumberE164 ||
@@ -1466,7 +1504,7 @@ export default async function ClientJobDetailPage(
             canSend={canComposeManualSms(twilioReadiness.code)}
             composerNotice={getTwilioMessagingComposeNotice(twilioReadiness.code)}
             templates={lead.org.smsTemplates}
-            initialMessages={lead.messages.map((message) => ({
+            initialMessages={threadMessages.reverse().map((message) => ({
               ...message,
               createdAt: message.createdAt.toISOString(),
             }))}
@@ -1499,15 +1537,14 @@ export default async function ClientJobDetailPage(
                 Note
                 <textarea
                   name="body"
+                  required
                   rows={6}
                   maxLength={4000}
                   placeholder="Example: Customer approved irrigation add-on. Crew arriving at 8:30 AM Thursday."
                 />
               </label>
 
-              <button className="btn primary" type="submit">
-                Add Note
-              </button>
+              <PendingSubmitButton>Add note</PendingSubmitButton>
 
               {saved === "note" ? (
                 <p className="form-status">Note saved.</p>
@@ -1646,9 +1683,7 @@ export default async function ClientJobDetailPage(
                 />
               </label>
 
-              <button className="btn primary" type="submit">
-                Save Measurement
-              </button>
+              <PendingSubmitButton>Save measurement</PendingSubmitButton>
 
               {saved === "measurement" ? (
                 <p className="form-status">Measurement saved.</p>

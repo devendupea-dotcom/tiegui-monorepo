@@ -21,15 +21,12 @@ export async function GET(_: Request, props: RouteContext) {
       estimate,
     });
   } catch (error) {
-    await capturePortalError(error, {
-      route: "GET /api/estimate-share/[token]",
-    });
-
-    if (error instanceof AppApiError) {
+    if (error instanceof AppApiError && error.status >= 400 && error.status < 500) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load estimate link.";
+    const message = "Failed to load estimate link.";
+    await capturePortalError(new Error(message), { route: "GET /api/estimate-share/[token]" });
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

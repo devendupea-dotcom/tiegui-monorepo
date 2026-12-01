@@ -1,3 +1,4 @@
+import { workerJobScope } from "@/lib/job-worker-scope";
 import { NextResponse } from "next/server";
 import { Prisma, type JobStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -8,6 +9,11 @@ import {
   requireAppApiActor,
   resolveActorOrgId,
 } from "@/lib/app-api-permissions";
+import {
+  jobRecordsPage,
+  JOB_RECORDS_PAGE_SIZE,
+  JOB_RECORDS_SEARCH_LIMIT,
+} from "@/lib/job-records-pagination";
 import { jobListInclude, saveJobRecord } from "@/lib/job-records-store";
 import { jobStatusOptions, serializeJobListItem } from "@/lib/job-records";
 import { capturePortalError } from "@/lib/telemetry";
@@ -42,11 +48,17 @@ export async function GET(req: Request) {
     });
     assertOrgReadAccess(actor, orgId);
 
-    const query = url.searchParams.get("q")?.trim() || "";
+    const query =
+      url.searchParams.get("q")?.trim().slice(0, JOB_RECORDS_SEARCH_LIMIT) ||
+      "";
+    const requestedPage = url.searchParams.get("page");
     const status = url.searchParams.get("status")?.trim().toUpperCase() || "";
 
     const where: Prisma.JobWhereInput = {
       orgId,
+      ...(!actor.internalUser && actor.calendarAccessRole === "WORKER"
+        ? { AND: [workerJobScope(orgId, actor.id)] }
+        : {}),
       ...(query
         ? {
             OR: [
@@ -60,16 +72,30 @@ export async function GET(req: Request) {
       ...(isJobStatus(status) ? { status: status as JobStatus } : {}),
     };
 
+    const pagination =
+      requestedPage !== null
+        ? jobRecordsPage(requestedPage, await prisma.job.count({ where }))
+        : null;
     const jobs = await prisma.job.findMany({
       where,
       include: jobListInclude,
-      orderBy: [{ updatedAt: "desc" }],
-      take: 200,
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      skip: pagination?.offset,
+      take: pagination ? JOB_RECORDS_PAGE_SIZE : 200,
     });
 
     return NextResponse.json({
       ok: true,
       jobs: jobs.map(serializeJobListItem),
+      ...(pagination
+        ? {
+            pagination: {
+              page: pagination.page,
+              pageCount: pagination.pageCount,
+              total: pagination.total,
+            },
+          }
+        : {}),
     });
   } catch (error) {
     await capturePortalError(error, {
@@ -77,10 +103,14 @@ export async function GET(req: Request) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load jobs.";
+    const message =
+      error instanceof Error ? error.message : "Failed to load jobs.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
@@ -88,10 +118,13 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const actor = await requireAppApiActor();
-    const payload = (await req.json().catch(() => null)) as JobCreatePayload | null;
+    const payload = (await req
+      .json()
+      .catch(() => null)) as JobCreatePayload | null;
     const orgId = await resolveActorOrgId({
       actor,
-      requestedOrgId: typeof payload?.orgId === "string" ? payload.orgId : undefined,
+      requestedOrgId:
+        typeof payload?.orgId === "string" ? payload.orgId : undefined,
     });
     assertOrgWriteAccess(actor, orgId);
 
@@ -111,10 +144,14 @@ export async function POST(req: Request) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to create job.";
+    const message =
+      error instanceof Error ? error.message : "Failed to create job.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

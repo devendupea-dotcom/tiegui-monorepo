@@ -1,3 +1,4 @@
+import { workerJobScope } from "@/lib/job-worker-scope";
 import { NextResponse } from "next/server";
 import {
   AppApiError,
@@ -23,6 +24,9 @@ export async function GET(req: Request) {
 
     const jobs = await getJobCostingOverview({
       orgId,
+      workerScope: !actor.internalUser && actor.calendarAccessRole === "WORKER"
+        ? workerJobScope(orgId, actor.id)
+        : undefined,
       query: url.searchParams.get("q") || "",
       status: url.searchParams.get("status") || "",
     });

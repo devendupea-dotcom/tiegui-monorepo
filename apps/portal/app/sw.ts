@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 /// <reference types="@serwist/next/typings" />
 
-import { ExpirationPlugin, NetworkFirst, Serwist, StaleWhileRevalidate } from "serwist";
+import { Serwist } from "serwist";
+import { isPublicBuildAsset, purgeLegacyPortalCaches } from "../lib/service-worker-cache-policy";
 
 declare global {
   interface ServiceWorkerGlobalScope {
@@ -11,47 +12,17 @@ declare global {
 
 declare const self: ServiceWorkerGlobalScope;
 
+self.addEventListener("activate", (event) => {
+  event.waitUntil(purgeLegacyPortalCaches(self.caches));
+});
+
 const serwist = new Serwist({
-  precacheEntries: self.__SW_MANIFEST,
+  precacheEntries: self.__SW_MANIFEST.filter((entry) =>
+    isPublicBuildAsset(typeof entry === "string" ? entry : entry.url, self.location.origin),
+  ),
   skipWaiting: true,
   clientsClaim: true,
-  navigationPreload: true,
-  runtimeCaching: [
-    {
-      matcher: ({ request, url }) =>
-        request.method === "GET" &&
-        request.mode === "navigate" &&
-        url.pathname.startsWith("/app") &&
-        !url.pathname.startsWith("/app/inbox") &&
-        !url.pathname.startsWith("/app/leads"),
-      handler: new NetworkFirst({
-        cacheName: "app-shell-v1",
-        networkTimeoutSeconds: 3,
-        plugins: [
-          new ExpirationPlugin({
-            maxEntries: 50,
-            maxAgeSeconds: 60 * 60 * 24,
-          }),
-        ],
-      }),
-    },
-    {
-      matcher: ({ request, url }) =>
-        request.method === "GET" &&
-        (url.pathname === "/api/calendar/events" ||
-          url.pathname === "/api/availability" ||
-          url.pathname === "/api/availability/next-open"),
-      handler: new StaleWhileRevalidate({
-        cacheName: "calendar-data-v1",
-        plugins: [
-          new ExpirationPlugin({
-            maxEntries: 80,
-            maxAgeSeconds: 60 * 60 * 6,
-          }),
-        ],
-      }),
-    },
-  ],
+  navigationPreload: false,
 });
 
 serwist.addEventListeners();

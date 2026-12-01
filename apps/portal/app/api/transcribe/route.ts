@@ -6,8 +6,7 @@ import {
   assertCanMutateLeadJob,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
-import { startOfUtcDay, startOfUtcMonth } from "@/lib/usage";
-import { maybeSendAiQuotaAlerts } from "@/lib/usage-alerts";
+import { reserveAiQuota } from "@/lib/ai-request-quota";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -72,8 +71,9 @@ export async function POST(req: Request) {
       throw new AppApiError("Job not found.", 404);
     }
 
+    const access = actor.accessibleOrgs.find(({ orgId }) => orgId === lead.orgId);
     await assertCanMutateLeadJob({
-      actor,
+      actor: { ...actor, calendarAccessRole: access?.effectiveOrgRole ?? actor.calendarAccessRole },
       orgId: lead.orgId,
       leadId: lead.id,
     });
@@ -82,9 +82,6 @@ export async function POST(req: Request) {
       where: { id: lead.orgId },
       select: {
         voiceNotesEnabled: true,
-        aiMonthlyBudgetCents: true,
-        aiHardStop: true,
-        aiUserDailyRequestLimit: true,
       },
     });
     if (!organization?.voiceNotesEnabled) {
@@ -96,9 +93,6 @@ export async function POST(req: Request) {
       throw new AppApiError("OPENAI_API_KEY is not configured.", 500);
     }
 
-    const now = new Date();
-    const periodStart = startOfUtcMonth(now);
-    const dayStart = startOfUtcDay(now);
     const centsPerMinute = Math.max(
       1,
       Math.round(
@@ -110,98 +104,7 @@ export async function POST(req: Request) {
     const minutes = Math.max(1, Math.ceil(Math.max(1, fallbackDurationSeconds) / 60));
     const estimatedCostCents = Math.max(1, minutes * centsPerMinute);
 
-    const quotaSnapshot = await prisma.$transaction(async (tx) => {
-      if (organization.aiUserDailyRequestLimit > 0) {
-        await tx.aiUserDayUsage.upsert({
-          where: {
-            orgId_userId_dayStart: {
-              orgId: lead.orgId,
-              userId: actor.id,
-              dayStart,
-            },
-          },
-          create: {
-            orgId: lead.orgId,
-            userId: actor.id,
-            dayStart,
-          },
-          update: {},
-        });
-
-        const updatedDaily = await tx.aiUserDayUsage.updateMany({
-          where: {
-            orgId: lead.orgId,
-            userId: actor.id,
-            dayStart,
-            requestsCount: { lt: organization.aiUserDailyRequestLimit },
-          },
-          data: {
-            requestsCount: { increment: 1 },
-            estimatedCostCents: { increment: estimatedCostCents },
-          },
-        });
-
-        if (updatedDaily.count === 0) {
-          throw new AppApiError("Daily voice note limit reached. Try again tomorrow.", 429);
-        }
-      }
-
-      await tx.aiUsage.upsert({
-        where: { orgId_periodStart: { orgId: lead.orgId, periodStart } },
-        create: { orgId: lead.orgId, periodStart },
-        update: {},
-      });
-
-      const monthlyBudget = organization.aiMonthlyBudgetCents || 0;
-      const hardStop = organization.aiHardStop ?? true;
-
-      if (monthlyBudget > 0 && hardStop) {
-        const updatedMonthly = await tx.$executeRaw`
-          UPDATE "AiUsage"
-          SET "requestsCount" = "requestsCount" + 1,
-              "estimatedCostCents" = "estimatedCostCents" + ${estimatedCostCents},
-              "updatedAt" = CURRENT_TIMESTAMP
-          WHERE "orgId" = ${lead.orgId}
-            AND "periodStart" = ${periodStart}
-            AND ("estimatedCostCents" + ${estimatedCostCents}) <= ${monthlyBudget};
-        `;
-
-        if (Number(updatedMonthly) === 0) {
-          throw new AppApiError("AI budget limit reached for this month. Contact TieGui to raise the cap.", 429);
-        }
-      } else {
-        await tx.aiUsage.updateMany({
-          where: { orgId: lead.orgId, periodStart },
-          data: {
-            requestsCount: { increment: 1 },
-            estimatedCostCents: { increment: estimatedCostCents },
-          },
-        });
-      }
-
-      const updated = await tx.aiUsage.findUnique({
-        where: { orgId_periodStart: { orgId: lead.orgId, periodStart } },
-        select: { estimatedCostCents: true },
-      });
-
-      return {
-        usedCents: updated?.estimatedCostCents ?? 0,
-        limitCents: monthlyBudget,
-      };
-    });
-
-    if (quotaSnapshot.limitCents > 0) {
-      try {
-        await maybeSendAiQuotaAlerts({
-          orgId: lead.orgId,
-          periodStart,
-          usedCents: quotaSnapshot.usedCents,
-          limitCents: quotaSnapshot.limitCents,
-        });
-      } catch (error) {
-        console.warn("Failed to send AI quota alert email.", error);
-      }
-    }
+    await reserveAiQuota({ orgId: lead.orgId, actorId: actor.id, estimatedCostCents });
 
     const audioForm = new FormData();
     audioForm.set("file", file, file.name || "voice-note.webm");
@@ -209,6 +112,7 @@ export async function POST(req: Request) {
 
     const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST",
+      signal: AbortSignal.timeout(42_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
       },
@@ -238,7 +142,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Transcription failed.";
+    const message = error instanceof Error && error.name === "TimeoutError"
+      ? "Transcription took too long. Try a shorter voice note."
+      : "Transcription failed. Try again.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

@@ -1,7 +1,9 @@
 "use client";
 
+import { QUICK_ADD_LEAD_EVENT } from "@/lib/workspace-quick-add";
+
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { CalendarAccessRole } from "@prisma/client";
 import {
@@ -10,6 +12,13 @@ import {
   toUtcFromLocalDateTime,
 } from "@/lib/calendar/dates";
 import { normalizeE164 } from "@/lib/phone";
+import { trapDialogFocus } from "@/lib/dialog-focus";
+import { validateImageUpload } from "@/lib/image-upload-validation";
+import { fitPhotoForDirectUpload } from "@/lib/direct-photo-upload";
+
+type QuickPhoto = { key: string; file: File };
+type SavedQuickLead = { id: string; href: string; bookedLabel: string | null };
+const MAX_QUICK_PHOTOS = 5;
 
 type QuickAddLeadButtonProps = {
   defaultOrgId: string | null;
@@ -49,7 +58,11 @@ function toPacificIsoString(value: string): string | null {
 
   const [date, timeWithMaybeSeconds] = trimmed.split("T");
   const time = (timeWithMaybeSeconds || "").slice(0, 5);
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
+  if (
+    !date ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !/^\d{2}:\d{2}$/.test(time)
+  ) {
     return null;
   }
 
@@ -108,6 +121,35 @@ export default function QuickAddLeadButton({
   const searchParams = useSearchParams();
 
   const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const submitLock = useRef(false);
+  const dialogTitle = useId();
+  const formId = useId();
+  const advancedOptionsId = useId();
+  const advancedButtonRef = useRef<HTMLButtonElement>(null);
+  const duplicateChoiceRef = useRef<HTMLInputElement>(null);
+  const nextAdvancedFocusRef = useRef<"choice" | "toggle" | null>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+    const explicitTrigger = returnFocusRef.current;
+    const previous = document.activeElement;
+    const returnFocus = explicitTrigger || (previous instanceof HTMLElement && previous !== document.body
+      ? previous : null);
+    dialog.showModal();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (dialog.open) dialog.close();
+      const candidate = [returnFocus, triggerRef.current, document.querySelector<HTMLElement>("[data-mobile-quick-add]"), document.getElementById("workspace-content")]
+        .find((element) => element?.isConnected && element.getClientRects().length);
+      candidate?.focus({ preventScroll: true });
+      returnFocusRef.current = null;
+    };
+  }, [open]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -115,21 +157,48 @@ export default function QuickAddLeadButton({
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [note, setNote] = useState("");
-  const [sourceType, setSourceType] = useState<(typeof SOURCE_OPTIONS)[number]["value"]>("ORGANIC");
+  const [pendingPhotos, setPendingPhotos] = useState<QuickPhoto[]>([]);
+  const [photoMessage, setPhotoMessage] = useState<string | null>(null);
+  const [photoProgress, setPhotoProgress] = useState<string | null>(null);
+  const [savedLead, setSavedLead] = useState<SavedQuickLead | null>(null);
+  const savedLeadRef = useRef<SavedQuickLead | null>(null);
+  const photoStatusRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (savedLead) photoStatusRef.current?.focus();
+  }, [savedLead]);
+  const [sourceType, setSourceType] =
+    useState<(typeof SOURCE_OPTIONS)[number]["value"]>("ORGANIC");
   const [sourceDetail, setSourceDetail] = useState("");
   const [showMoreFields, setShowMoreFields] = useState(false);
   const [scheduleNow, setScheduleNow] = useState(false);
   const [startLocal, setStartLocal] = useState("");
   const [durationMinutes, setDurationMinutes] = useState<30 | 60 | 90>(30);
   const [quickWorkerId, setQuickWorkerId] = useState("");
-  const [possibleMatches, setPossibleMatches] = useState<PossibleCustomerMatch[]>([]);
+  const [possibleMatches, setPossibleMatches] = useState<
+    PossibleCustomerMatch[]
+  >([]);
   const [selectedMatchId, setSelectedMatchId] = useState<string>("");
   const [lookingUpMatches, setLookingUpMatches] = useState(false);
   const [advancedForceCreateOpen, setAdvancedForceCreateOpen] = useState(false);
+  useEffect(() => {
+    const target = nextAdvancedFocusRef.current;
+    if (!open || !target) return;
+    nextAdvancedFocusRef.current = null;
+    const element =
+      advancedForceCreateOpen && target === "choice"
+        ? duplicateChoiceRef.current
+        : advancedButtonRef.current;
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [open, advancedForceCreateOpen]);
   const [forceCreateDuplicate, setForceCreateDuplicate] = useState(false);
   const [confirmDuplicateCreate, setConfirmDuplicateCreate] = useState(false);
-  const [suppressQuickAddAutoOpen, setSuppressQuickAddAutoOpen] = useState(false);
-  const [toast, setToast] = useState<{ message: string; href: string } | null>(null);
+  const [suppressQuickAddAutoOpen, setSuppressQuickAddAutoOpen] =
+    useState(false);
+  const [toast, setToast] = useState<{ message: string; href: string } | null>(
+    null,
+  );
 
   const quickAddRequested = searchParams.get("quickAdd") === "1";
 
@@ -140,8 +209,11 @@ export default function QuickAddLeadButton({
   }, [defaultOrgId, searchParams]);
 
   const canOpen =
-    Boolean(resolvedOrgId)
-    && (internalUser || calendarAccessRole === "OWNER" || calendarAccessRole === "ADMIN" || calendarAccessRole === "WORKER");
+    Boolean(resolvedOrgId) &&
+    (internalUser ||
+      calendarAccessRole === "OWNER" ||
+      calendarAccessRole === "ADMIN" ||
+      calendarAccessRole === "WORKER");
 
   function clearQuickAddParams() {
     const params = new URLSearchParams(searchParams.toString());
@@ -150,12 +222,17 @@ export default function QuickAddLeadButton({
     params.delete("quickDuration");
     params.delete("quickWorkerId");
     const nextQuery = params.toString();
-    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
+      scroll: false,
+    });
   }
 
   function primeFromQuery() {
     const quickStart = searchParams.get("quickStart")?.trim() || null;
-    const quickDuration = Number.parseInt(searchParams.get("quickDuration") || "", 10);
+    const quickDuration = Number.parseInt(
+      searchParams.get("quickDuration") || "",
+      10,
+    );
     const queryWorkerId = searchParams.get("quickWorkerId")?.trim() || "";
 
     if (quickStart) {
@@ -180,6 +257,11 @@ export default function QuickAddLeadButton({
     setEmail("");
     setAddress("");
     setNote("");
+    setPendingPhotos([]);
+    setPhotoMessage(null);
+    setPhotoProgress(null);
+    setSavedLead(null);
+    savedLeadRef.current = null;
     setSourceType("ORGANIC");
     setSourceDetail("");
     setShowMoreFields(false);
@@ -195,7 +277,8 @@ export default function QuickAddLeadButton({
     setConfirmDuplicateCreate(false);
   }
 
-  function openModal() {
+  function openModal(trigger?: HTMLElement) {
+    returnFocusRef.current = trigger ?? null;
     setSuppressQuickAddAutoOpen(false);
     resetDraft();
     setOpen(true);
@@ -212,6 +295,18 @@ export default function QuickAddLeadButton({
       clearQuickAddParams();
     }
   }
+
+  useEffect(() => {
+    if (!canOpen || open) return;
+    function openFromDock(event: Event) {
+      const trigger = (event as CustomEvent<{trigger?: HTMLElement}>).detail?.trigger;
+      openModal(trigger instanceof HTMLElement ? trigger : undefined);
+    }
+    window.addEventListener(QUICK_ADD_LEAD_EVENT, openFromDock);
+    return () => window.removeEventListener(QUICK_ADD_LEAD_EVENT, openFromDock);
+    // The modal already resets and reads current scheduling parameters when opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canOpen, open, quickAddRequested, searchParams]);
 
   useEffect(() => {
     if (!quickAddRequested) {
@@ -234,12 +329,17 @@ export default function QuickAddLeadButton({
   }, [toast]);
 
   const normalizedPhone = normalizeE164(phone);
-  const duplicateConfirmationRequired = possibleMatches.length > 0 && forceCreateDuplicate && !confirmDuplicateCreate;
-  const canSaveLead = Boolean(name.trim() && normalizedPhone) && !duplicateConfirmationRequired;
-  const canSaveAndScheduleLead = canSaveLead && scheduleNow && Boolean(startLocal);
+  const duplicateConfirmationRequired =
+    possibleMatches.length > 0 &&
+    forceCreateDuplicate &&
+    !confirmDuplicateCreate;
+  const canSaveLead =
+    Boolean(name.trim() && normalizedPhone) && !duplicateConfirmationRequired;
+  const canSaveAndScheduleLead =
+    canSaveLead && scheduleNow && Boolean(startLocal);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || savedLead) {
       return;
     }
 
@@ -264,12 +364,17 @@ export default function QuickAddLeadButton({
 
       setLookingUpMatches(true);
       try {
-        const response = await fetch(`/api/leads/matches?${params.toString()}`, {
-          method: "GET",
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const result = (await response.json().catch(() => null)) as LeadMatchLookupResult | null;
+        const response = await fetch(
+          `/api/leads/matches?${params.toString()}`,
+          {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
+        const result = (await response
+          .json()
+          .catch(() => null)) as LeadMatchLookupResult | null;
         if (cancelled) {
           return;
         }
@@ -316,10 +421,97 @@ export default function QuickAddLeadButton({
       controller.abort();
       clearTimeout(timeoutId);
     };
-  }, [open, phone, resolvedOrgId]);
+  }, [open, phone, resolvedOrgId, savedLead]);
+
+  function pickPhotos(files: File[]) {
+    if (submitLock.current || savedLeadRef.current) return;
+    const invalid = files.some((file) =>
+      validateImageUpload(file, "job-photo"),
+    );
+    const available = MAX_QUICK_PHOTOS - pendingPhotos.length;
+    const valid = files.filter(
+      (file) => !validateImageUpload(file, "job-photo"),
+    );
+    const additions = valid
+      .slice(0, available)
+      .map((file) => ({ key: crypto.randomUUID(), file }));
+    setPendingPhotos((current) =>
+      [...current, ...additions].slice(0, MAX_QUICK_PHOTOS),
+    );
+    setPhotoMessage(
+      invalid
+        ? "Choose non-empty JPG, PNG, WebP, HEIC or HEIF photos up to 12 MB each."
+        : valid.length > available
+          ? "You can add up to 5 photos here."
+          : null,
+    );
+  }
+
+  function finishSavedLead(lead: SavedQuickLead, openNow = false) {
+    closeModal();
+    router.refresh();
+    if (!openNow && lead.bookedLabel) {
+      setToast({ message: `Booked for ${lead.bookedLabel}`, href: lead.href });
+    } else {
+      router.push(lead.href);
+    }
+  }
+
+  async function uploadQuickPhotos(lead: SavedQuickLead, photos: QuickPhoto[]) {
+    let failure: unknown;
+    for (const [index, photo] of photos.entries()) {
+      setPhotoProgress(`Adding photos… ${index + 1} of ${photos.length}`);
+      try {
+        const file = await fitPhotoForDirectUpload(photo.file);
+        const body = new FormData();
+        body.set("photoFile", file);
+        const response = await fetch(
+          `/api/jobs/${encodeURIComponent(lead.id)}/photos`,
+          {
+            method: "POST",
+            headers: { "Idempotency-Key": photo.key },
+            body,
+            signal: AbortSignal.timeout(30_000),
+          },
+        );
+        const result = await response.json().catch(() => null);
+        if (!response.ok || result?.ok !== true)
+          throw new Error("Photo not confirmed.");
+        setPendingPhotos((current) =>
+          current.filter((item) => item.key !== photo.key),
+        );
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    if (failure) throw failure;
+    finishSavedLead(lead);
+  }
+
+  async function retryQuickPhotos() {
+    const lead = savedLeadRef.current;
+    if (!lead || submitLock.current || !pendingPhotos.length) return;
+    submitLock.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await uploadQuickPhotos(lead, pendingPhotos);
+    } catch (uploadError) {
+      setError(
+        uploadError instanceof Error &&
+          uploadError.message.includes("too large")
+          ? uploadError.message
+          : "Some photos weren’t confirmed. Retry or open the saved lead.",
+      );
+    } finally {
+      setPhotoProgress(null);
+      submitLock.current = false;
+      setSubmitting(false);
+    }
+  }
 
   async function submitLead(mode: SubmitMode, options?: SubmitOptions) {
-    if (!canOpen || submitting) return;
+    if (!canOpen || submitLock.current || savedLeadRef.current) return;
 
     const finalSchedule = mode === "schedule" || scheduleNow;
 
@@ -339,7 +531,8 @@ export default function QuickAddLeadButton({
     }
 
     const hasPossibleMatch = possibleMatches.length > 0;
-    const explicitForceCreate = forceCreateDuplicate || options?.ignorePossibleMatch === true;
+    const explicitForceCreate =
+      forceCreateDuplicate || options?.ignorePossibleMatch === true;
     if (hasPossibleMatch && explicitForceCreate && !confirmDuplicateCreate) {
       setAdvancedForceCreateOpen(true);
       setError("Confirm duplicate creation before saving.");
@@ -347,13 +540,19 @@ export default function QuickAddLeadButton({
     }
 
     const selectedLinkCustomerId =
-      options?.linkCustomerId || selectedMatchId || possibleMatches[0]?.id || null;
+      options?.linkCustomerId ||
+      selectedMatchId ||
+      possibleMatches[0]?.id ||
+      null;
 
+    submitLock.current = true;
     setSubmitting(true);
     setError(null);
 
     try {
-      const scheduledStartAt = finalSchedule ? toPacificIsoString(startLocal) : null;
+      const scheduledStartAt = finalSchedule
+        ? toPacificIsoString(startLocal)
+        : null;
       if (finalSchedule && !scheduledStartAt) {
         setError("Pick a valid Pacific Time start.");
         setSubmitting(false);
@@ -395,7 +594,9 @@ export default function QuickAddLeadButton({
         body: JSON.stringify(payload),
       });
 
-      const result = (await response.json().catch(() => null)) as LeadCreateResult | null;
+      const result = (await response
+        .json()
+        .catch(() => null)) as LeadCreateResult | null;
 
       if (response.status === 409 && result?.possibleMatches?.length) {
         setPossibleMatches(result.possibleMatches);
@@ -409,32 +610,45 @@ export default function QuickAddLeadButton({
         return;
       }
 
-      const next = internalUser && resolvedOrgId
-        ? `/app/jobs/${result.lead.id}?orgId=${encodeURIComponent(resolvedOrgId)}`
-        : `/app/jobs/${result.lead.id}`;
-
-      closeModal();
-      router.refresh();
-      if (finalSchedule) {
-        const bookedAt = scheduledStartAt ? new Date(scheduledStartAt) : null;
-        const bookedLabel =
-          bookedAt && !Number.isNaN(bookedAt.getTime())
+      const route = `/app/jobs/${encodeURIComponent(result.lead.id)}`;
+      const nextParams = new URLSearchParams();
+      if (internalUser && resolvedOrgId) nextParams.set("orgId", resolvedOrgId);
+      if (pendingPhotos.length) nextParams.set("tab", "photos");
+      const bookedAt =
+        finalSchedule && scheduledStartAt ? new Date(scheduledStartAt) : null;
+      const lead: SavedQuickLead = {
+        id: result.lead.id,
+        href: nextParams.size ? `${route}?${nextParams}` : route,
+        bookedLabel: !finalSchedule
+          ? null
+          : bookedAt && !Number.isNaN(bookedAt.getTime())
             ? formatDateTimeForDisplay(bookedAt, {
                 weekday: "short",
                 hour: "numeric",
                 minute: "2-digit",
               })
-            : "scheduled time";
-        setToast({
-          message: `Booked for ${bookedLabel}`,
-          href: next,
-        });
+            : "scheduled time",
+      };
+      if (pendingPhotos.length) {
+        savedLeadRef.current = lead;
+        setSavedLead(lead);
+        await uploadQuickPhotos(lead, pendingPhotos);
       } else {
-        router.push(next);
+        finishSavedLead(lead);
       }
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Failed to save lead.");
+      const message =
+        submitError instanceof Error
+          ? submitError.message
+          : "Failed to save lead.";
+      setError(
+        savedLeadRef.current && !message.includes("too large")
+          ? "Some photos weren’t confirmed. Retry or open the saved lead."
+          : message,
+      );
     } finally {
+      setPhotoProgress(null);
+      submitLock.current = false;
       setSubmitting(false);
     }
   }
@@ -445,236 +659,448 @@ export default function QuickAddLeadButton({
 
   return (
     <>
-      <button type="button" className={className || "btn primary portal-quick-add-btn"} onClick={openModal}>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className={className || "btn primary portal-quick-add-btn"}
+        onClick={(event) => openModal(event.currentTarget)}
+      >
         {label}
       </button>
 
       {open ? (
-        <div className="quicklead-backdrop" role="dialog" aria-modal>
+        <dialog
+          ref={dialogRef}
+          className="quicklead-backdrop"
+          aria-labelledby={dialogTitle}
+          onKeyDown={(event) => {
+            trapDialogFocus(event);
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!submitting && !savedLeadRef.current) closeModal();
+            }
+          }}
+          onCancel={(event) => {
+            event.preventDefault();
+            if (!submitting && !savedLeadRef.current) closeModal();
+          }}
+          onClick={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !submitting &&
+              !savedLeadRef.current
+            )
+              closeModal();
+          }}
+        >
           <div className="quicklead-modal">
-            <header>
-              <h3>Add Organic Lead</h3>
-              <p className="muted">Mobile-first entry: name + phone in under 30 seconds.</p>
-            </header>
-
             <form
-              className="auth-form"
+              id={formId}
+              className="auth-form quicklead-scroll"
               onSubmit={(event) => {
                 event.preventDefault();
                 void submitLead("save");
               }}
             >
-              <label>
-                Name
-                <input
-                  required
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Jordan Lee"
-                />
-              </label>
+              <header>
+                <h3 id={dialogTitle}>New lead</h3>
+                <p className="muted">
+                  Start with a name and phone number. Add the details as you go.
+                </p>
+              </header>
 
-              <label>
-                Phone
-                <input
-                  required
-                  value={phone}
-                  type="tel"
-                  inputMode="tel"
-                  onChange={(event) => setPhone(event.target.value)}
-                  placeholder="+12065550100"
-                />
-              </label>
-
-              <details
-                className="quicklead-more"
-                open={showMoreFields}
-                onToggle={(event) => setShowMoreFields((event.currentTarget as HTMLDetailsElement).open)}
-              >
-                <summary>More fields</summary>
-                <div className="quicklead-more-grid">
-                  <label>
-                    Note (optional)
-                    <textarea
-                      rows={3}
-                      maxLength={4000}
-                      value={note}
-                      onChange={(event) => setNote(event.target.value)}
-                      placeholder="Quick context for the crew"
-                    />
-                  </label>
-
-                  <label>
-                    Email (optional)
-                    <input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="customer@email.com" />
-                  </label>
-
-                  <label>
-                    Address (optional)
-                    <input value={address} onChange={(event) => setAddress(event.target.value)} placeholder="123 Main St" />
-                  </label>
-
-                  <label>
-                    Source
-                    <select value={sourceType} onChange={(event) => setSourceType(event.target.value as (typeof SOURCE_OPTIONS)[number]["value"])}>
-                      {SOURCE_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    Source detail (optional)
-                    <input
-                      value={sourceDetail}
-                      onChange={(event) => setSourceDetail(event.target.value)}
-                      placeholder="Walked in after seeing truck wrap"
-                    />
-                  </label>
-                </div>
-              </details>
-
-              <label className="inline-toggle">
-                <input
-                  type="checkbox"
-                  checked={scheduleNow}
-                  onChange={(event) => setScheduleNow(event.target.checked)}
-                />
-                Schedule now
-              </label>
-
-              {scheduleNow ? (
-                <div className="quicklead-schedule-grid">
-                  <label>
-                    Start
-                    <input
-                      type="datetime-local"
-                      value={startLocal}
-                      onChange={(event) => setStartLocal(event.target.value)}
-                      step={1800}
-                    />
-                  </label>
-
-                  <label>
-                    Duration
-                    <select
-                      value={durationMinutes}
-                      onChange={(event) => {
-                        const value = Number.parseInt(event.target.value, 10);
-                        setDurationMinutes(value === 60 || value === 90 ? value : 30);
-                      }}
-                    >
-                      <option value={30}>30 min</option>
-                      <option value={60}>60 min</option>
-                      <option value={90}>90 min</option>
-                    </select>
-                  </label>
-                </div>
-              ) : null}
-
-              {lookingUpMatches && phone.trim() ? (
-                <p className="muted">Checking for possible customer matches...</p>
-              ) : null}
-
-              {possibleMatches.length > 0 ? (
-                <section className="quicklead-matches">
-                  <p className="quicklead-matches-title">Possible customer match</p>
-                  <p className="muted">
-                    Default action will link this lead to an existing customer with the same phone number.
+              {savedLead ? (
+                <>
+                  <p ref={photoStatusRef} tabIndex={-1} role="status">
+                    Lead saved
+                    {savedLead.bookedLabel
+                      ? ` and booked for ${savedLead.bookedLabel}`
+                      : ""}
+                    .
                   </p>
-                  <div className="quicklead-matches-list">
-                    {possibleMatches.map((match) => (
-                      <label key={match.id} className="quicklead-match-item">
-                        <input
-                          type="radio"
-                          name="selectedMatch"
-                          checked={selectedMatchId === match.id}
-                          onChange={() => setSelectedMatchId(match.id)}
-                        />
-                        <span>
-                          <strong>{match.name}</strong>
-                          <span>{match.phoneE164}</span>
-                          <span>{match.email || "No email"}</span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => setAdvancedForceCreateOpen((value) => !value)}
-                    disabled={submitting}
+                  {photoProgress ? <p role="status">{photoProgress}</p> : null}
+                  {pendingPhotos.length ? (
+                    <ul aria-label="Unconfirmed photos">
+                      {pendingPhotos.map((photo) => (
+                        <li key={photo.key}>{photo.file.name}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <label>
+                    Name
+                    <input
+                      required
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="Jordan Lee"
+                    />
+                  </label>
+
+                  <label>
+                    Phone
+                    <input
+                      required
+                      value={phone}
+                      type="tel"
+                      inputMode="tel"
+                      onChange={(event) => setPhone(event.target.value)}
+                      placeholder="+12065550100"
+                    />
+                  </label>
+
+                  <details
+                    className="quicklead-more"
+                    open={showMoreFields}
+                    onToggle={(event) =>
+                      setShowMoreFields(
+                        (event.currentTarget as HTMLDetailsElement).open,
+                      )
+                    }
                   >
-                    {advancedForceCreateOpen ? "Hide Advanced" : "Advanced"}
-                  </button>
-                  {advancedForceCreateOpen ? (
-                    <div className="quicklead-advanced-create">
-                      <label className="inline-toggle">
-                        <input
-                          type="checkbox"
-                          checked={forceCreateDuplicate}
-                          onChange={(event) => {
-                            const next = event.target.checked;
-                            setForceCreateDuplicate(next);
-                            if (!next) {
-                              setConfirmDuplicateCreate(false);
-                            }
-                          }}
+                    <summary>More fields</summary>
+                    <div className="quicklead-more-grid">
+                      <label>
+                        Note (optional)
+                        <textarea
+                          rows={3}
+                          maxLength={4000}
+                          value={note}
+                          onChange={(event) => setNote(event.target.value)}
+                          placeholder="Quick context for the crew"
                         />
-                        Create new customer instead of linking
                       </label>
-                      {forceCreateDuplicate ? (
-                        <>
-                          <label className="inline-toggle">
-                            <input
-                              type="checkbox"
-                              checked={confirmDuplicateCreate}
-                              onChange={(event) => setConfirmDuplicateCreate(event.target.checked)}
-                            />
-                            I understand this may create duplicates.
-                          </label>
-                          {!confirmDuplicateCreate ? (
-                            <p className="muted">Confirm duplicate creation to enable save actions.</p>
-                          ) : null}
-                        </>
-                      ) : null}
+
+                      <div className="quicklead-photo-picker">
+                        <label>
+                          Photos (optional)
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+                            multiple
+                            disabled={
+                              submitting ||
+                              pendingPhotos.length >= MAX_QUICK_PHOTOS
+                            }
+                            onChange={(event) => {
+                              pickPhotos(
+                                Array.from(event.currentTarget.files ?? []),
+                              );
+                              event.currentTarget.value = "";
+                            }}
+                          />
+                        </label>
+                        <p className="muted">
+                          Take or choose up to 5 photos. They stay on this lead.
+                        </p>
+                        {pendingPhotos.length ? (
+                          <ul aria-label="Selected photos">
+                            {pendingPhotos.map((photo) => (
+                              <li key={photo.key}>
+                                <span>{photo.file.name}</span>
+                                <button
+                                  type="button"
+                                  className="btn secondary"
+                                  aria-label={`Remove ${photo.file.name}`}
+                                  disabled={submitting}
+                                  onClick={() => {
+                                    setPendingPhotos((items) =>
+                                      items.filter(
+                                        (item) => item.key !== photo.key,
+                                      ),
+                                    );
+                                    setPhotoMessage(null);
+                                  }}
+                                >
+                                  Remove
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {photoMessage ? (
+                          <p role="status">{photoMessage}</p>
+                        ) : null}
+                      </div>
+                      <label>
+                        Email (optional)
+                        <input
+                          value={email}
+                          onChange={(event) => setEmail(event.target.value)}
+                          placeholder="customer@email.com"
+                        />
+                      </label>
+
+                      <label>
+                        Address (optional)
+                        <input
+                          value={address}
+                          onChange={(event) => setAddress(event.target.value)}
+                          placeholder="123 Main St"
+                        />
+                      </label>
+
+                      <label>
+                        Source
+                        <select
+                          value={sourceType}
+                          onChange={(event) =>
+                            setSourceType(
+                              event.target
+                                .value as (typeof SOURCE_OPTIONS)[number]["value"],
+                            )
+                          }
+                        >
+                          {SOURCE_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Source detail (optional)
+                        <input
+                          value={sourceDetail}
+                          onChange={(event) =>
+                            setSourceDetail(event.target.value)
+                          }
+                          placeholder="Walked in after seeing truck wrap"
+                        />
+                      </label>
+                    </div>
+                  </details>
+
+                  <label className="inline-toggle">
+                    <input
+                      type="checkbox"
+                      checked={scheduleNow}
+                      onChange={(event) => setScheduleNow(event.target.checked)}
+                    />
+                    Schedule now
+                  </label>
+
+                  {scheduleNow ? (
+                    <div className="quicklead-schedule-grid">
+                      <label>
+                        Start
+                        <input
+                          type="datetime-local"
+                          value={startLocal}
+                          onChange={(event) =>
+                            setStartLocal(event.target.value)
+                          }
+                          step={1800}
+                        />
+                      </label>
+
+                      <label>
+                        Duration
+                        <select
+                          value={durationMinutes}
+                          onChange={(event) => {
+                            const value = Number.parseInt(
+                              event.target.value,
+                              10,
+                            );
+                            setDurationMinutes(
+                              value === 60 || value === 90 ? value : 30,
+                            );
+                          }}
+                        >
+                          <option value={30}>30 min</option>
+                          <option value={60}>60 min</option>
+                          <option value={90}>90 min</option>
+                        </select>
+                      </label>
                     </div>
                   ) : null}
-                </section>
+
+                  {lookingUpMatches && phone.trim() ? (
+                    <p className="muted">
+                      Checking for possible customer matches...
+                    </p>
+                  ) : null}
+
+                  {possibleMatches.length > 0 ? (
+                    <section className="quicklead-matches">
+                      <p className="quicklead-matches-title">
+                        Possible customer match
+                      </p>
+                      <p className="muted">
+                        {forceCreateDuplicate
+                          ? "This lead will use a new customer record."
+                          : "Saving links this lead to the selected customer."}
+                      </p>
+                      <div className="quicklead-matches-list" role="radiogroup" aria-label="Customer to link">
+                        {possibleMatches.map((match) => (
+                          <label
+                            key={match.id}
+                            className="quicklead-match-item"
+                          >
+                            <input
+                              type="radio"
+                              name="selectedMatch"
+                              checked={!forceCreateDuplicate && selectedMatchId === match.id}
+                              disabled={forceCreateDuplicate || submitting}
+                              onChange={() => setSelectedMatchId(match.id)}
+                            />
+                            <span>
+                              <strong>{match.name}</strong>
+                              <span>{match.phoneE164}</span>
+                              <span>{match.email || "No email"}</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        ref={advancedButtonRef}
+                        aria-expanded={advancedForceCreateOpen}
+                        aria-controls={advancedOptionsId}
+                        onClick={() => {
+                          nextAdvancedFocusRef.current = advancedForceCreateOpen
+                            ? "toggle"
+                            : "choice";
+                          if (advancedForceCreateOpen) {
+                            setForceCreateDuplicate(false);
+                            setConfirmDuplicateCreate(false);
+                          }
+                          setAdvancedForceCreateOpen(!advancedForceCreateOpen);
+                        }}
+                        disabled={submitting}
+                      >
+                        {advancedForceCreateOpen
+                          ? "Hide separate customer options"
+                          : "Not the same customer?"}
+                      </button>
+                      <div
+                        id={advancedOptionsId}
+                        hidden={!advancedForceCreateOpen}
+                      >
+                        {advancedForceCreateOpen ? (
+                          <div className="quicklead-advanced-create">
+                            <label className="inline-toggle">
+                              <input
+                                ref={duplicateChoiceRef}
+                                type="checkbox"
+                                checked={forceCreateDuplicate}
+                                onChange={(event) => {
+                                  const next = event.target.checked;
+                                  setForceCreateDuplicate(next);
+                                  if (!next) {
+                                    setConfirmDuplicateCreate(false);
+                                  }
+                                }}
+                              />
+                              Create new customer instead of linking
+                            </label>
+                            {forceCreateDuplicate ? (
+                              <>
+                                <label className="inline-toggle">
+                                  <input
+                                    type="checkbox"
+                                    checked={confirmDuplicateCreate}
+                                    onChange={(event) =>
+                                      setConfirmDuplicateCreate(
+                                        event.target.checked,
+                                      )
+                                    }
+                                  />
+                                  I understand this may create duplicates.
+                                </label>
+                                {!confirmDuplicateCreate ? (
+                                  <p className="muted">
+                                    Confirm this is a separate customer before saving.
+                                  </p>
+                                ) : null}
+                              </>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </section>
+                  ) : null}
+                </>
+              )}
+              {error ? (
+                <p className="form-status" role="alert">
+                  {error}
+                </p>
               ) : null}
-
-              {error ? <p className="form-status">{error}</p> : null}
-
-              <div className="quicklead-sticky-footer">
-                <div className="quicklead-actions">
-                  <button type="button" className="btn secondary" onClick={closeModal} disabled={submitting}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn secondary" disabled={submitting || !canSaveLead}>
-                    {submitting ? "Saving..." : "Save Lead"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={submitting || !canSaveAndScheduleLead}
-                    onClick={() => void submitLead("schedule")}
-                  >
-                    {submitting ? "Saving..." : "Save + Schedule"}
-                  </button>
-                </div>
-              </div>
             </form>
+
+            <div className="quicklead-footer">
+              <div className="quicklead-actions">
+                {savedLead ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={submitting}
+                      onClick={() => finishSavedLead(savedLead, true)}
+                    >
+                      Open lead without remaining photos
+                    </button>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={submitting || !pendingPhotos.length}
+                      onClick={() => void retryQuickPhotos()}
+                    >
+                      {submitting ? "Adding photos…" : "Retry photos"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={closeModal}
+                      disabled={submitting}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      form={formId}
+                      className={`btn ${canSaveAndScheduleLead ? "secondary" : "primary"}`}
+                      disabled={submitting || !canSaveLead}
+                    >
+                      {submitting ? "Saving…" : possibleMatches.length > 0 && !forceCreateDuplicate ? "Save and link" : "Save Lead"}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${canSaveAndScheduleLead ? "primary" : "secondary"}`}
+                      disabled={submitting || !canSaveAndScheduleLead}
+                      onClick={() => void submitLead("schedule")}
+                    >
+                      {submitting ? "Saving..." : "Save + Schedule"}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
+        </dialog>
       ) : null}
 
       {toast ? (
         <aside className="quicklead-toast" role="status" aria-live="polite">
           <p>{toast.message}</p>
           <div className="quicklead-toast-actions">
-            <button type="button" className="btn secondary" onClick={() => setToast(null)}>
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => setToast(null)}
+            >
               Dismiss
             </button>
             <Link className="btn primary" href={toast.href}>

@@ -1,3 +1,6 @@
+import { hqLeadDetailHref, safeInboxReturn } from "../../inbox/queue";
+import DirectionsLink from "@/app/_components/directions-link";
+import { resolveDirectionsAddress } from "@/lib/lead-location";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
@@ -47,6 +50,7 @@ async function updateLeadAction(formData: FormData) {
 
   await requireInternalUser(`/hq/leads/${leadId}`);
 
+  const inboxReturn = safeInboxReturn(formData.get("back"));
   const statusValue = String(formData.get("status") || "").trim();
   const priorityValue = String(formData.get("priority") || "").trim();
   const assignedToUserIdValue = String(formData.get("assignedToUserId") || "").trim();
@@ -62,7 +66,7 @@ async function updateLeadAction(formData: FormData) {
   } = {};
 
   if (statusValue === "BOOKED") {
-    redirect(`/hq/leads/${leadId}?error=derived-status`);
+    redirect(hqLeadDetailHref(leadId, inboxReturn, { error: "derived-status" }));
   }
 
   if (isLeadStatus(statusValue)) {
@@ -82,7 +86,7 @@ async function updateLeadAction(formData: FormData) {
     });
 
     if (!assignee || assignee.role !== "INTERNAL") {
-      redirect(`/hq/leads/${leadId}?error=invalid-assignee`);
+      redirect(hqLeadDetailHref(leadId, inboxReturn, { error: "invalid-assignee" }));
     }
 
     data.assignedToUserId = assignee.id;
@@ -94,7 +98,7 @@ async function updateLeadAction(formData: FormData) {
     const [date, timeWithMaybeSeconds] = nextFollowUpAtValue.split("T");
     const time = (timeWithMaybeSeconds || "").slice(0, 5);
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
-      redirect(`/hq/leads/${leadId}?error=invalid-followup`);
+      redirect(hqLeadDetailHref(leadId, inboxReturn, { error: "invalid-followup" }));
     }
     try {
       data.nextFollowUpAt = toUtcFromLocalDateTime({
@@ -103,7 +107,7 @@ async function updateLeadAction(formData: FormData) {
         timeZone: DEFAULT_CALENDAR_TIMEZONE,
       });
     } catch {
-      redirect(`/hq/leads/${leadId}?error=invalid-followup`);
+      redirect(hqLeadDetailHref(leadId, inboxReturn, { error: "invalid-followup" }));
     }
   }
 
@@ -121,7 +125,7 @@ async function updateLeadAction(formData: FormData) {
   revalidatePath("/hq/businesses");
   revalidatePath(`/hq/businesses/${updated.orgId}`);
 
-  redirect(`/hq/leads/${leadId}?saved=1`);
+  redirect(hqLeadDetailHref(leadId, inboxReturn, { saved: "1" }));
 }
 
 export const dynamic = "force-dynamic";
@@ -137,6 +141,7 @@ export default async function LeadDetailPage(
   await requireInternalUser(`/hq/leads/${params.leadId}`);
 
   const currentTab = getTab(searchParams?.tab);
+  const inboxReturn = safeInboxReturn(searchParams?.back);
 
   const [lead, internalUsers] = await Promise.all([
     prisma.lead.findUnique({
@@ -160,6 +165,7 @@ export default async function LeadDetailPage(
           },
         },
         assignedTo: { select: { id: true, name: true, email: true } },
+        customer: { select: { orgId: true, addressLine: true } },
         calls: {
           select: {
             id: true,
@@ -190,6 +196,8 @@ export default async function LeadDetailPage(
           select: {
             id: true,
             jobId: true,
+            orgId: true,
+            addressLine: true,
             type: true,
             status: true,
             title: true,
@@ -219,6 +227,12 @@ export default async function LeadDetailPage(
     leadStatus: lead.status,
     events: lead.events,
   });
+  const activeVisit = bookingProjection.activeBookingEvent;
+  const directionsAddress = resolveDirectionsAddress(
+    activeVisit?.orgId === lead.orgId ? activeVisit.addressLine : null,
+    lead.customer?.orgId === lead.orgId ? lead.customer.addressLine : null,
+    lead.intakeLocationText,
+  );
   const displayedLeadStatus = bookingProjection.derivedLeadStatus;
   const displayedNextFollowUpAt = bookingProjection.hasActiveBooking ? null : lead.nextFollowUpAt;
 
@@ -245,12 +259,13 @@ export default async function LeadDetailPage(
   return (
     <>
       <section className="card">
-        <Link href="/hq/inbox" className="table-link">
+        <Link href={inboxReturn} className="table-link">
           ← Back to Inbox
         </Link>
         <h2 style={{ marginTop: 8 }}>{lead.contactName || lead.businessName || lead.phoneE164}</h2>
         <p className="muted">Workspace: {lead.org.name}</p>
         <div className="quick-meta" style={{ marginTop: 12 }}>
+          <DirectionsLink address={directionsAddress} />
           <span className={`badge status-${displayedLeadStatus.toLowerCase()}`}>{formatLabel(displayedLeadStatus)}</span>
           <span className={`badge priority-${lead.priority.toLowerCase()}`}>
             {formatLabel(lead.priority)} Priority
@@ -262,7 +277,7 @@ export default async function LeadDetailPage(
 
         <div className="tab-row" style={{ marginTop: 14 }}>
           <Link
-            href={`/hq/leads/${lead.id}?tab=overview`}
+            href={hqLeadDetailHref(lead.id, inboxReturn, { tab: "overview" })}
             scroll={false}
             className={`tab-chip ${currentTab === "overview" ? "active" : ""}`}
             aria-current={currentTab === "overview" ? "page" : undefined}
@@ -270,7 +285,7 @@ export default async function LeadDetailPage(
             Overview
           </Link>
           <Link
-            href={`/hq/leads/${lead.id}?tab=messages`}
+            href={hqLeadDetailHref(lead.id, inboxReturn, { tab: "messages" })}
             scroll={false}
             className={`tab-chip ${currentTab === "messages" ? "active" : ""}`}
             aria-current={currentTab === "messages" ? "page" : undefined}
@@ -333,6 +348,7 @@ export default async function LeadDetailPage(
 
               <form action={updateLeadAction} className="auth-form" style={{ marginTop: 12 }}>
                 <input type="hidden" name="leadId" value={lead.id} />
+                <input type="hidden" name="back" value={inboxReturn} />
 
                 <label>
                   Status

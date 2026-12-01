@@ -44,6 +44,7 @@ function isKnownServerInstrumentationWarning(warning) {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
   async headers() {
     const isProduction = process.env.NODE_ENV === "production";
     return [

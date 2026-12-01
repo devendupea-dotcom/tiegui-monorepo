@@ -1,3 +1,5 @@
+import InvoiceContractsPanel from "@/components/invoices/invoice-contracts-panel";
+import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -595,7 +597,8 @@ async function recordPaymentAction(formData: FormData) {
 
   await invalidateInvoicePayLinksAfterMutation({
     invoiceId: scoped.invoice.id,
-    reason: "A manual payment was recorded after this payment link was created.",
+    reason:
+      "A manual payment was recorded after this payment link was created.",
   });
 
   revalidateInvoiceMutationPaths({
@@ -695,6 +698,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
   const saved = getParam(searchParams?.saved);
   const error = getParam(searchParams?.error);
   const focusTarget = getParam(searchParams?.focus);
+  const fromJob = getParam(searchParams?.fromJob) === "1";
 
   const scope = await resolveAppScope({
     nextPath: `/app/invoices/${params.invoiceId}`,
@@ -880,16 +884,15 @@ export default async function InvoiceDetailPage(props: RouteParams) {
         (!session.expiresAt || session.expiresAt.getTime() > Date.now()),
     ) || null;
   const latestCheckoutSession = invoice.checkoutSessions[0] || null;
-  const checkoutFailureSession =
-    activeCheckoutSession?.lastError
-      ? activeCheckoutSession
-      : latestCheckoutSession?.lastError
-        ? latestCheckoutSession
-        : null;
+  const checkoutFailureSession = activeCheckoutSession?.lastError
+    ? activeCheckoutSession
+    : latestCheckoutSession?.lastError
+      ? latestCheckoutSession
+      : null;
   const checkoutNeedsAttention = Boolean(
     checkoutFailureSession ||
-      latestCheckoutSession?.status === "EXPIRED" ||
-      latestCheckoutSession?.status === "CANCELED",
+    latestCheckoutSession?.status === "EXPIRED" ||
+    latestCheckoutSession?.status === "CANCELED",
   );
   const hasTax = invoice.taxAmount.gt(0) || invoice.taxRate.gt(0);
   const isPaidInvoice = shouldRenderInvoicePaidIndicator({
@@ -963,23 +966,52 @@ export default async function InvoiceDetailPage(props: RouteParams) {
     paymentTerms: invoice.org.invoicePaymentInstructions,
   };
 
+  const canManageAgreements =
+    viewer.internalUser ||
+    viewer.calendarAccessRole === "OWNER" ||
+    viewer.calendarAccessRole === "ADMIN";
+  const delivery = {
+    businessName: invoice.org.legalName?.trim() || invoice.org.name,
+    customerEmail: invoice.customer.email,
+    customerName: invoice.customer.name,
+    invoiceNumber: formatInvoiceNumber(invoice.invoiceNumber),
+    onlinePaymentsAvailable: onlinePaymentReady,
+    previewHref: pdfPreviewPath,
+    sendHref: `/api/invoices/${invoice.id}/send`,
+  };
   return (
     <div className="invoice-detail-shell">
-      <section className="card invoice-card">
+      <section className="field-work-hero">
+        <Link className="fieldboard-link" href={fromJob && operationalJobPath ? operationalJobPath : invoicesPath}>
+          {fromJob && operationalJobPath ? "← Job workspace" : "← Invoices"}
+        </Link>
+        <p className="fieldboard-kicker">BILLING &amp; AGREEMENTS</p>
+        <h1>Invoice {formatInvoiceNumber(invoice.invoiceNumber)}</h1>
+        <p className="muted">
+          {invoice.customer.name} · {invoice.org.name}
+        </p>
+        <div className="field-work-actions">
+          {canManageAgreements ? (
+            <a className="btn primary" href="#invoice-agreements">
+              Review &amp; send
+            </a>
+          ) : (
+            <SendInvoiceModal {...delivery} />
+          )}
+          <a
+            className="fieldboard-link"
+            href={pdfPreviewPath}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Preview PDF ↗
+          </a>
+        </div>
+      </section>
+      <section className="card invoice-card invoice-hero">
         <div className="invoice-header-row">
           <div className="stack-cell">
-            <Link className="table-link" href={invoicesPath}>
-              ← Back to Invoices
-            </Link>
-            <h2>{formatInvoiceNumber(invoice.invoiceNumber)}</h2>
-            <p className="muted">
-              {invoice.customer.name} • {invoice.org.name}
-            </p>
-            <p className="muted" style={{ marginTop: 6 }}>
-              {onlinePaymentReady
-                ? "Online card payments are ready. Send the invoice email to include a hosted Stripe pay link, or generate one here to share manually."
-                : "Manual collection is ready. Send or download the invoice, collect by cash/check/card/transfer, then record the payment here. Stripe-hosted pay links can be turned on later."}
-            </p>
+            <h2>Payment status</h2>
             <div className="quick-meta">
               <span
                 className={`badge invoice-status-badge status-${displayStatus.toLowerCase()}`}
@@ -997,10 +1029,14 @@ export default async function InvoiceDetailPage(props: RouteParams) {
               <span
                 className={`badge ${onlinePaymentReady ? "status-paid" : ""}`}
               >
-                {onlinePaymentReady ? "Online pay ready" : "Manual collection ready"}
+                {onlinePaymentReady
+                  ? "Online pay ready"
+                  : "Manual collection ready"}
               </span>
               {checkoutNeedsAttention ? (
-                <span className="badge status-overdue">Payment follow-up needed</span>
+                <span className="badge status-overdue">
+                  Payment follow-up needed
+                </span>
               ) : null}
             </div>
             {sentAtLabel ? (
@@ -1011,101 +1047,124 @@ export default async function InvoiceDetailPage(props: RouteParams) {
             ) : null}
             {latestCollectionAttempt ? (
               <p className="invoice-sent-meta">
-                Latest collections activity: {formatLabel(latestCollectionAttempt.source)}{" "}
+                Latest collections activity:{" "}
+                {formatLabel(latestCollectionAttempt.source)}{" "}
                 {formatLabel(latestCollectionAttempt.outcome).toLowerCase()} on{" "}
                 {formatDateTime(latestCollectionAttempt.createdAt)}
               </p>
             ) : null}
           </div>
-          <div className="quick-links">
-            {operationalJobPath ? (
-              <Link className="btn secondary" href={operationalJobPath}>
-                Open Operational Job
-              </Link>
-            ) : null}
-            {!operationalJobPath && crmJobPath ? (
-              <Link className="btn secondary" href={crmJobPath}>
-                Open Lead
-              </Link>
-            ) : null}
-            {operationalJobPath && crmJobPath ? (
-              <Link className="btn secondary" href={crmJobPath}>
-                Open Lead
-              </Link>
-            ) : null}
-            <a className="btn secondary" href={pdfDownloadPath}>
-              Download PDF
-            </a>
-            {activeCheckoutSession ? (
-              <a
-                className="btn secondary"
-                href={activeCheckoutSession.checkoutUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open Pay Link
+          <details className="invoice-detail-tools">
+            <summary>Invoice tools</summary>
+            <div className="quick-links">
+              {operationalJobPath ? (
+                <Link className="btn secondary" href={operationalJobPath}>
+                  Open Operational Job
+                </Link>
+              ) : null}
+              {!operationalJobPath && crmJobPath ? (
+                <Link className="btn secondary" href={crmJobPath}>
+                  Open Lead
+                </Link>
+              ) : null}
+              {operationalJobPath && crmJobPath ? (
+                <Link className="btn secondary" href={crmJobPath}>
+                  Open Lead
+                </Link>
+              ) : null}
+              <a className="btn secondary" href={pdfDownloadPath}>
+                Download PDF
               </a>
-            ) : (
-              <form action={generateInvoicePayLinkAction}>
+              {activeCheckoutSession ? (
+                <a
+                  className="btn secondary"
+                  href={activeCheckoutSession.checkoutUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open Pay Link
+                </a>
+              ) : (
+                <form action={generateInvoicePayLinkAction}>
+                  <input type="hidden" name="invoiceId" value={invoice.id} />
+                  <input type="hidden" name="orgId" value={scope.orgId} />
+                  <input type="hidden" name="returnPath" value={invoicePath} />
+                  <button
+                    className="btn secondary"
+                    type="submit"
+                    disabled={!onlinePaymentReady}
+                  >
+                    Generate Pay Link
+                  </button>
+                </form>
+              )}
+              {invoice.collectionAttempts.length > 0 ? (
+                <Link className="btn secondary" href={collectionsActivityPath}>
+                  Collections Activity
+                </Link>
+              ) : null}
+              {reminderReady ? (
+                <SendInvoiceModal
+                  businessName={
+                    invoice.org.legalName?.trim() || invoice.org.name
+                  }
+                  customerEmail={invoice.customer.email}
+                  customerName={invoice.customer.name}
+                  defaultRefreshPayLink={
+                    onlinePaymentReady && checkoutNeedsAttention
+                  }
+                  invoiceNumber={formatInvoiceNumber(invoice.invoiceNumber)}
+                  mode="reminder"
+                  onlinePaymentsAvailable={onlinePaymentReady}
+                  previewHref={pdfPreviewPath}
+                  sendHref={`/api/invoices/${invoice.id}/send`}
+                />
+              ) : null}
+              <form action={markInvoicePaidAction}>
                 <input type="hidden" name="invoiceId" value={invoice.id} />
                 <input type="hidden" name="orgId" value={scope.orgId} />
                 <input type="hidden" name="returnPath" value={invoicePath} />
+                <input
+                  type="hidden"
+                  name="note"
+                  value="Marked paid manually from invoice detail."
+                />
                 <button
                   className="btn secondary"
                   type="submit"
-                  disabled={!onlinePaymentReady}
+                  disabled={invoice.balanceDue.lte(0)}
                 >
-                  Generate Pay Link
+                  Mark Paid Manually
                 </button>
               </form>
-            )}
-            {invoice.collectionAttempts.length > 0 ? (
-              <Link className="btn secondary" href={collectionsActivityPath}>
-                Collections Activity
-              </Link>
-            ) : null}
-            <SendInvoiceModal
-              businessName={invoice.org.legalName?.trim() || invoice.org.name}
-              customerEmail={invoice.customer.email}
-              customerName={invoice.customer.name}
-              invoiceNumber={formatInvoiceNumber(invoice.invoiceNumber)}
-              onlinePaymentsAvailable={onlinePaymentReady}
-              previewHref={pdfPreviewPath}
-              sendHref={`/api/invoices/${invoice.id}/send`}
-            />
-            {reminderReady ? (
-              <SendInvoiceModal
-                businessName={invoice.org.legalName?.trim() || invoice.org.name}
-                customerEmail={invoice.customer.email}
-                customerName={invoice.customer.name}
-                defaultRefreshPayLink={onlinePaymentReady && checkoutNeedsAttention}
-                invoiceNumber={formatInvoiceNumber(invoice.invoiceNumber)}
-                mode="reminder"
-                onlinePaymentsAvailable={onlinePaymentReady}
-                previewHref={pdfPreviewPath}
-                sendHref={`/api/invoices/${invoice.id}/send`}
-              />
-            ) : null}
-            <form action={markInvoicePaidAction}>
-              <input type="hidden" name="invoiceId" value={invoice.id} />
-              <input type="hidden" name="orgId" value={scope.orgId} />
-              <input type="hidden" name="returnPath" value={invoicePath} />
-              <input
-                type="hidden"
-                name="note"
-                value="Marked paid manually from invoice detail."
-              />
-              <button
-                className="btn secondary"
-                type="submit"
-                disabled={invoice.balanceDue.lte(0)}
-              >
-                Mark Paid Manually
-              </button>
-            </form>
+            </div>
+          </details>
+        </div>
+        <div className="invoice-financial-strip">
+          <div>
+            <span>Invoice total</span>
+            <strong>{formatCurrency(invoice.total)}</strong>
+          </div>
+          <div>
+            <span>Paid to date</span>
+            <strong>{formatCurrency(invoice.amountPaid)}</strong>
+          </div>
+          <div className="invoice-balance">
+            <span>Balance due</span>
+            <strong>{formatCurrency(invoice.balanceDue)}</strong>
           </div>
         </div>
       </section>
+      {viewer.internalUser || viewer.calendarAccessRole !== "WORKER" ? (
+        <InvoiceContractsPanel
+          delivery={canManageAgreements ? delivery : undefined}
+          invoiceVersion={invoice.updatedAt.toISOString()}
+          invoiceId={invoice.id}
+          orgId={invoice.orgId}
+          internalUser={scope.internalUser}
+          canManage={canManageAgreements}
+        />
+      ) : null}
 
       <section className="card invoice-card invoice-pdf-preview">
         <div className="invoice-header-row">
@@ -1220,9 +1279,9 @@ export default async function InvoiceDetailPage(props: RouteParams) {
               />
             </label>
 
-            <button className="btn primary" type="submit">
+            <PendingSubmitButton pendingLabel="Saving invoice…">
               Save Invoice
-            </button>
+            </PendingSubmitButton>
           </form>
 
           {saved === "meta" ? (
@@ -1423,10 +1482,14 @@ export default async function InvoiceDetailPage(props: RouteParams) {
               <div className="quick-meta">
                 <span
                   className={`badge ${
-                    activeCheckoutSession.lastError ? "status-overdue" : "status-paid"
+                    activeCheckoutSession.lastError
+                      ? "status-overdue"
+                      : "status-paid"
                   }`}
                 >
-                  {activeCheckoutSession.lastError ? "Open pay link with failed attempt" : "Open pay link"}
+                  {activeCheckoutSession.lastError
+                    ? "Open pay link with failed attempt"
+                    : "Open pay link"}
                 </span>
                 <span className="badge">
                   Amount {formatCurrency(activeCheckoutSession.amount)}
@@ -1459,29 +1522,37 @@ export default async function InvoiceDetailPage(props: RouteParams) {
               </div>
               {activeCheckoutSession.lastError ? (
                 <p className="form-status" style={{ marginTop: 12 }}>
-                  Latest payment attempt failed: {activeCheckoutSession.lastError}
+                  Latest payment attempt failed:{" "}
+                  {activeCheckoutSession.lastError}
                 </p>
               ) : null}
-              <p className="muted" style={{ marginTop: 10, wordBreak: "break-all" }}>
+              <p
+                className="muted"
+                style={{ marginTop: 10, wordBreak: "break-all" }}
+              >
                 Share link: {activeCheckoutSession.checkoutUrl}
               </p>
             </div>
           ) : latestCheckoutSession ? (
             <div style={{ marginTop: 12 }}>
               <p className="muted" style={{ margin: 0 }}>
-                Latest checkout status: {formatLabel(latestCheckoutSession.status)}
+                Latest checkout status:{" "}
+                {formatLabel(latestCheckoutSession.status)}
               </p>
               {latestCheckoutSession.lastError ? (
                 <p className="form-status" style={{ marginTop: 12 }}>
-                  Latest payment attempt failed: {latestCheckoutSession.lastError}
+                  Latest payment attempt failed:{" "}
+                  {latestCheckoutSession.lastError}
                 </p>
               ) : latestCheckoutSession.status === "EXPIRED" ? (
                 <p className="form-status" style={{ marginTop: 12 }}>
-                  The last hosted pay link expired before the customer completed payment.
+                  The last hosted pay link expired before the customer completed
+                  payment.
                 </p>
               ) : latestCheckoutSession.status === "CANCELED" ? (
                 <p className="form-status" style={{ marginTop: 12 }}>
-                  The last hosted pay link was replaced. Generate a fresh link before resending the invoice.
+                  The last hosted pay link was replaced. Generate a fresh link
+                  before resending the invoice.
                 </p>
               ) : null}
               {latestCheckoutSession.completedAt ? (
@@ -1489,7 +1560,10 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                   Completed {formatDateTime(latestCheckoutSession.completedAt)}
                 </p>
               ) : null}
-              <form action={generateInvoicePayLinkAction} style={{ marginTop: 12 }}>
+              <form
+                action={generateInvoicePayLinkAction}
+                style={{ marginTop: 12 }}
+              >
                 <input type="hidden" name="invoiceId" value={invoice.id} />
                 <input type="hidden" name="orgId" value={scope.orgId} />
                 <input type="hidden" name="returnPath" value={invoicePath} />
@@ -1540,7 +1614,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
           ) : null}
         </article>
 
-        <article className="card">
+        <article id="record-payment" className="card" style={{ scrollMarginTop: 96 }}>
           <h2>Record Manual Payment</h2>
           <p className="muted" style={{ marginTop: 6 }}>
             The fastest live path for contractors: record cash, check, card
@@ -1592,9 +1666,9 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                 placeholder="Received after completion walkthrough."
               />
             </label>
-            <button className="btn primary" type="submit">
+            <PendingSubmitButton pendingLabel="Recording payment…">
               Record Manual Payment
-            </button>
+            </PendingSubmitButton>
           </form>
 
           {saved === "payment" ? (
@@ -1625,7 +1699,9 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                 </div>
                 <div className="dashboard-stat-tile">
                   <span>Auto Sent</span>
-                  <strong>{collectionActivitySummary.automatedSentCount}</strong>
+                  <strong>
+                    {collectionActivitySummary.automatedSentCount}
+                  </strong>
                 </div>
                 <div className="dashboard-stat-tile">
                   <span>Skipped</span>
@@ -1639,7 +1715,9 @@ export default async function InvoiceDetailPage(props: RouteParams) {
               {collectionActivitySummary.lastAttemptAt ? (
                 <p className="muted" style={{ marginTop: 10 }}>
                   Latest activity:{" "}
-                  {formatLabel(collectionActivitySummary.lastAttemptSource || "MANUAL")}{" "}
+                  {formatLabel(
+                    collectionActivitySummary.lastAttemptSource || "MANUAL",
+                  )}{" "}
                   {formatLabel(
                     collectionActivitySummary.lastAttemptOutcome || "SENT",
                   ).toLowerCase()}{" "}
@@ -1669,10 +1747,11 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                       const queueStageLabel = formatCollectionsQueueStageLabel(
                         metadata.queueStage,
                       );
-                      const detailSummary = formatCollectionAttemptDetailSummary({
-                        outcome: attempt.outcome,
-                        reason: attempt.reason,
-                      });
+                      const detailSummary =
+                        formatCollectionAttemptDetailSummary({
+                          outcome: attempt.outcome,
+                          reason: attempt.reason,
+                        });
 
                       return (
                         <tr key={attempt.id}>
@@ -1705,7 +1784,9 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                                   <span className="badge">Fresh Pay Link</span>
                                 ) : null}
                                 {metadata.payLinkIncluded === true ? (
-                                  <span className="badge">Pay Link Included</span>
+                                  <span className="badge">
+                                    Pay Link Included
+                                  </span>
                                 ) : metadata.payLinkIncluded === false &&
                                   attempt.outcome === "SENT" ? (
                                   <span className="badge">PDF Only</span>
@@ -1717,7 +1798,9 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                                 ) : null}
                                 {metadata.route ===
                                 "/api/cron/invoice-collections" ? (
-                                  <span className="muted">Collections Cron</span>
+                                  <span className="muted">
+                                    Collections Cron
+                                  </span>
                                 ) : null}
                               </div>
                             </div>

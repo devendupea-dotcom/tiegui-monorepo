@@ -206,3 +206,49 @@ test("manual SMS idempotency replay avoids unique-violation transaction aborts",
   assert.equal(result.httpStatus, 200);
   assert.equal(result.body.message.id, "message_existing");
 });
+
+test("an ambiguous error after a provider attempt does not resend on replay", async () => {
+  const client = createReceiptClient();
+  const providerAttempts = [];
+  const attempt = async () => {
+    providerAttempts.push("synthetic provider request");
+    throw new Error("confirmation write failed after provider request");
+  };
+
+  // The transport may return an uncertain response or throw; it must retain
+  // the claim so a replay cannot trigger a second (potentially billable) send.
+  await runSmsMutation(client, "uncertain-key", attempt).catch(() => {});
+  const replay = await runSmsMutation(client, "uncertain-key", attempt);
+
+  assert.deepEqual(providerAttempts, ["synthetic provider request"]);
+  assert.equal(replay.body.ok, false);
+});
+
+test("same-key replay cannot send again if the receipt completion write fails", async () => {
+  const backingClient = createReceiptClient();
+  const client = {
+    $transaction(callback) {
+      return backingClient.$transaction((tx) =>
+        callback({
+          clientMutationReceipt: {
+            ...tx.clientMutationReceipt,
+            async update() {
+              throw new Error("simulated receipt writer outage");
+            },
+          },
+        }),
+      );
+    },
+  };
+  let providerAttempts = 0;
+  const attempt = async () => {
+    providerAttempts += 1;
+    return { httpStatus: 200, body: { ok: true, message: { id: "synthetic-message" } } };
+  };
+
+  await runSmsMutation(client, "receipt-write-failed", attempt).catch(() => {});
+  const replay = await runSmsMutation(client, "receipt-write-failed", attempt);
+
+  assert.equal(providerAttempts, 1);
+  assert.equal(replay.body.ok, false);
+});

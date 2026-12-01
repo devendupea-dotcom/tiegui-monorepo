@@ -16,6 +16,7 @@ import {
   updateContractProject,
 } from "@/lib/contract-projects";
 import { prisma } from "@/lib/prisma";
+import { normalizeEnvValue } from "@/lib/env";
 import {
   getParam,
   requireAppOrgActor,
@@ -23,6 +24,7 @@ import {
   withOrgQuery,
 } from "../_lib/portal-scope";
 import { requireAppPageViewer } from "../_lib/portal-viewer";
+import EndeavorDesk from "./endeavor-desk";
 import BuyerProjectTrackingLinkButton from "./buyer-project-tracking-link-button";
 
 export const dynamic = "force-dynamic";
@@ -70,7 +72,9 @@ async function saveContractProject(formData: FormData) {
   "use server";
 
   const orgId = String(formData.get("orgId") || "").trim();
-  const contractProjectId = String(formData.get("contractProjectId") || "").trim();
+  const contractProjectId = String(
+    formData.get("contractProjectId") || "",
+  ).trim();
   const actor = await requireAppOrgActor("/app/builder", orgId);
 
   if (!actor.internalUser && actor.calendarAccessRole === "READ_ONLY") {
@@ -96,12 +100,18 @@ async function saveBuyerProjectCustomerUpdate(formData: FormData) {
 
   const orgId = String(formData.get("orgId") || "").trim();
   const buyerProjectId = String(formData.get("buyerProjectId") || "").trim();
-  const buyerNextStep = String(formData.get("buyerNextStep") || "").trim().slice(0, 700);
-  const publicNotes = String(formData.get("publicNotes") || "").trim().slice(0, 1200);
+  const buyerNextStep = String(formData.get("buyerNextStep") || "")
+    .trim()
+    .slice(0, 700);
+  const publicNotes = String(formData.get("publicNotes") || "")
+    .trim()
+    .slice(0, 1200);
   const actor = await requireAppOrgActor("/app/builder", orgId);
 
   if (!actor.internalUser && actor.calendarAccessRole === "READ_ONLY") {
-    throw new Error("Read-only users cannot update customer-facing project notes.");
+    throw new Error(
+      "Read-only users cannot update customer-facing project notes.",
+    );
   }
 
   const updated = await prisma.buyerProject.updateMany({
@@ -122,14 +132,17 @@ async function saveBuyerProjectCustomerUpdate(formData: FormData) {
   revalidatePath("/app/builder");
 }
 
-export default async function BuilderPortalPage({ searchParams }: BuilderPageProps) {
+export default async function BuilderPortalPage({
+  searchParams,
+}: BuilderPageProps) {
   const params = await searchParams;
+  const projectSearch = getParam(params?.projectSearch).trim().slice(0, 100);
   const requestedOrgId = getParam(params?.orgId);
   const scope = await resolveAppScope({
     nextPath: "/app/builder",
     requestedOrgId,
   });
-  await requireAppPageViewer({
+  const viewer = await requireAppPageViewer({
     nextPath: "/app/builder",
     orgId: scope.orgId,
   });
@@ -166,7 +179,9 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
     prisma.job.count({
       where: {
         orgId: scope.orgId,
-        status: { in: ["DRAFT", "ESTIMATING", "SCHEDULED", "IN_PROGRESS", "ON_HOLD"] },
+        status: {
+          in: ["DRAFT", "ESTIMATING", "SCHEDULED", "IN_PROGRESS", "ON_HOLD"],
+        },
       },
     }),
     prisma.jobTrackingLink.count({
@@ -189,9 +204,24 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
       },
     }),
     prisma.buyerProject.findMany({
-      where: { orgId: scope.orgId },
+      where: {
+        orgId: scope.orgId,
+        ...(projectSearch
+          ? {
+              OR: [
+                { buyerName: { contains: projectSearch, mode: "insensitive" } },
+                {
+                  projectName: { contains: projectSearch, mode: "insensitive" },
+                },
+                { email: { contains: projectSearch, mode: "insensitive" } },
+                { buildCity: { contains: projectSearch, mode: "insensitive" } },
+                { buildZip: { startsWith: projectSearch } },
+              ],
+            }
+          : {}),
+      },
       orderBy: { updatedAt: "desc" },
-      take: 6,
+      take: projectSearch ? 24 : 6,
       select: {
         id: true,
         projectName: true,
@@ -231,14 +261,14 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
         changeOrderStatus: true,
         paymentStatus: true,
         contractDocumentUrl: true,
-          contractDocumentLabel: true,
-          depositDueCents: true,
-          depositPaidAt: true,
-          contractSignedAt: true,
-          activeStartedAt: true,
-          completedAt: true,
-          internalNextStep: true,
-          updatedAt: true,
+        contractDocumentLabel: true,
+        depositDueCents: true,
+        depositPaidAt: true,
+        contractSignedAt: true,
+        activeStartedAt: true,
+        completedAt: true,
+        internalNextStep: true,
+        updatedAt: true,
         buyerProject: {
           select: {
             id: true,
@@ -262,6 +292,9 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
       },
     }),
   ]);
+
+  const showEndeavorDesk = scope.orgId === normalizeEnvValue(process.env.ENDEAVOR_ORG_ID) &&
+    (viewer.internalUser || ["OWNER", "ADMIN"].includes(viewer.calendarAccessRole));
 
   const cards = [
     {
@@ -292,6 +325,10 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
 
   return (
     <section className="stack-page">
+      {showEndeavorDesk ? (
+        <EndeavorDesk orgId={scope.orgId} orgName={organization.name} internalUser={scope.internalUser} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} />
+      ) : (
+      <>
       <div className="dashboard-hero">
         <div>
           <p className="section-kicker">Builder Portal</p>
@@ -302,10 +339,24 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
           </p>
         </div>
         <div className="portal-empty-actions">
-          <Link className="btn primary" href={withOrgQuery("/app/jobs?openOnly=1", scope.orgId, scope.internalUser)}>
+          <Link
+            className="btn primary"
+            href={withOrgQuery(
+              "/app/jobs?openOnly=1",
+              scope.orgId,
+              scope.internalUser,
+            )}
+          >
             Work Buyers
           </Link>
-          <Link className="btn secondary" href={withOrgQuery("/app/jobs/records", scope.orgId, scope.internalUser)}>
+          <Link
+            className="btn secondary"
+            href={withOrgQuery(
+              "/app/jobs/records",
+              scope.orgId,
+              scope.internalUser,
+            )}
+          >
             View Builds
           </Link>
         </div>
@@ -334,7 +385,9 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
         </article>
       </div>
 
-      <article className="card">
+      </>
+      )}
+      <article className="card" id="dealer-contracts">
         <div className="invoice-header-row">
           <div className="stack-cell">
             <strong>Endeavor Contract Projects</strong>
@@ -344,7 +397,14 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
               context that came from the Endeavor website.
             </p>
           </div>
-          <Link className="btn secondary" href={withOrgQuery("/app/estimates", scope.orgId, scope.internalUser)}>
+          <Link
+            className="btn secondary"
+            href={withOrgQuery(
+              "/app/estimates",
+              scope.orgId,
+              scope.internalUser,
+            )}
+          >
             Manage Changes
           </Link>
         </div>
@@ -357,34 +417,46 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                   <div className="invoice-header-row">
                     <div className="stack-cell">
                       <span className="badge status-running">
-                        {formatContractProjectStatusLabel(contract.contractStatus)}
+                        {formatContractProjectStatusLabel(
+                          contract.contractStatus,
+                        )}
                       </span>
                       <strong>{contract.buyerProject.projectName}</strong>
                       <span className="muted">
-                        {formatBuyerProjectTypeLabel(contract.buyerProject.projectType)}
-                        {contract.buyerProject.smsOptIn ? " | SMS opted in" : ""}
+                        {formatBuyerProjectTypeLabel(
+                          contract.buyerProject.projectType,
+                        )}
+                        {contract.buyerProject.smsOptIn
+                          ? " | SMS opted in"
+                          : ""}
                       </span>
                     </div>
                     <div className="portal-empty-actions">
-                      <BuyerProjectTrackingLinkButton buyerProjectId={contract.buyerProject.id} />
+                      <BuyerProjectTrackingLinkButton
+                        buyerProjectId={contract.buyerProject.id}
+                      />
                       {contract.buyerProject.leadId ? (
                         <>
-                        <Link
-                          className="btn secondary"
-                          href={withOrgQuery(
-                            `/app/inbox?leadId=${encodeURIComponent(contract.buyerProject.leadId)}`,
-                            scope.orgId,
-                            scope.internalUser,
-                          )}
-                        >
-                          Open Twilio Thread
-                        </Link>
-                        <Link
-                          className="btn secondary"
-                          href={withOrgQuery(`/app/jobs/${contract.buyerProject.leadId}`, scope.orgId, scope.internalUser)}
-                        >
-                          Open Lead
-                        </Link>
+                          <Link
+                            className="btn secondary"
+                            href={withOrgQuery(
+                              `/app/inbox?leadId=${encodeURIComponent(contract.buyerProject.leadId)}`,
+                              scope.orgId,
+                              scope.internalUser,
+                            )}
+                          >
+                            Open Twilio Thread
+                          </Link>
+                          <Link
+                            className="btn secondary"
+                            href={withOrgQuery(
+                              `/app/jobs/${contract.buyerProject.leadId}`,
+                              scope.orgId,
+                              scope.internalUser,
+                            )}
+                          >
+                            Open Lead
+                          </Link>
                         </>
                       ) : null}
                     </div>
@@ -395,29 +467,58 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                       <span className="muted">Contract</span>
                       <strong>
                         {contract.contractDocumentUrl ? (
-                          <a href={contract.contractDocumentUrl} target="_blank" rel="noreferrer">
+                          <a
+                            href={contract.contractDocumentUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
                             {contract.contractDocumentLabel || "Open Contract"}
                           </a>
                         ) : (
                           "Document link pending"
                         )}
                       </strong>
-                      <span>{contract.contractSignedAt ? "Signed" : "Signature pending"}</span>
+                      <span>
+                        {contract.contractSignedAt
+                          ? "Signed"
+                          : "Signature pending"}
+                      </span>
                     </div>
                     <div className="stack-cell">
                       <span className="muted">Deposit / Payments</span>
-                      <strong>{formatPaymentMilestoneStatusLabel(contract.paymentStatus)}</strong>
-                      <span>{formatCurrencyFromCents(contract.depositDueCents)}</span>
-                      <span>{contract.depositPaidAt ? "Deposit received" : "Deposit not marked paid"}</span>
+                      <strong>
+                        {formatPaymentMilestoneStatusLabel(
+                          contract.paymentStatus,
+                        )}
+                      </strong>
+                      <span>
+                        {formatCurrencyFromCents(contract.depositDueCents)}
+                      </span>
+                      <span>
+                        {contract.depositPaidAt
+                          ? "Deposit received"
+                          : "Deposit not marked paid"}
+                      </span>
                     </div>
                     <div className="stack-cell">
                       <span className="muted">Estimates</span>
-                      <strong>{formatChangeOrderStatusLabel(contract.changeOrderStatus)}</strong>
-                      <span>{contract.activeStartedAt ? "Active build started" : "Awaiting active build start"}</span>
+                      <strong>
+                        {formatChangeOrderStatusLabel(
+                          contract.changeOrderStatus,
+                        )}
+                      </strong>
+                      <span>
+                        {contract.activeStartedAt
+                          ? "Active build started"
+                          : "Awaiting active build start"}
+                      </span>
                     </div>
                     <div className="stack-cell">
                       <span className="muted">Selected Home</span>
-                      <strong>{contract.buyerProject.selectedHomeTitle || "Home to confirm"}</strong>
+                      <strong>
+                        {contract.buyerProject.selectedHomeTitle ||
+                          "Home to confirm"}
+                      </strong>
                       <span>
                         {contract.buyerProject.selectedHomeType ||
                           contract.buyerProject.selectedHomePriceLabel ||
@@ -426,20 +527,42 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                     </div>
                     <div className="stack-cell">
                       <span className="muted">Buyer Journey</span>
-                      <strong>{formatBuyerProjectStageLabel(contract.buyerProject.currentStage)}</strong>
-                      <span>{contract.buyerProject.budgetRange || "Budget pending"}</span>
-                      <span>{contract.buyerProject.financingStatus || "Financing pending"}</span>
-                      <span>{contract.buyerProject.landStatus || "Land status pending"}</span>
+                      <strong>
+                        {formatBuyerProjectStageLabel(
+                          contract.buyerProject.currentStage,
+                        )}
+                      </strong>
+                      <span>
+                        {contract.buyerProject.budgetRange || "Budget pending"}
+                      </span>
+                      <span>
+                        {contract.buyerProject.financingStatus ||
+                          "Financing pending"}
+                      </span>
+                      <span>
+                        {contract.buyerProject.landStatus ||
+                          "Land status pending"}
+                      </span>
                     </div>
                   </div>
 
-                  <form action={saveContractProject} className="estimate-share-section">
+                  <form
+                    action={saveContractProject}
+                    className="estimate-share-section"
+                  >
                     <input type="hidden" name="orgId" value={scope.orgId} />
-                    <input type="hidden" name="contractProjectId" value={contract.id} />
+                    <input
+                      type="hidden"
+                      name="contractProjectId"
+                      value={contract.id}
+                    />
                     <div className="estimate-share-meta-grid">
                       <label className="stack-cell">
                         <span className="muted">Contract Status</span>
-                        <select name="contractStatus" defaultValue={contract.contractStatus}>
+                        <select
+                          name="contractStatus"
+                          defaultValue={contract.contractStatus}
+                        >
                           {contractProjectStatusOptions.map((status) => (
                             <option key={status} value={status}>
                               {formatContractProjectStatusLabel(status)}
@@ -449,7 +572,10 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                       </label>
                       <label className="stack-cell">
                         <span className="muted">Payment Status</span>
-                        <select name="paymentStatus" defaultValue={contract.paymentStatus}>
+                        <select
+                          name="paymentStatus"
+                          defaultValue={contract.paymentStatus}
+                        >
                           {paymentMilestoneStatusOptions.map((status) => (
                             <option key={status} value={status}>
                               {formatPaymentMilestoneStatusLabel(status)}
@@ -459,7 +585,10 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                       </label>
                       <label className="stack-cell">
                         <span className="muted">Change Order Status</span>
-                        <select name="changeOrderStatus" defaultValue={contract.changeOrderStatus}>
+                        <select
+                          name="changeOrderStatus"
+                          defaultValue={contract.changeOrderStatus}
+                        >
                           {changeOrderStatusOptions.map((status) => (
                             <option key={status} value={status}>
                               {formatChangeOrderStatusLabel(status)}
@@ -491,7 +620,11 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                           name="depositDueDollars"
                           type="text"
                           inputMode="decimal"
-                          defaultValue={contract.depositDueCents === null ? "" : String(contract.depositDueCents / 100)}
+                          defaultValue={
+                            contract.depositDueCents === null
+                              ? ""
+                              : String(contract.depositDueCents / 100)
+                          }
                           placeholder="$5,000"
                         />
                       </label>
@@ -501,9 +634,16 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                     </button>
                   </form>
 
-                  <form action={saveBuyerProjectCustomerUpdate} className="estimate-share-section">
+                  <form
+                    action={saveBuyerProjectCustomerUpdate}
+                    className="estimate-share-section"
+                  >
                     <input type="hidden" name="orgId" value={scope.orgId} />
-                    <input type="hidden" name="buyerProjectId" value={contract.buyerProject.id} />
+                    <input
+                      type="hidden"
+                      name="buyerProjectId"
+                      value={contract.buyerProject.id}
+                    />
                     <label className="stack-cell">
                       <span className="muted">Customer Next Step</span>
                       <textarea
@@ -545,7 +685,7 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
         )}
       </article>
 
-      <article className="card">
+      <article className="card" id="buyer-projects">
         <div className="invoice-header-row">
           <div className="stack-cell">
             <strong>Endeavor Buyer Projects</strong>
@@ -555,11 +695,35 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
               journey stage already attached.
             </p>
           </div>
-          <Link className="btn secondary" href={withOrgQuery("/app/jobs", scope.orgId, scope.internalUser)}>
+          <Link
+            className="btn secondary"
+            href={withOrgQuery("/app/jobs", scope.orgId, scope.internalUser)}
+          >
             Work Pipeline
           </Link>
         </div>
 
+        <form
+          className="lead-search-row"
+          action={showEndeavorDesk ? "/app/builder/workboard" : "/app/builder#buyer-projects"}
+          method="get"
+        >
+          {scope.internalUser ? (
+            <input type="hidden" name="orgId" value={scope.orgId} />
+          ) : null}
+          {showEndeavorDesk ? <input type="hidden" name="view" value="any" /> : null}
+          <input
+            name={showEndeavorDesk ? "q" : "projectSearch"}
+            type="search"
+            aria-label="Find a buyer project"
+            placeholder={showEndeavorDesk ? "Buyer, email, model, city or ZIP" : "Buyer, email, build city or ZIP"}
+            defaultValue={projectSearch}
+            maxLength={100}
+          />
+          <button className="btn primary" type="submit">
+            Find project
+          </button>
+        </form>
         {recentBuyerProjects.length > 0 ? (
           <div className="grid two-col">
             {recentBuyerProjects.map((project) => (
@@ -577,15 +741,38 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                       </span>
                     </div>
                     <div className="portal-empty-actions">
-                      <BuyerProjectTrackingLinkButton buyerProjectId={project.id} />
+                      <Link
+                        className="btn primary"
+                        href={withOrgQuery(
+                          `/app/builder/projects/${project.id}`,
+                          scope.orgId,
+                          scope.internalUser,
+                        )}
+                      >
+                        Open project journey
+                      </Link>
+                      <BuyerProjectTrackingLinkButton
+                        buyerProjectId={project.id}
+                      />
                       {project.contractProject ? (
                         <span className="badge status-running">
-                          Contract: {formatContractProjectStatusLabel(project.contractProject.contractStatus)}
+                          Contract:{" "}
+                          {formatContractProjectStatusLabel(
+                            project.contractProject.contractStatus,
+                          )}
                         </span>
                       ) : (
                         <form action={startContractProject}>
-                          <input type="hidden" name="orgId" value={scope.orgId} />
-                          <input type="hidden" name="buyerProjectId" value={project.id} />
+                          <input
+                            type="hidden"
+                            name="orgId"
+                            value={scope.orgId}
+                          />
+                          <input
+                            type="hidden"
+                            name="buyerProjectId"
+                            value={project.id}
+                          />
                           <button className="btn primary" type="submit">
                             Start Contract
                           </button>
@@ -605,7 +792,11 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                           </Link>
                           <Link
                             className="btn secondary"
-                            href={withOrgQuery(`/app/jobs/${project.leadId}`, scope.orgId, scope.internalUser)}
+                            href={withOrgQuery(
+                              `/app/jobs/${project.leadId}`,
+                              scope.orgId,
+                              scope.internalUser,
+                            )}
                           >
                             Open Lead
                           </Link>
@@ -622,13 +813,21 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                     </div>
                     <div className="stack-cell">
                       <span className="muted">Selected Home</span>
-                      <strong>{project.selectedHomeTitle || "Home to confirm"}</strong>
-                      <span>{project.selectedHomeType || project.selectedHomePriceLabel || "Context pending"}</span>
+                      <strong>
+                        {project.selectedHomeTitle || "Home to confirm"}
+                      </strong>
+                      <span>
+                        {project.selectedHomeType ||
+                          project.selectedHomePriceLabel ||
+                          "Context pending"}
+                      </span>
                     </div>
                     <div className="stack-cell">
                       <span className="muted">Budget / Site</span>
                       <strong>{project.budgetRange || "Budget pending"}</strong>
-                      <span>{project.financingStatus || "Financing pending"}</span>
+                      <span>
+                        {project.financingStatus || "Financing pending"}
+                      </span>
                       <span>{project.landStatus || "Land status pending"}</span>
                     </div>
                   </div>
@@ -637,9 +836,16 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
                     <p className="muted">{project.buyerNextStep}</p>
                   ) : null}
 
-                  <form action={saveBuyerProjectCustomerUpdate} className="estimate-share-section">
+                  <form
+                    action={saveBuyerProjectCustomerUpdate}
+                    className="estimate-share-section"
+                  >
                     <input type="hidden" name="orgId" value={scope.orgId} />
-                    <input type="hidden" name="buyerProjectId" value={project.id} />
+                    <input
+                      type="hidden"
+                      name="buyerProjectId"
+                      value={project.id}
+                    />
                     <label className="stack-cell">
                       <span className="muted">Customer Next Step</span>
                       <textarea
@@ -668,7 +874,11 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
           </div>
         ) : (
           <div className="portal-empty-state">
-            <strong>No buyer projects yet.</strong>
+            <strong>
+              {projectSearch
+                ? "No matching projects."
+                : "No buyer projects yet."}
+            </strong>
             <p className="muted">
               New Endeavor website inquiries will create buyer projects here
               automatically once the website lead source is connected.
@@ -677,6 +887,8 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
         )}
       </article>
 
+      {!showEndeavorDesk ? (
+      <>
       <div className="grid two-col">
         {cards.map((card) => (
           <article key={card.href} className="card">
@@ -684,7 +896,10 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
               <strong>{card.title}</strong>
               <p className="muted">{card.body}</p>
             </div>
-            <Link className="btn secondary" href={withOrgQuery(card.href, scope.orgId, scope.internalUser)}>
+            <Link
+              className="btn secondary"
+              href={withOrgQuery(card.href, scope.orgId, scope.internalUser)}
+            >
               {card.action}
             </Link>
           </article>
@@ -699,14 +914,24 @@ export default async function BuilderPortalPage({ searchParams }: BuilderPagePro
               For v1, Endeavor can generate secure private tracking links from
               each build project and send them by SMS. Customer account records
               are isolated in the data model so a later buyer login on the
-              Endeavor site can be added without exposing the internal workspace.
+              Endeavor site can be added without exposing the internal
+              workspace.
             </p>
           </div>
-          <Link className="btn primary" href={withOrgQuery("/app/dispatch", scope.orgId, scope.internalUser)}>
+          <Link
+            className="btn primary"
+            href={withOrgQuery(
+              "/app/dispatch",
+              scope.orgId,
+              scope.internalUser,
+            )}
+          >
             Generate Links
           </Link>
         </div>
       </article>
+      </>
+      ) : null}
     </section>
   );
 }

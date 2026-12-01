@@ -1,470 +1,308 @@
-import Link from "next/link";
-import type { LeadSourceChannel } from "@prisma/client";
+import { resolveDirectionsAddress } from "@/lib/lead-location";
+import { selectWorkdayFocus } from "@/lib/workday-focus";
+import { loadTodayAttention } from "@/lib/today-attention";
+import type { Prisma } from "@prisma/client";
 import {
-  DEFAULT_CALENDAR_TIMEZONE,
-  addDaysToDateKey,
-  formatDateTimeForDisplay,
+  ensureTimeZone,
   getUtcRangeForDate,
   localDateFromUtc,
-  startOfTimeZoneDay,
+  formatDateTimeForDisplay,
 } from "@/lib/calendar/dates";
-import type { AnalyticsViewer } from "@/lib/portal-analytics";
 import { getRequestLocale, getRequestTranslator } from "@/lib/i18n";
 import { translateStatusLabel } from "@/lib/i18n-labels";
 import { formatCurrency, formatInvoiceNumber } from "@/lib/invoices";
-import { getPortalSummaryMetrics } from "@/lib/portal-analytics";
 import { prisma } from "@/lib/prisma";
 import type { AppScope } from "./_lib/portal-scope";
 import { withOrgQuery } from "./_lib/portal-scope";
-import { PanelCard, StatusPill } from "./dashboard-ui";
-import WorkflowGuidanceCard from "./workflow-guidance-card";
+import OwnerTodayView, { type OwnerTodayProps } from "./owner-today-view";
+import "./today.css";
 
-type OwnerCommandCenterProps = {
+export default async function OwnerCommandCenter({
+  scope,
+}: {
   scope: AppScope;
-  viewer: AnalyticsViewer;
-};
-
-type DashboardTranslator = Awaited<ReturnType<typeof getRequestTranslator>>;
-
-function sourceLabel(channel: LeadSourceChannel, t: DashboardTranslator): string {
-  switch (channel) {
-    case "GOOGLE_ADS":
-      return t("dashboard.owner.sources.google");
-    case "META_ADS":
-      return t("dashboard.owner.sources.meta");
-    case "ORGANIC":
-    case "REFERRAL":
-      return t("dashboard.owner.sources.direct");
-    case "OTHER":
-    default:
-      return t("dashboard.owner.sources.other");
-  }
-}
-
-function formatDateLabel(value: Date, locale: string): string {
-  return formatDateTimeForDisplay(value, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }, { locale });
-}
-
-function formatTimeLabel(value: Date, locale: string): string {
-  return formatDateTimeForDisplay(value, {
-    weekday: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  }, { locale });
-}
-
-function sourceTone(channel: LeadSourceChannel) {
-  switch (channel) {
-    case "GOOGLE_ADS":
-      return "accent" as const;
-    case "META_ADS":
-      return "good" as const;
-    case "REFERRAL":
-      return "good" as const;
-    case "ORGANIC":
-      return "neutral" as const;
-    case "OTHER":
-    default:
-      return "warn" as const;
-  }
-}
-
-function statusTone(status: "ACTIVE" | "NEEDS_SETUP" | "CONNECTED" | "CONFIGURED" | "NOT_CONFIGURED") {
-  return status === "ACTIVE" || status === "CONNECTED" || status === "CONFIGURED" ? "good" : "warn";
-}
-
-export default async function OwnerCommandCenter({ scope, viewer }: OwnerCommandCenterProps) {
-  const t = await getRequestTranslator();
-  const locale = await getRequestLocale();
-  const now = new Date();
-  const nextWeek = getUtcRangeForDate({
-    date: addDaysToDateKey(localDateFromUtc(now, DEFAULT_CALENDAR_TIMEZONE), 7),
-    timeZone: DEFAULT_CALENDAR_TIMEZONE,
-  }).startUtc;
-  const summaryMonthPromise = getPortalSummaryMetrics({ viewer, range: "month" });
-  const summaryWeekPromise = getPortalSummaryMetrics({ viewer, range: "7d" });
-
-  const [
-    summaryMonth,
-    summaryWeek,
-    newestLeads,
-    upcomingJobs,
-    reviewLeads,
-    recentFailedCollectionAttempts,
-  ] = await Promise.all([
-    summaryMonthPromise,
-    summaryWeekPromise,
-    prisma.lead.findMany({
-      where: {
-        orgId: scope.orgId,
-      },
-      orderBy: [{ createdAt: "desc" }],
-      take: 5,
-      select: {
-        id: true,
-        contactName: true,
-        businessName: true,
-        phoneE164: true,
-        city: true,
-        createdAt: true,
-        sourceChannel: true,
-      },
-    }),
-    prisma.event.findMany({
-      where: {
-        orgId: scope.orgId,
-        type: "JOB",
-        status: { not: "CANCELLED" },
-        startAt: {
-          gte: now,
-          lt: nextWeek,
-        },
-      },
-      orderBy: [{ startAt: "asc" }],
-      take: 5,
-      select: {
-        id: true,
-        startAt: true,
-        status: true,
-        addressLine: true,
-        customerName: true,
-        leadId: true,
-        lead: {
-          select: {
-            contactName: true,
-            businessName: true,
-            phoneE164: true,
-          },
-        },
-      },
-    }),
-    prisma.leadConversationState.findMany({
-      where: {
-        orgId: scope.orgId,
-        stage: "HUMAN_TAKEOVER",
-        stoppedAt: null,
-      },
-      orderBy: [{ updatedAt: "desc" }],
-      take: 5,
-      select: {
-        id: true,
-        updatedAt: true,
-        workSummary: true,
-        lastInboundAt: true,
-        lead: {
-          select: {
-            id: true,
-            contactName: true,
-            businessName: true,
-            phoneE164: true,
-            city: true,
-            messages: {
-              where: {
-                direction: "INBOUND",
-              },
-              orderBy: {
-                createdAt: "desc",
-              },
-              take: 1,
-              select: {
-                body: true,
-                createdAt: true,
-              },
-            },
-          },
-        },
-      },
-    }),
-    prisma.invoiceCollectionAttempt.findMany({
-      where: {
-        orgId: scope.orgId,
-        outcome: "FAILED",
-        createdAt: {
-          gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
-        },
-      },
-      select: {
-        id: true,
-        source: true,
-        reason: true,
-        createdAt: true,
-        invoice: {
-          select: {
-            id: true,
-            invoiceNumber: true,
-            balanceDue: true,
-            customer: {
-              select: {
-                name: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-      take: 4,
+}) {
+  const [t, locale, config] = await Promise.all([
+    getRequestTranslator(),
+    getRequestLocale(),
+    prisma.orgDashboardConfig.findUnique({
+      where: { orgId: scope.orgId },
+      select: { calendarTimezone: true },
     }),
   ]);
-
-  const inboxHref = withOrgQuery("/app/inbox", scope.orgId, scope.internalUser);
-  const quickLeadHref = withOrgQuery("/app?quickAdd=1", scope.orgId, scope.internalUser);
-  const addJobHref = withOrgQuery("/app/calendar?quickAction=schedule", scope.orgId, scope.internalUser);
-  const calendarHref = withOrgQuery("/app/calendar", scope.orgId, scope.internalUser);
-  const invoicesHref = withOrgQuery("/app/invoices", scope.orgId, scope.internalUser);
-  const settingsHref = withOrgQuery("/app/settings", scope.orgId, scope.internalUser);
-  const allSystemsReady =
-    summaryMonth.systemHealth.messaging === "ACTIVE" &&
-    summaryMonth.systemHealth.calendar === "CONNECTED" &&
-    summaryMonth.systemHealth.integrations === "CONFIGURED";
-  const reviewQueueCount = reviewLeads.length;
-  const todayLabel = formatDateTimeForDisplay(now, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  }, { locale });
-  const leadsWaitingCount = summaryWeek.newLeadsCount;
-  const activeJobsCount = summaryMonth.jobsThisWeekCount;
-  const queueSummary =
-    leadsWaitingCount === 0 && activeJobsCount === 0
-      ? t("dashboard.owner.queueSummaryClear")
-      : t("dashboard.owner.queueSummary", {
-          leadsCount: leadsWaitingCount,
-          jobsCount: activeJobsCount,
-        });
-
+  const now = new Date();
+  const timeZone = ensureTimeZone(config?.calendarTimezone);
+  const dateKey = localDateFromUtc(now, timeZone);
+  const day = getUtcRangeForDate({ date: dateKey, timeZone });
+  // Invoice due dates are date-only values stored at UTC midnight.
+  const invoiceDueBefore = new Date(`${dateKey}T00:00:00.000Z`);
+  const jobsWhere: Prisma.EventWhereInput = {
+    orgId: scope.orgId,
+    type: { in: ["JOB", "ESTIMATE"] },
+    status: { not: "CANCELLED" },
+    startAt: { gte: day.startUtc, lt: day.endUtc },
+  };
+  const overdueWhere: Prisma.InvoiceWhereInput = {
+    orgId: scope.orgId,
+    status: { in: ["SENT", "PARTIAL", "OVERDUE"] },
+    balanceDue: { gt: 0 },
+    dueDate: { lt: invoiceDueBefore },
+  };
+  const jobSelect = {
+    id: true, title: true, customerName: true, addressLine: true,
+    startAt: true, allDay: true, status: true, leadId: true, jobId: true,
+  } satisfies Prisma.EventSelect;
+  const [attention, jobCount, jobs, nextVisit, overdue, invoices] = await Promise.all([
+    loadTodayAttention(scope.orgId, now),
+    prisma.event.count({ where: jobsWhere }),
+    prisma.event.findMany({
+      where: jobsWhere,
+      orderBy: [{ startAt: "asc" }, { id: "asc" }],
+      take: 6,
+      select: jobSelect,
+    }),
+    prisma.event.findFirst({
+      where: {
+        ...jobsWhere,
+        allDay: false,
+        status: { notIn: ["CANCELLED", "COMPLETED", "NO_SHOW"] },
+        OR: [{ startAt: { gte: now } }, { endAt: { gt: now } }],
+      },
+      orderBy: [{ startAt: "asc" }, { id: "asc" }],
+      select: jobSelect,
+    }),
+    prisma.invoice.aggregate({
+      where: overdueWhere,
+      _sum: { balanceDue: true },
+      _count: true,
+    }),
+    prisma.invoice.findMany({
+      where: overdueWhere,
+      orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+      take: 3,
+      select: {
+        id: true,
+        invoiceNumber: true,
+        balanceDue: true,
+        dueDate: true,
+        customer: { select: { name: true } },
+      },
+    }),
+  ]);
+  const attentionCount = attention.count;
+  const leadRows = await prisma.lead.findMany({
+    where: {
+      orgId: scope.orgId,
+      id: { in: attention.preview.map((row) => row.id) },
+    },
+    select: {
+      id: true,
+      contactName: true,
+      businessName: true,
+      phoneE164: true,
+      city: true,
+      conversationState: { select: { stage: true, workSummary: true } },
+      messages: {
+        where: { direction: "INBOUND" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { body: true, createdAt: true },
+      },
+      calls: {
+        where: { direction: "INBOUND" },
+        orderBy: { startedAt: "desc" },
+        take: 1,
+        select: { status: true, startedAt: true },
+      },
+    },
+  });
+  const leads = attention.preview.flatMap((item) => {
+    const lead = leadRows.find((row) => row.id === item.id);
+    return lead
+      ? [{ ...lead, followUpStatus: item.status, activityAt: item.at }]
+      : [];
+  });
+  const href = (path: string) =>
+    withOrgQuery(path, scope.orgId, scope.internalUser);
+  const label = (key: Parameters<typeof t>[0]) => t(key);
+  const jobHref = (job: { jobId: string | null; leadId: string | null }) => job.jobId
+    ? href(`/app/jobs/records/${job.jobId}`)
+    : job.leadId ? href(`/app/jobs/${job.leadId}`) : href("/app/calendar");
+  const leadDestination = (lead: typeof leads[number]) => lead.followUpStatus === "needs_callback"
+    ? { actionLabel: t("dashboard.focus.moveCall"), actionHref: `tel:${lead.phoneE164}` }
+    : { actionLabel: t("dashboard.focus.reply"), actionHref: href(`/app/inbox?leadId=${encodeURIComponent(lead.id)}`) };
+  const timeLabel = (at: Date) =>
+    formatDateTimeForDisplay(at, { hour: "numeric", minute: "2-digit" }, { locale, timeZone });
+  const chosen = selectWorkdayFocus({
+    nowMs: now.getTime(), nextVisitStartMs: nextVisit?.startAt.getTime(),
+    hasLead: Boolean(leads[0]), hasOverdueInvoice: Boolean(invoices[0]),
+  });
+  let focus: OwnerTodayProps["focus"];
+  if (chosen === "visit" && nextVisit) {
+    const time = timeLabel(nextVisit.startAt);
+    focus = {
+      kind: "visit", eyebrow: t("dashboard.focus.moveVisit", { time }),
+      title: nextVisit.customerName || nextVisit.title,
+      detail: nextVisit.addressLine || t("dashboard.common.addressMissing"),
+      directionAddress: resolveDirectionsAddress(nextVisit.addressLine),
+      actionLabel: t("dashboard.focus.moveJob"), actionHref: jobHref(nextVisit),
+    };
+  } else if (chosen === "lead" && leads[0]) {
+    const lead = leads[0];
+    focus = {
+      kind: "lead", eyebrow: t("dashboard.focus.moveFollowUp"),
+      title: lead.contactName || lead.businessName || lead.phoneE164,
+      detail: lead.followUpStatus === "needs_callback"
+        ? t("dashboard.focus.moveMissedCall")
+        : lead.followUpStatus === "waiting_reply"
+          ? t("dashboard.focus.moveWaiting")
+          : t("dashboard.focus.moveDue"),
+      ...leadDestination(lead),
+    };
+  } else if (chosen === "invoice" && invoices[0]) {
+    const invoice = invoices[0];
+    focus = {
+      kind: "invoice", eyebrow: t("dashboard.focus.overdue"),
+      title: invoice.customer.name,
+      detail: `${formatInvoiceNumber(invoice.invoiceNumber)} · ${formatCurrency(invoice.balanceDue)}`,
+      actionLabel: t("dashboard.focus.moveInvoice"), actionHref: href(`/app/invoices/${invoice.id}`),
+    };
+  } else {
+    focus = {
+      kind: "plan", eyebrow: t("dashboard.focus.movePlan"),
+      title: t("dashboard.focus.moveCaughtUp"), detail: t("dashboard.focus.moveCaughtUpBody"),
+      actionLabel: t("dashboard.focus.calendar"), actionHref: href("/app/calendar"),
+    };
+  }
   return (
-    <div className="dashboard-shell">
-      <section className="card dashboard-header">
-        <div className="dashboard-header-main">
-          <div className="dashboard-header-copy">
-            <h1>{todayLabel}</h1>
-            <p className="muted">{queueSummary}</p>
-          </div>
-          <div className="dashboard-actions">
-            <Link className="btn primary" href={quickLeadHref} prefetch={false}>
-              {t("dashboard.common.newLead")}
-            </Link>
-            <Link className="btn secondary" href={addJobHref} prefetch={false}>
-              {t("dashboard.common.addJob")}
-            </Link>
-            <Link className="btn secondary" href={inboxHref} prefetch={false}>
-              {t("dashboard.common.inbox")}
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <section className="dashboard-main-grid">
-        <div className="dashboard-stack">
-          <WorkflowGuidanceCard orgId={scope.orgId} internalUser={scope.internalUser} />
-
-          {reviewQueueCount > 0 ? (
-            <PanelCard
-              eyebrow={t("dashboard.owner.reviewQueue.eyebrow")}
-              title={t("dashboard.owner.reviewQueue.title", { count: reviewQueueCount })}
-              subtitle={t("dashboard.owner.reviewQueue.subtitle")}
-              actionHref={inboxHref}
-              actionLabel={t("dashboard.owner.reviewQueue.action")}
-            >
-              <ul className="dashboard-list">
-                {reviewLeads.map((state) => {
-                  const lead = state.lead;
-                  const leadLabel = lead.contactName || lead.businessName || lead.phoneE164;
-                  const latestInbound = lead.messages[0] || null;
-                  return (
-                    <li key={state.id} className="dashboard-list-row">
-                      <div className="dashboard-list-primary">
-                        <Link className="dashboard-list-link" href={withOrgQuery(`/app/jobs/${lead.id}?tab=messages`, scope.orgId, scope.internalUser)}>
-                          {leadLabel}
-                        </Link>
-                        <div className="dashboard-list-meta">
-                          <StatusPill tone="warn">{t("dashboard.owner.reviewQueue.status")}</StatusPill>
-                          <span>{state.workSummary || lead.city || lead.phoneE164}</span>
-                          <span>{latestInbound?.body || t("dashboard.owner.reviewQueue.noPreview")}</span>
-                        </div>
-                      </div>
-                      <span className="dashboard-list-time">
-                        {formatDateLabel(latestInbound?.createdAt || state.lastInboundAt || state.updatedAt, locale)}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </PanelCard>
-          ) : null}
-
-          <PanelCard
-            eyebrow={t("dashboard.owner.leadEngine.eyebrow")}
-            title={t("dashboard.owner.leadEngine.title")}
-            subtitle={t("dashboard.owner.leadEngine.subtitle")}
-            actionHref={inboxHref}
-            actionLabel={t("dashboard.owner.leadEngine.action")}
-          >
-            {newestLeads.length === 0 ? (
-              <div className="dashboard-empty-state">
-                <strong>{t("dashboard.owner.leadEngine.emptyTitle")}</strong>
-                <p className="muted">{t("dashboard.owner.leadEngine.emptyBody")}</p>
-                <div className="portal-empty-actions">
-                  <Link className="btn primary" href={quickLeadHref}>
-                    {t("dashboard.owner.leadEngine.emptyAction")}
-                  </Link>
-                </div>
-              </div>
-            ) : (
-              <ul className="dashboard-list">
-                {newestLeads.map((lead) => {
-                  const leadLabel = lead.contactName || lead.businessName || lead.phoneE164;
-                  return (
-                    <li key={lead.id} className="dashboard-list-row">
-                      <div className="dashboard-list-primary">
-                        <Link className="dashboard-list-link" href={withOrgQuery(`/app/jobs/${lead.id}?tab=messages`, scope.orgId, scope.internalUser)}>
-                          {leadLabel}
-                        </Link>
-                        <div className="dashboard-list-meta">
-                          <StatusPill tone={sourceTone(lead.sourceChannel)}>{sourceLabel(lead.sourceChannel, t)}</StatusPill>
-                          <span>{lead.city || lead.phoneE164}</span>
-                        </div>
-                      </div>
-                      <span className="dashboard-list-time">{formatDateLabel(lead.createdAt, locale)}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </PanelCard>
-
-          <PanelCard
-            eyebrow={t("dashboard.owner.jobsThisWeek.eyebrow")}
-            title={t("dashboard.owner.jobsThisWeek.title", { count: summaryMonth.jobsThisWeekCount })}
-            subtitle={t("dashboard.owner.jobsThisWeek.subtitle")}
-            actionHref={calendarHref}
-            actionLabel={t("dashboard.owner.jobsThisWeek.action")}
-          >
-            {upcomingJobs.length === 0 ? (
-              <div className="dashboard-empty-state">
-                <strong>{t("dashboard.owner.jobsThisWeek.emptyTitle")}</strong>
-                <p className="muted">{t("dashboard.owner.jobsThisWeek.emptyBody")}</p>
-                <div className="portal-empty-actions">
-                  <Link className="btn primary" href={addJobHref}>
-                    {t("dashboard.owner.jobsThisWeek.emptyAction")}
-                  </Link>
-                </div>
-              </div>
-            ) : (
-              <ul className="dashboard-list">
-                {upcomingJobs.map((job) => {
-                  const jobLabel =
-                    job.customerName
-                    || job.lead?.contactName
-                    || job.lead?.businessName
-                    || job.lead?.phoneE164
-                    || t("dashboard.common.scheduledJob");
-                  const targetHref = job.leadId
-                    ? withOrgQuery(`/app/jobs/${job.leadId}`, scope.orgId, scope.internalUser)
-                    : calendarHref;
-                  return (
-                    <li key={job.id} className="dashboard-list-row">
-                      <div className="dashboard-list-primary">
-                        <Link className="dashboard-list-link" href={targetHref}>
-                          {jobLabel}
-                        </Link>
-                        <div className="dashboard-list-meta">
-                          <StatusPill tone="neutral">{translateStatusLabel(job.status, t)}</StatusPill>
-                          <span>{job.addressLine || t("dashboard.common.addressMissing")}</span>
-                        </div>
-                      </div>
-                      <span className="dashboard-list-time">{formatTimeLabel(job.startAt, locale)}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </PanelCard>
-        </div>
-
-        <div className="dashboard-stack">
-          {!allSystemsReady ? (
-            <PanelCard
-              eyebrow={t("dashboard.owner.setup.eyebrow")}
-              title={t("dashboard.owner.setup.title")}
-              subtitle={t("dashboard.owner.setup.subtitle")}
-              actionHref={settingsHref}
-              actionLabel={t("dashboard.owner.setup.action")}
-            >
-              <div className="dashboard-status-list">
-                <div className="dashboard-status-row">
-                  <span>{t("dashboard.owner.setup.messaging")}</span>
-                  <StatusPill tone={statusTone(summaryMonth.systemHealth.messaging)}>
-                    {summaryMonth.systemHealth.messaging === "ACTIVE"
-                      ? t("dashboard.owner.setup.active")
-                      : t("dashboard.owner.setup.needsSetup")}
-                  </StatusPill>
-                </div>
-                <div className="dashboard-status-row">
-                  <span>{t("dashboard.owner.setup.calendar")}</span>
-                  <StatusPill tone={statusTone(summaryMonth.systemHealth.calendar)}>
-                    {summaryMonth.systemHealth.calendar === "CONNECTED"
-                      ? t("dashboard.owner.setup.connected")
-                      : t("dashboard.owner.setup.needsSetup")}
-                  </StatusPill>
-                </div>
-                <div className="dashboard-status-row">
-                  <span>{t("dashboard.owner.setup.integrations")}</span>
-                  <StatusPill tone={statusTone(summaryMonth.systemHealth.integrations)}>
-                    {summaryMonth.systemHealth.integrations === "CONFIGURED"
-                      ? t("dashboard.owner.setup.configured")
-                      : t("dashboard.owner.setup.needsSetup")}
-                  </StatusPill>
-                </div>
-              </div>
-            </PanelCard>
-          ) : null}
-
-          <PanelCard
-            eyebrow={t("dashboard.owner.collections.eyebrow")}
-            title={t("dashboard.owner.collections.title")}
-            subtitle={t("dashboard.owner.collections.subtitle")}
-            actionHref={invoicesHref}
-            actionLabel={t("dashboard.owner.collections.action")}
-          >
-            {recentFailedCollectionAttempts.length === 0 ? (
-              <div className="dashboard-empty-state">
-                <strong>{t("dashboard.owner.collections.emptyTitle")}</strong>
-                <p className="muted">{t("dashboard.owner.collections.emptyBody")}</p>
-              </div>
-            ) : (
-              <ul className="dashboard-list">
-                {recentFailedCollectionAttempts.map((attempt) => (
-                  <li key={attempt.id} className="dashboard-list-row">
-                    <div className="dashboard-list-primary">
-                      <Link
-                        className="dashboard-list-link"
-                        href={withOrgQuery(`/app/invoices/${attempt.invoice.id}`, scope.orgId, scope.internalUser)}
-                      >
-                        {formatInvoiceNumber(attempt.invoice.invoiceNumber)}
-                      </Link>
-                      <div className="dashboard-list-meta">
-                        <StatusPill tone="warn">{attempt.source}</StatusPill>
-                        <span>{attempt.invoice.customer.name}</span>
-                        <span>{formatCurrency(attempt.invoice.balanceDue)}</span>
-                        {attempt.reason ? <span>{attempt.reason}</span> : null}
-                      </div>
-                    </div>
-                    <span className="dashboard-list-time">{formatDateLabel(attempt.createdAt, locale)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </PanelCard>
-        </div>
-      </section>
-    </div>
+    <OwnerTodayView
+      orgName={scope.orgName}
+      focus={focus}
+      pipeline={{ label: t("jobs.queueTitle"), href: href("/app/jobs") }}
+      dateLabel={formatDateTimeForDisplay(
+        now,
+        { weekday: "long", month: "long", day: "numeric" },
+        { locale, timeZone },
+      )}
+      copy={{
+        title: label("dashboard.focus.title"),
+        subtitle: label("dashboard.focus.subtitle"),
+        attention: label("dashboard.focus.attention"),
+        attentionHint: label("dashboard.focus.attentionHint"),
+        schedule: label("dashboard.focus.schedule"),
+        nextStop: label("dashboard.focus.moveNextStop"),
+        nextMove: label("dashboard.focus.moveLabel"),
+        scheduleHint: label("dashboard.focus.scheduleHint"),
+        overdue: label("dashboard.focus.overdue"),
+        overdueHint: t("dashboard.focus.overdueHint", {
+          count: overdue._count,
+        }),
+        reply: label("dashboard.focus.reply"),
+        inbox: label("dashboard.focus.inbox"),
+        calendar: label("dashboard.focus.calendar"),
+        invoices: label("dashboard.focus.invoices"),
+        addJob: label("dashboard.focus.addJob"),
+        emptyAttention: label("dashboard.focus.emptyAttention"),
+        emptyAttentionBody: label("dashboard.focus.emptyAttentionBody"),
+        emptySchedule: label("dashboard.focus.emptySchedule"),
+        emptyScheduleBody: label("dashboard.focus.emptyScheduleBody"),
+        emptyPayments: label("dashboard.focus.emptyPayments"),
+        emptyPaymentsBody: label("dashboard.focus.emptyPaymentsBody"),
+        review: label("dashboard.focus.review"),
+        message: label("dashboard.focus.message"),
+        paymentAction: label("dashboard.focus.paymentAction"),
+        more: label("dashboard.focus.more"),
+        estimates: label("dashboard.focus.estimates"),
+        scanNotes: label("dashboard.focus.scanNotes"),
+        scanNotesHint: label("dashboard.focus.scanNotesHint"),
+        countShown: t("dashboard.focus.countShown", {
+          shown: leads.length,
+          count: attentionCount,
+        }),
+        jobsShown: t("dashboard.focus.countShown", {
+          shown: jobs.length,
+          count: jobCount,
+        }),
+      }}
+      counts={{
+        attention: attentionCount,
+        jobs: jobCount,
+        overdue: formatCurrency(overdue._sum.balanceDue ?? 0),
+      }}
+      links={{
+        inbox: href("/app/inbox"),
+        calendar: href("/app/calendar"),
+        invoices: href("/app/invoices"),
+        addJob: href("/app/calendar?quickAction=schedule"),
+        estimates: href("/app/estimates"),
+        fieldNotes: href("/app/field-notes"),
+      }}
+      leads={leads.map((lead) => ({
+        id: lead.id,
+        name: lead.contactName || lead.businessName || lead.phoneE164,
+        preview:
+          lead.calls[0] &&
+          (!lead.messages[0] ||
+            lead.calls[0].startedAt > lead.messages[0].createdAt)
+            ? `${translateStatusLabel(lead.calls[0].status, t)} · ${formatDateTimeForDisplay(lead.calls[0].startedAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, { locale, timeZone })}`
+            : lead.messages[0]?.body ||
+              lead.conversationState?.workSummary ||
+              lead.city ||
+              lead.phoneE164,
+        needsReview: lead.conversationState?.stage === "HUMAN_TAKEOVER",
+        ...leadDestination(lead),
+        statusLabel:
+          lead.followUpStatus === "needs_callback"
+            ? locale.startsWith("es")
+              ? "Necesita devolución de llamada"
+              : "Needs callback"
+            : lead.followUpStatus === "waiting_reply"
+              ? locale.startsWith("es")
+                ? "Cliente espera respuesta"
+                : "Customer waiting"
+              : locale.startsWith("es")
+                ? "Seguimiento pendiente"
+                : "Follow-up due",
+        activityLabel: lead.activityAt
+          ? formatDateTimeForDisplay(
+              lead.activityAt,
+              {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              },
+              { locale, timeZone },
+            )
+          : "",
+        href: href(`/app/inbox?leadId=${encodeURIComponent(lead.id)}`),
+      }))}
+      jobs={jobs.map((job) => ({
+        id: job.id,
+        name: job.customerName || job.title,
+        address: job.addressLine || t("dashboard.common.addressMissing"),
+        time: job.allDay
+          ? t("dashboard.focus.allDay")
+          : timeLabel(job.startAt),
+        status: translateStatusLabel(job.status, t),
+        complete: job.status === "COMPLETED",
+        isNext: job.id === nextVisit?.id,
+        href: jobHref(job),
+      }))}
+      invoices={invoices.map((invoice) => ({
+        id: invoice.id,
+        name: invoice.customer.name,
+        number: formatInvoiceNumber(invoice.invoiceNumber),
+        amount: formatCurrency(invoice.balanceDue),
+        due: t("dashboard.focus.due", {
+          date: formatDateTimeForDisplay(
+            invoice.dueDate,
+            { month: "short", day: "numeric" },
+            { locale, timeZone: "UTC" },
+          ),
+        }),
+        href: href(`/app/invoices/${invoice.id}`),
+      }))}
+    />
   );
 }

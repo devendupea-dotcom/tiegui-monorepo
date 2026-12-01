@@ -7,7 +7,7 @@ import {
   requireAppApiActor,
   resolveActorOrgId,
 } from "@/lib/app-api-permissions";
-import { listPurchaseOrders, savePurchaseOrder } from "@/lib/purchase-orders-store";
+import { listPurchaseOrders, listPurchaseOrderPage, savePurchaseOrder } from "@/lib/purchase-orders-store";
 import { purchaseOrderStatusOptions } from "@/lib/purchase-orders";
 import { capturePortalError } from "@/lib/telemetry";
 
@@ -43,19 +43,22 @@ export async function GET(req: Request) {
 
     assertOrgReadAccess(actor, orgId);
 
-    const orders = await listPurchaseOrders({
+    const filters = {
       orgId,
-      query: url.searchParams.get("q")?.trim() || "",
+      query: url.searchParams.get("q")?.trim().slice(0, 100) || "",
       status: isPurchaseOrderStatus(url.searchParams.get("status")?.trim().toUpperCase() || "")
         ? url.searchParams.get("status")?.trim().toUpperCase() || ""
         : "",
       jobId: url.searchParams.get("jobId")?.trim() || null,
-    });
-
-    return NextResponse.json({
-      ok: true,
-      purchaseOrders: orders,
-    });
+    };
+    const pageParam = url.searchParams.get("page");
+    if (pageParam !== null) {
+      if (!/^\d{1,8}$/.test(pageParam) || Number(pageParam) < 1) {
+        return NextResponse.json({ ok: false, error: "Invalid page." }, { status: 400 });
+      }
+      return NextResponse.json({ ok: true, ...(await listPurchaseOrderPage({ ...filters, page: Number(pageParam) })) });
+    }
+    return NextResponse.json({ ok: true, purchaseOrders: await listPurchaseOrders(filters) });
   } catch (error) {
     await capturePortalError(error, {
       route: "GET /api/purchase-orders",
@@ -65,8 +68,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load purchase orders.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load purchase orders." }, { status: 500 });
   }
 }
 

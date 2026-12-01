@@ -3,13 +3,20 @@ import "server-only";
 import { Buffer } from "node:buffer";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { PNG } from "pngjs";
-import { Prisma, type BillingInvoiceStatus, type InvoiceCollectionAttemptOutcome, type InvoiceCollectionAttemptSource, type InvoiceTerms } from "@prisma/client";
+import {
+  Prisma,
+  type BillingInvoiceStatus,
+  type InvoiceCollectionAttemptOutcome,
+  type InvoiceCollectionAttemptSource,
+  type InvoiceTerms,
+} from "@prisma/client";
 import { AppApiError } from "@/lib/app-api-permissions";
 import { formatDateTimeForDisplay } from "@/lib/calendar/dates";
 import { canSendInvoiceReminder } from "@/lib/invoice-collections";
 import { normalizeInvoiceTemplate } from "@/lib/invoice-template";
 import { buildInvoicePdfV2 } from "@/lib/invoice-pdf";
 import { sendEmail } from "@/lib/mailer";
+import { createInvoiceContractDeliveryLinks } from "@/lib/invoice-contract-store";
 import { prisma } from "@/lib/prisma";
 import { ensureInvoiceCheckoutSessionForInvoice } from "@/lib/stripe-invoice-payments";
 import { trackPortalEvent } from "@/lib/telemetry";
@@ -38,14 +45,21 @@ async function readObjectBodyToBuffer(body: unknown): Promise<Buffer | null> {
     return Buffer.from(body);
   }
 
-  if (typeof body === "object" && body && "transformToByteArray" in body && typeof body.transformToByteArray === "function") {
+  if (
+    typeof body === "object" &&
+    body &&
+    "transformToByteArray" in body &&
+    typeof body.transformToByteArray === "function"
+  ) {
     const bytes = await body.transformToByteArray();
     return Buffer.from(bytes);
   }
 
   if (typeof body === "object" && body && Symbol.asyncIterator in body) {
     const chunks: Buffer[] = [];
-    for await (const chunk of body as AsyncIterable<Uint8Array | Buffer | string>) {
+    for await (const chunk of body as AsyncIterable<
+      Uint8Array | Buffer | string
+    >) {
       if (typeof chunk === "string") {
         chunks.push(Buffer.from(chunk));
       } else if (Buffer.isBuffer(chunk)) {
@@ -86,12 +100,25 @@ async function normalizeInvoicePdfLogo(input: {
   try {
     const data = Buffer.from(input.data);
 
-    if (data.length >= 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
-      const normalized = Buffer.from(PNG.sync.write(PNG.sync.read(data, { checkCRC: false })));
+    if (
+      data.length >= 8 &&
+      data[0] === 0x89 &&
+      data[1] === 0x50 &&
+      data[2] === 0x4e &&
+      data[3] === 0x47
+    ) {
+      const normalized = Buffer.from(
+        PNG.sync.write(PNG.sync.read(data, { checkCRC: false })),
+      );
       return normalized.length > 0 ? { data: normalized, format: "png" } : null;
     }
 
-    if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+    if (
+      data.length >= 3 &&
+      data[0] === 0xff &&
+      data[1] === 0xd8 &&
+      data[2] === 0xff
+    ) {
       return { data, format: "jpg" };
     }
 
@@ -100,21 +127,27 @@ async function normalizeInvoicePdfLogo(input: {
       data.subarray(0, 4).toString("ascii") === "RIFF" &&
       data.subarray(8, 12).toString("ascii") === "WEBP"
     ) {
-      console.warn("Invoice PDF skipped org logo because WEBP is not supported by the PDF renderer.", {
+      console.warn(
+        "Invoice PDF skipped org logo because WEBP is not supported by the PDF renderer.",
+        {
+          invoiceId: input.invoiceId,
+          orgId: input.orgId,
+          logoPhotoId: input.logoPhotoId,
+          source: input.source,
+        },
+      );
+      return null;
+    }
+
+    console.warn(
+      "Invoice PDF skipped org logo because the image format is unsupported for PDF rendering.",
+      {
         invoiceId: input.invoiceId,
         orgId: input.orgId,
         logoPhotoId: input.logoPhotoId,
         source: input.source,
-      });
-      return null;
-    }
-
-    console.warn("Invoice PDF skipped org logo because the image format is unsupported for PDF rendering.", {
-      invoiceId: input.invoiceId,
-      orgId: input.orgId,
-      logoPhotoId: input.logoPhotoId,
-      source: input.source,
-    });
+      },
+    );
     return null;
   } catch (error) {
     console.warn("Invoice PDF skipped org logo because normalization failed.", {
@@ -132,8 +165,7 @@ let invoiceTermsColumnPromise: Promise<boolean> | null = null;
 
 async function hasInvoiceTermsColumn(): Promise<boolean> {
   if (!invoiceTermsColumnPromise) {
-    invoiceTermsColumnPromise = prisma
-      .$queryRaw<Array<{ exists: boolean }>>`
+    invoiceTermsColumnPromise = prisma.$queryRaw<Array<{ exists: boolean }>>`
         SELECT EXISTS (
           SELECT 1
           FROM information_schema.columns
@@ -149,7 +181,9 @@ async function hasInvoiceTermsColumn(): Promise<boolean> {
   return invoiceTermsColumnPromise;
 }
 
-export async function resolveInvoiceTerms(invoiceId: string): Promise<InvoiceTerms> {
+export async function resolveInvoiceTerms(
+  invoiceId: string,
+): Promise<InvoiceTerms> {
   if (!(await hasInvoiceTermsColumn())) {
     return DEFAULT_INVOICE_TERMS;
   }
@@ -171,7 +205,10 @@ export async function assertWorkerCanViewInvoice(input: {
   leadId: string | null;
 }) {
   if (!input.leadId) {
-    throw new AppApiError("Workers can only access invoices linked to assigned jobs.", 403);
+    throw new AppApiError(
+      "Workers can only access invoices linked to assigned jobs.",
+      403,
+    );
   }
 
   const allowed = await prisma.lead.findFirst({
@@ -187,7 +224,10 @@ export async function assertWorkerCanViewInvoice(input: {
   });
 
   if (!allowed) {
-    throw new AppApiError("Workers can only access invoices for assigned jobs.", 403);
+    throw new AppApiError(
+      "Workers can only access invoices for assigned jobs.",
+      403,
+    );
   }
 }
 
@@ -243,12 +283,15 @@ export async function resolveInvoicePdfLogo(input: {
       });
     }
   } catch (error) {
-    console.error("Invoice PDF failed to prepare org logo. Continuing without logo.", {
-      invoiceId: input.invoiceId,
-      orgId: input.orgId,
-      logoPhotoId: input.logoPhotoId,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    console.error(
+      "Invoice PDF failed to prepare org logo. Continuing without logo.",
+      {
+        invoiceId: input.invoiceId,
+        orgId: input.orgId,
+        logoPhotoId: input.logoPhotoId,
+        error: error instanceof Error ? error.message : String(error),
+      },
+    );
   }
 
   return null;
@@ -403,7 +446,9 @@ export async function recordInvoiceCollectionAttempt(input: {
   metadataJson?: Prisma.InputJsonValue;
   dedupeWindowMinutes?: number;
 }) {
-  const normalizedReason = normalizeInvoiceCollectionAttemptReason(input.reason);
+  const normalizedReason = normalizeInvoiceCollectionAttemptReason(
+    input.reason,
+  );
   const dedupeWindowMinutes = Math.max(0, input.dedupeWindowMinutes || 0);
 
   if (dedupeWindowMinutes > 0) {
@@ -447,6 +492,7 @@ export async function recordInvoiceCollectionAttempt(input: {
 
 export async function sendInvoiceDelivery(input: {
   invoiceId: string;
+  expectedContractIds?: readonly string[];
   baseUrl: string;
   customMessage?: string;
   sendMode?: SendInvoiceDeliveryMode;
@@ -457,8 +503,7 @@ export async function sendInvoiceDelivery(input: {
   const customMessage = input.customMessage?.trim() || "";
   const sendMode = input.sendMode === "reminder" ? "reminder" : "invoice";
   const refreshPayLink = input.refreshPayLink === true;
-  const source =
-    input.source === "AUTOMATION" ? "AUTOMATION" : "MANUAL";
+  const source = input.source === "AUTOMATION" ? "AUTOMATION" : "MANUAL";
   let emailSent = false;
 
   if (customMessage.length > 4000) {
@@ -486,6 +531,12 @@ export async function sendInvoiceDelivery(input: {
       400,
     );
   }
+
+  const contractLinks = await createInvoiceContractDeliveryLinks(
+    invoice.id,
+    input.baseUrl,
+    input.expectedContractIds,
+  );
 
   const [terms, logo] = await Promise.all([
     resolveInvoiceTerms(invoice.id),
@@ -545,7 +596,9 @@ export async function sendInvoiceDelivery(input: {
 
   const orgName = invoice.org.legalName?.trim() || invoice.org.name;
   const formattedInvoiceNumber = formatInvoiceNumber(invoice.invoiceNumber);
-  const totalDue = invoice.balanceDue.gt(0) ? invoice.balanceDue : invoice.total;
+  const totalDue = invoice.balanceDue.gt(0)
+    ? invoice.balanceDue
+    : invoice.total;
   const totalLabel = formatCurrency(totalDue);
   const dueDateLabel = formatInvoiceDeliveryDate(invoice.dueDate);
   const safeBusinessName = escapeHtml(orgName);
@@ -617,6 +670,11 @@ export async function sendInvoiceDelivery(input: {
     introLine,
     "",
     dueLine,
+    ...contractLinks.flatMap((contract) => [
+      "",
+      `${contract.signed ? "View signed contract" : "Review & sign"}: ${contract.title}`,
+      contract.url,
+    ]),
     payLinkUrl ? "" : null,
     payLinkUrl ? `Pay online securely: ${payLinkUrl}` : null,
     customMessage ? "" : null,
@@ -631,17 +689,22 @@ export async function sendInvoiceDelivery(input: {
     .join("\n");
 
   const htmlBody = `
-      <p>Hi ${safeCustomerName},</p>
-      <p>${escapeHtml(introLine)}</p>
-      <p>${escapeHtml(dueLine)}</p>
+    <div style="background:#edf0f3;padding:32px 12px;font-family:Arial,sans-serif;color:#20242b;">
+    <div style="max-width:620px;margin:auto;background:#ffffff;border:1px solid #d3d8df;border-radius:20px;overflow:hidden;">
+      <div style="background:#191d23;padding:28px 32px;color:#ffbd59;"><p style="margin:0 0 12px;font-size:12px;letter-spacing:2px;">${safeBusinessName}</p><h1 style="margin:0;color:#f3f4f6;font-size:28px;font-weight:500;">${isReminder ? "A friendly reminder" : "Your invoice is ready."}</h1><p style="color:#bcc4cf;margin-bottom:0;">Invoice ${escapeHtml(formattedInvoiceNumber)}</p></div>
+      <div style="padding:32px;"><p>Hi ${safeCustomerName},</p>
+      <p style="line-height:1.7;">${escapeHtml(introLine)}</p>
+      <div style="padding:22px;background:#f1f3f6;border:1px solid #dbe0e6;border-radius:12px;"><p style="margin:0;color:#5b6573;font-size:13px;">${isReminder ? "Balance remaining" : "Amount due"}</p><p style="margin:8px 0;font-size:36px;font-weight:600;">${escapeHtml(totalLabel)}</p><p style="margin:0;color:#5b6573;">${escapeHtml(dueLine)}</p></div>
+      ${contractLinks.length ? `<div style="margin-top:24px;"><h2 style="font-size:18px;">Your contracts</h2><p style="color:#5b6573;line-height:1.6;">Review your agreement${contractLinks.length > 1 ? "s" : ""} and sign securely online. Your signed records stay with this invoice.</p>${contractLinks.map((contract) => `<p><a href="${escapeHtml(contract.url)}" style="display:block;padding:16px;border:1px solid #d3d8df;border-radius:10px;color:#20242b;text-decoration:none;font-weight:600;">${escapeHtml(contract.title)}<br/><span style="font-size:13px;font-weight:400;">${contract.signed ? "View signed record" : "Review & sign contract"} →</span></a></p>`).join("")}</div>` : ""}
       ${
         safePayLinkUrl
-          ? `<p><a href="${safePayLinkUrl}" style="display:inline-block;padding:12px 18px;background:#111827;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">Pay Invoice Online</a></p><p>Or copy this secure payment link into your browser:<br /><a href="${safePayLinkUrl}">${safePayLinkUrl}</a></p>`
+          ? `<p><a href="${safePayLinkUrl}" style="display:inline-block;padding:14px 24px;background:#191d23;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:600;">Pay Invoice Online</a></p><p style="font-size:12px;color:#5b6573;">Or open your secure payment link:<br /><a href="${safePayLinkUrl}" style="color:#20242b;word-break:break-all;">${safePayLinkUrl}</a></p>`
           : ""
       }
       ${safeCustomMessage ? `<p>${safeCustomMessage}</p>` : ""}
       <p>${safeQuestionsLine}</p>
       <p>${escapeHtml(closingLine)}<br />${safeBusinessName}</p>
+      </div><div style="padding:18px 32px;border-top:1px solid #dbe0e6;color:#5b6573;font-size:12px;">Your PDF invoice is attached to this email.${contractLinks.length ? " Contract links expire in 30 days. Contact the business if you need a new link." : ""}</div></div></div>
     `;
 
   try {
@@ -664,28 +727,26 @@ export async function sendInvoiceDelivery(input: {
     emailSent = true;
 
     const now = new Date();
-    const updated = await prisma.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        ...(sendMode === "invoice" ? { sentAt: now } : {}),
-        ...(sendMode === "invoice" && invoice.status === "DRAFT"
-          ? { status: "SENT" }
-          : {}),
-        ...(sendMode === "reminder"
-          ? {
-              lastReminderSentAt: now,
-              reminderCount: {
-                increment: 1,
-              },
-            }
-          : {}),
-      },
-      select: {
-        lastReminderSentAt: true,
-        reminderCount: true,
-        sentAt: true,
-        status: true,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      if (!isReminder) {
+        // A customer can pay as soon as the email arrives, before delivery is recorded.
+        await tx.invoice.updateMany({
+          where: { id: invoice.id, status: "DRAFT" },
+          data: { status: "SENT" },
+        });
+      }
+      return tx.invoice.update({
+        where: { id: invoice.id },
+        data: isReminder
+          ? { lastReminderSentAt: now, reminderCount: { increment: 1 } }
+          : { sentAt: now },
+        select: {
+          lastReminderSentAt: true,
+          reminderCount: true,
+          sentAt: true,
+          status: true,
+        },
+      });
     });
 
     await trackPortalEvent(

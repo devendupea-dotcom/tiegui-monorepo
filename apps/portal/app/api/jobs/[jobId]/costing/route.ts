@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
   AppApiError,
-  assertOrgReadAccess,
-  assertOrgWriteAccess,
+  assertOperationalJobAccess,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
 import { capturePortalError } from "@/lib/telemetry";
@@ -43,7 +42,7 @@ export async function GET(_: Request, props: RouteContext) {
   try {
     const actor = await requireAppApiActor();
     const scoped = await getScopedJobOrThrow(params.jobId);
-    assertOrgReadAccess(actor, scoped.orgId);
+    await assertOperationalJobAccess({ actor, orgId: scoped.orgId, jobId: scoped.id });
 
     const job = await getJobCostingForOrg({
       orgId: scoped.orgId,
@@ -78,7 +77,7 @@ export async function PATCH(req: Request, props: RouteContext) {
   try {
     const actor = await requireAppApiActor();
     const scoped = await getScopedJobOrThrow(params.jobId);
-    assertOrgWriteAccess(actor, scoped.orgId);
+    await assertOperationalJobAccess({ actor, orgId: scoped.orgId, jobId: scoped.id, write: true });
 
     const payload = (await req.json().catch(() => null)) as UpdatePayload | null;
     const job = await updateJobCosting({

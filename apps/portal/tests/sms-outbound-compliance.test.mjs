@@ -6,7 +6,7 @@ function clone(value) {
   return value ? { ...value } : value;
 }
 
-function makeComplianceClient({ consents = [], leads = [] } = {}) {
+function makeComplianceClient({ consents = [], leads = [], messages = [] } = {}) {
   const consentRecords = new Map();
 
   function consentKey(orgId, phoneE164) {
@@ -34,6 +34,18 @@ function makeComplianceClient({ consents = [], leads = [] } = {}) {
   }
 
   return {
+    message: {
+      async findFirst({ where }) {
+        return messages.find(message =>
+          message.orgId === where.orgId &&
+          message.fromNumberE164 === where.fromNumberE164 &&
+          message.direction === where.direction &&
+          message.provider === where.provider &&
+          message.providerMessageSid != null &&
+          (!where.leadId || message.leadId === where.leadId)
+        ) || null;
+      },
+    },
     smsConsent: {
       async findUnique(args) {
         const lookup = args.where.orgId_phoneE164;
@@ -66,6 +78,67 @@ test("customer SMS is blocked until explicit opt-in exists", async () => {
 
   assert.equal(decision.allowed, false);
   assert.equal(decision.code, "MISSING_EXPLICIT_OPT_IN");
+});
+
+const customerText = {
+  orgId: "org_1", leadId: "lead_1", fromNumberE164: "+12533300042",
+  direction: "INBOUND", provider: "TWILIO", providerMessageSid: "SM_inbound",
+  body: "Do you offer sod installation?",
+};
+
+test("recorded customer inquiry permits a conversational reply without changing consent", async () => {
+  const decision = await canSendSms({
+    client: makeComplianceClient({ messages: [customerText] }),
+    orgId: "org_1", leadId: "lead_1", toNumberE164: customerText.fromNumberE164,
+    useCase: "CONVERSATIONAL",
+    allowCustomerInitiatedReply: true,
+  });
+  assert.equal(decision.allowed, true);
+  assert.equal(decision.code, "CUSTOMER_INITIATED_CONVERSATION");
+  assert.equal(decision.consent.status, "UNKNOWN");
+});
+
+test("incoming text does not permit unrelated recipients, workspaces, leads, or non-conversational sends", async () => {
+  for (const override of [
+    { orgId: "org_2" }, { leadId: "lead_2" }, { toNumberE164: "+12533300043" },
+    { useCase: "TRANSACTIONAL" }, { useCase: "MARKETING" },
+    { allowCustomerInitiatedReply: false },
+  ]) {
+    const decision = await canSendSms({
+      client: makeComplianceClient({ messages: [customerText] }),
+      orgId: "org_1", leadId: "lead_1", toNumberE164: customerText.fromNumberE164,
+      useCase: "CONVERSATIONAL", allowCustomerInitiatedReply: true, ...override,
+    });
+    assert.equal(decision.allowed, false);
+  }
+});
+
+test("outbound/imported texts and control keywords do not establish a customer inquiry", async () => {
+  for (const override of [
+    { direction: "OUTBOUND" }, { providerMessageSid: null }, { body: "STOP" },
+    { body: "HELP" }, { body: "   " },
+  ]) {
+    const decision = await canSendSms({
+      client: makeComplianceClient({ messages: [{ ...customerText, ...override }] }),
+      orgId: "org_1", leadId: "lead_1", toNumberE164: customerText.fromNumberE164,
+      allowCustomerInitiatedReply: true,
+    });
+    assert.equal(decision.allowed, false);
+  }
+});
+
+test("customer inquiry cannot override STOP or legacy DNC", async () => {
+  for (const records of [
+    { consents: [{ orgId: "org_1", phoneE164: customerText.fromNumberE164, status: "OPTED_OUT", source: "TWILIO_STOP" }] },
+    { leads: [{ id: "lead_1", orgId: "org_1", phoneE164: customerText.fromNumberE164, status: "DNC" }] },
+  ]) {
+    const decision = await canSendSms({
+      client: makeComplianceClient({ ...records, messages: [customerText] }),
+      orgId: "org_1", leadId: "lead_1", toNumberE164: customerText.fromNumberE164,
+      allowCustomerInitiatedReply: true,
+    });
+    assert.equal(decision.allowed, false);
+  }
 });
 
 test("manual conversational replies can send without explicit opt-in", async () => {

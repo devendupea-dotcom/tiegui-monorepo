@@ -338,15 +338,29 @@ export function mergeJobNotes(...parts: Array<string | null | undefined>) {
   return unique.size > 0 ? [...unique].join("\n\n") : null;
 }
 
+export const blankEstimateDraftWhere = {
+  status: "DRAFT", total: 0, leadId: null, jobId: null,
+  title: { equals: "Untitled Estimate", mode: "insensitive" },
+  AND: [
+    ...["customerName", "siteAddress", "projectType", "description", "notes", "terms"]
+      .map((field) => ({ OR: [{ [field]: null }, { [field]: "" }] })),
+    { sharedAt: null, sentAt: null, lineItems: { none: {} }, shareLinks: { none: {} },
+      sourceInvoices: { none: {} }, linkedJobs: { none: {} }, sourcedJobs: { none: {} },
+      latestForLeads: { none: {} } },
+  ],
+} satisfies Prisma.EstimateWhereInput;
+
 export function buildEstimateListWhere(input: {
   orgId: string;
   query: string;
   statusValues: EstimateStatus[];
   includeArchived: boolean;
+  blankDraftsOnly?: boolean;
 }): Prisma.EstimateWhereInput {
   return {
     orgId: input.orgId,
     ...(input.includeArchived ? {} : { archivedAt: null }),
+    ...(input.blankDraftsOnly ? { AND: [blankEstimateDraftWhere] } : { NOT: blankEstimateDraftWhere }),
     ...(input.statusValues.length > 0 ? { status: { in: input.statusValues } } : {}),
     ...(input.query
       ? {

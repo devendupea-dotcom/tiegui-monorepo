@@ -35,6 +35,7 @@ type RouteContext = {
 };
 
 type SendInvoicePayload = {
+  expectedContractIds?: unknown;
   message?: unknown;
   mode?: unknown;
   refreshPayLink?: unknown;
@@ -50,73 +51,117 @@ type SendInvoiceResponse = {
   success?: boolean;
 };
 
+async function requireInvoiceSender(
+  actor: Awaited<ReturnType<typeof requireAppApiActor>>,
+  invoiceId: string,
+) {
+  const invoice = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    select: {
+      id: true,
+      orgId: true,
+      legacyLeadId: true,
+      sourceJobId: true,
+      sourceJob: {
+        select: {
+          id: true,
+          leadId: true,
+        },
+      },
+    },
+  });
+
+  if (!invoice) {
+    throw new AppApiError("Invoice not found.", 404);
+  }
+
+  assertOrgWriteAccess(actor, invoice.orgId);
+
+  const invoiceActionContext = getInvoiceActionContext({
+    legacyLeadId: invoice.legacyLeadId,
+    sourceJobId: invoice.sourceJobId,
+    sourceJob: invoice.sourceJob,
+  });
+
+  if (
+    !actor.internalUser &&
+    !canManageAnyOrgJobs(actor) &&
+    actor.calendarAccessRole === "WORKER"
+  ) {
+    await assertWorkerCanViewInvoice({
+      actorId: actor.id,
+      orgId: invoice.orgId,
+      invoiceId: invoice.id,
+      leadId: invoiceActionContext.leadId,
+    });
+  }
+  return invoice;
+}
+
+export async function GET(_request: Request, props: RouteContext) {
+  const headers = { "Cache-Control": "private, no-store" };
+  try {
+    const actor = await requireAppApiActor();
+    const { invoiceId } = await props.params;
+    const invoice = await requireInvoiceSender(actor, invoiceId);
+    const records = await prisma.invoiceContract.findMany({
+      where: { invoiceId: invoice.id },
+      select: { id: true, title: true, signedAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    return NextResponse.json({ ok: true, contracts: records }, { headers });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          error instanceof AppApiError
+            ? error.message
+            : "Couldn't check what will be included in this email.",
+      },
+      { status: error instanceof AppApiError ? error.status : 500, headers },
+    );
+  }
+}
+
 export async function POST(req: Request, props: RouteContext) {
   const params = await props.params;
   let claimedReceiptId: string | null = null;
   let sendMode: "invoice" | "reminder" = "invoice";
   let actorId: string | null = null;
-  let reminderAttemptContext: { invoiceId: string; orgId: string } | null = null;
+  let reminderAttemptContext: { invoiceId: string; orgId: string } | null =
+    null;
   let canRecordReminderAttempt = false;
 
   try {
     const actor = await requireAppApiActor();
     actorId = actor.id;
 
-    const payload = (await req.json().catch(() => null)) as SendInvoicePayload | null;
+    const payload = (await req
+      .json()
+      .catch(() => null)) as SendInvoicePayload | null;
     const customMessage =
       typeof payload?.message === "string" ? payload.message.trim() : "";
     sendMode = payload?.mode === "reminder" ? "reminder" : "invoice";
     const refreshPayLink = payload?.refreshPayLink === true;
+    const expectedContractIds = payload?.expectedContractIds;
+    if (
+      expectedContractIds !== undefined &&
+      (!Array.isArray(expectedContractIds) ||
+        expectedContractIds.length > 5 ||
+        expectedContractIds.some(
+          (value) => typeof value !== "string" || !value || value.length > 128,
+        ))
+    ) {
+      throw new AppApiError("Invalid invoice agreement list.", 400);
+    }
 
     if (customMessage.length > 4000) {
       throw new AppApiError("Custom invoice message is too long.", 400);
     }
 
-    const invoice = await prisma.invoice.findUnique({
-      where: { id: params.invoiceId },
-      select: {
-        id: true,
-        orgId: true,
-        legacyLeadId: true,
-        sourceJobId: true,
-        sourceJob: {
-          select: {
-            id: true,
-            leadId: true,
-          },
-        },
-      },
-    });
-
-    if (!invoice) {
-      throw new AppApiError("Invoice not found.", 404);
-    }
-
-    reminderAttemptContext = {
-      invoiceId: invoice.id,
-      orgId: invoice.orgId,
-    };
-
-    assertOrgWriteAccess(actor, invoice.orgId);
-
-    const invoiceActionContext = getInvoiceActionContext({
-      legacyLeadId: invoice.legacyLeadId,
-      sourceJobId: invoice.sourceJobId,
-      sourceJob: invoice.sourceJob,
-    });
-
-    if (
-      !actor.internalUser &&
-      !canManageAnyOrgJobs(actor) &&
-      actor.calendarAccessRole === "WORKER"
-    ) {
-      await assertWorkerCanViewInvoice({
-        actorId: actor.id,
-        orgId: invoice.orgId,
-        invoiceId: invoice.id,
-        leadId: invoiceActionContext.leadId,
-      });
-    }
+    const invoice = await requireInvoiceSender(actor, params.invoiceId);
+    reminderAttemptContext = { invoiceId: invoice.id, orgId: invoice.orgId };
 
     canRecordReminderAttempt = true;
 
@@ -155,6 +200,7 @@ export async function POST(req: Request, props: RouteContext) {
 
     const responsePayload = await sendInvoiceDelivery({
       invoiceId: invoice.id,
+      expectedContractIds,
       baseUrl: getBaseUrlFromRequest(req),
       customMessage,
       sendMode,
@@ -186,7 +232,9 @@ export async function POST(req: Request, props: RouteContext) {
         source: "MANUAL",
         outcome: "FAILED",
         reason:
-          error instanceof Error ? error.message : "Failed to send invoice reminder.",
+          error instanceof Error
+            ? error.message
+            : "Failed to send invoice reminder.",
         dedupeWindowMinutes: 15,
       }).catch(() => undefined);
     }

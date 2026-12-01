@@ -1,3 +1,4 @@
+import { resolveBusinessQuestion } from "@/lib/conversational-sms-business-answer";
 import { addDays, addMinutes } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
 import { Prisma } from "@prisma/client";
@@ -117,6 +118,7 @@ type HandleInboundResult = {
     | "UNSTOPPED"
     | "TAKEOVER"
     | "ADVANCED"
+    | "ANSWERED"
     | "BOOKED"
     | "IGNORED"
     | "NOOP";
@@ -550,7 +552,6 @@ export async function startConversationalSmsFromMissedCall(input: {
     stateId: state.id,
     body: kickoff.immediateBody,
     messageType: "AUTOMATION",
-    allowPendingA2P: true,
   });
 
   if (!initialSend.ok) {
@@ -943,6 +944,29 @@ export async function handleConversationalSmsInbound(input: {
     });
     return true;
   };
+
+  if (currentStage === "HUMAN_TAKEOVER") {
+    return { stage: currentStage, action: "IGNORED" };
+  }
+
+  // Classify questions before heuristic intake parsing can save them as job details.
+  const businessQuestion = resolveBusinessQuestion(await getLlmDecision(), organization);
+  if (businessQuestion.kind === "handoff") {
+    await activateHumanTakeover({
+      organization, lead, stateId: state.id, currentStage,
+      reason: "Customer question needs business review",
+      inboundBody: body, workSummary, addressText, addressCity, timeframe, templates,
+    });
+    return { stage: "HUMAN_TAKEOVER", action: "TAKEOVER" };
+  }
+  if (businessQuestion.kind === "answer") {
+    await queueConversationReply({
+      organization, lead, stateId: state.id,
+      body: withSignature({ body: businessQuestion.body, websiteSignature: organization.smsWebsiteSignature }),
+      messageType: "AUTOMATION", fallbackFromNumberE164: input.toNumberE164,
+    });
+    return { stage: currentStage, action: "ANSWERED" };
+  }
 
   if (currentStage === "NEW") {
     currentStage = "ASKED_WORK";

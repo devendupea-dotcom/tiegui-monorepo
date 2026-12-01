@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
   AppApiError,
-  assertOrgReadAccess,
-  assertOrgWriteAccess,
+  assertOperationalJobAccess,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
 import { getJobForOrg, saveJobRecord } from "@/lib/job-records-store";
@@ -52,7 +51,7 @@ export async function GET(_: Request, props: RouteContext) {
   try {
     const actor = await requireAppApiActor();
     const scoped = await getScopedJobOrThrow(params.jobId);
-    assertOrgReadAccess(actor, scoped.orgId);
+    await assertOperationalJobAccess({ actor, orgId: scoped.orgId, jobId: scoped.id });
 
     const job = await getJobForOrg({
       jobId: scoped.id,
@@ -87,7 +86,7 @@ export async function PUT(req: Request, props: RouteContext) {
   try {
     const actor = await requireAppApiActor();
     const scoped = await getScopedJobOrThrow(params.jobId);
-    assertOrgWriteAccess(actor, scoped.orgId);
+    await assertOperationalJobAccess({ actor, orgId: scoped.orgId, jobId: scoped.id, write: true });
 
     const payload = (await req.json().catch(() => null)) as JobUpdatePayload | null;
     const job = await saveJobRecord({

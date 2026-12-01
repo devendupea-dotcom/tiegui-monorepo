@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { requireInternalUser } from "@/lib/session";
+import { addDaysToDateKey, DEFAULT_CALENDAR_TIMEZONE, getUtcRangeForDate, localDateFromUtc } from "@/lib/calendar/dates";
+import { followUpsThroughToday } from "../lead-queues";
+import styles from "../hq.module.css";
 import { formatDateTime, formatLabel, isOverdueFollowUp } from "@/lib/hq";
 
 export const dynamic = "force-dynamic";
 
 function getParam(value: string | string[] | undefined): string {
-  return typeof value === "string" ? value : "";
+  return typeof value === "string" ? value.trim().slice(0, 100) : "";
 }
 
 type CalendarItem = {
@@ -29,14 +33,30 @@ export default async function HqCalendarPage(
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
   }
 ) {
+  await requireInternalUser("/hq/calendar");
   const searchParams = await props.searchParams;
   const orgId = getParam(searchParams?.orgId);
   const assignedToUserId = getParam(searchParams?.assignedToUserId);
 
+  const pickedDays = getParam(searchParams?.days);
+  const days = ["1", "7", "14", "30"].includes(pickedDays) ? Number(pickedDays) : 7;
+  const today = localDateFromUtc(new Date(), DEFAULT_CALENDAR_TIMEZONE);
+  const candidate = getParam(searchParams?.date);
+  let date = today;
+  if (/^20\d{2}-\d{2}-\d{2}$/.test(candidate)) {
+    const parsed = new Date(`${candidate}T00:00:00Z`);
+    if (Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === candidate) date = candidate;
+  }
+  const endDate = addDaysToDateKey(date, days - 1);
+  const start = getUtcRangeForDate({ date, timeZone: DEFAULT_CALENDAR_TIMEZONE }).startUtc;
+  const end = getUtcRangeForDate({ date: endDate, timeZone: DEFAULT_CALENDAR_TIMEZONE }).endUtc;
+  const dateRange = { gte: start, lt: end };
+  const listLimit = 100;
   const leadWhere: Prisma.LeadWhereInput = {
-    nextFollowUpAt: { not: null },
+    ...followUpsThroughToday(),
+    nextFollowUpAt: dateRange,
   };
-  const eventWhere: Prisma.EventWhereInput = {};
+  const eventWhere: Prisma.EventWhereInput = { startAt: dateRange, status: { not: "CANCELLED" } };
 
   if (orgId) {
     leadWhere.orgId = orgId;
@@ -51,7 +71,7 @@ export default async function HqCalendarPage(
     eventWhere.assignedToUserId = assignedToUserId;
   }
 
-  const [organizations, internalUsers, followUpLeads, events] = await Promise.all([
+  const [organizations, internalUsers, followUpLeads, events, leadCount, eventCount] = await Promise.all([
     prisma.organization.findMany({
       select: { id: true, name: true },
       orderBy: { name: "asc" },
@@ -74,8 +94,8 @@ export default async function HqCalendarPage(
         nextFollowUpAt: true,
         assignedTo: { select: { name: true, email: true } },
       },
-      orderBy: { nextFollowUpAt: "asc" },
-      take: 500,
+      orderBy: [{ nextFollowUpAt: "asc" }, { id: "asc" }],
+      take: listLimit,
     }),
     prisma.event.findMany({
       where: eventWhere,
@@ -92,9 +112,11 @@ export default async function HqCalendarPage(
         endAt: true,
         assignedTo: { select: { name: true, email: true } },
       },
-      orderBy: { startAt: "asc" },
-      take: 500,
+      orderBy: [{ startAt: "asc" }, { id: "asc" }],
+      take: listLimit,
     }),
+    prisma.lead.count({ where: leadWhere }),
+    prisma.event.count({ where: eventWhere }),
   ]);
 
   const items: CalendarItem[] = [
@@ -130,15 +152,42 @@ export default async function HqCalendarPage(
       endAt: event.endAt,
       overdue: event.type === "FOLLOW_UP" && isOverdueFollowUp(event.startAt),
     })),
-  ].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  ].sort((a, b) => a.startAt.getTime() - b.startAt.getTime() || a.id.localeCompare(b.id)).slice(0, listLimit);
+
+  const calendarHref = (startDate: string) => {
+    const query = new URLSearchParams({ date: startDate, days: String(days) });
+    if (orgId) query.set("orgId", orgId);
+    if (assignedToUserId) query.set("assignedToUserId", assignedToUserId);
+    return `/hq/calendar?${query.toString()}`;
+  };
+  const overdueQuery = new URLSearchParams({ due: "overdue" });
+  if (orgId) overdueQuery.set("orgId", orgId);
+  if (assignedToUserId) overdueQuery.set("assignedToUserId", assignedToUserId);
+  const total = leadCount + eventCount;
 
   return (
     <>
       <section className="card">
-        <h2>HQ Schedule</h2>
-        <p className="muted">Follow-ups and scheduled events across all client workspaces.</p>
+        <h1>HQ Schedule</h1>
+        <p className="muted">Follow-ups and scheduled events across client workspaces. Times are shown in Pacific time.</p>
+        <nav className={styles.actions} aria-label="Schedule date ranges">
+          <Link className={styles.action} href={calendarHref(addDaysToDateKey(date, -days))}>Previous {days === 1 ? "day" : `${days} days`}</Link>
+          <Link className={styles.action} href={calendarHref(today)}>Today</Link>
+          <Link className={styles.action} href={calendarHref(addDaysToDateKey(date, days))}>Next {days === 1 ? "day" : `${days} days`}</Link>
+          <Link className={styles.action} href={`/hq/inbox?${overdueQuery.toString()}`}>All overdue follow-ups</Link>
+        </nav>
 
         <form className="filters" method="get" style={{ marginTop: 12 }}>
+          <label>
+            Starting date
+            <input name="date" type="date" defaultValue={date} required />
+          </label>
+          <label>
+            Show
+            <select name="days" defaultValue={String(days)}>
+              {[1, 7, 14, 30].map(value => <option key={value} value={value}>{value} {value === 1 ? "day" : "days"}</option>)}
+            </select>
+          </label>
           <label>
             Client Workspace
             <select name="orgId" defaultValue={orgId}>
@@ -174,60 +223,34 @@ export default async function HqCalendarPage(
       </section>
 
       <section className="card">
-        <h2>Upcoming + Overdue</h2>
+        <h2>{date === endDate ? date : `${date} to ${endDate}`}</h2>
+        <p className="muted">{total > items.length ? `Showing the first ${items.length} of ${total} items. Narrow the date range or select a workspace or assignee to see more.` : `${total} scheduled ${total === 1 ? "item" : "items"}`}</p>
         {items.length === 0 ? (
           <p className="muted" style={{ marginTop: 10 }}>
-            No events yet.
+            No events in this date range.
           </p>
         ) : (
-          <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Type</th>
-                  <th>Title</th>
-                  <th>Workspace</th>
-                  <th>Assigned</th>
-                  <th>Lead</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <div className="stack-cell">
-                        <span>{formatDateTime(item.startAt)}</span>
-                        {item.overdue && <span className="overdue-chip">Overdue</span>}
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`badge status-${item.type.toLowerCase()}`}>
-                        {formatLabel(item.type)}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="stack-cell">
-                        <span>{item.title}</span>
-                        {item.description ? <span className="muted">{item.description}</span> : null}
-                      </div>
-                    </td>
-                    <td>{item.orgName}</td>
-                    <td>{item.assignedTo}</td>
-                    <td>
-                      {item.leadId ? (
-                        <Link className="table-link" href={`/hq/leads/${item.leadId}`}>
-                          {item.leadLabel || "Lead"}
-                        </Link>
-                      ) : (
-                        "-"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className={styles.agendaList}>
+            {items.map((item) => (
+              <li className={styles.agendaRow} key={item.id}>
+                <div className={styles.agendaTime}>
+                  <time dateTime={item.startAt.toISOString()}>{formatDateTime(item.startAt)}</time>
+                  <span className={`badge status-${item.type.toLowerCase()}`}>{formatLabel(item.type)}</span>
+                  {item.overdue ? <span className="overdue-chip">Overdue</span> : null}
+                </div>
+                <div className={styles.agendaBody}>
+                  <strong>{item.title}</strong>
+                  <small>{item.orgName} · {item.assignedTo}</small>
+                  {item.description ? <p className={styles.meta}>{item.description}</p> : null}
+                </div>
+                {item.leadId ? (
+                  <Link className={styles.action} href={`/hq/leads/${encodeURIComponent(item.leadId)}`}>
+                    Open lead<span className="sr-only">: {item.leadLabel || item.title}</span>
+                  </Link>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </>

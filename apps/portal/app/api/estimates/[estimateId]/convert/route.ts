@@ -3,9 +3,13 @@ import { prisma } from "@/lib/prisma";
 import {
   AppApiError,
   assertOrgWriteAccess,
+  assertCanMutateLeadJob,
+  canManageAnyOrgJobs,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
 import { convertEstimate } from "@/lib/estimates-store";
+import { parseEstimateJobVisit } from "@/lib/estimate-job-visit";
+import { resolveWorkspaceUserIds } from "@/lib/workspace-users";
 import { capturePortalError } from "@/lib/telemetry";
 
 export const runtime = "nodejs";
@@ -21,6 +25,9 @@ type ConvertEstimatePayload = {
   createJob?: unknown;
   createInvoice?: unknown;
   dispatchDate?: unknown;
+  visit?: unknown;
+  visitJobId?: unknown;
+  invoiceJobId?: unknown;
 };
 
 async function getScopedEstimateOrThrow(estimateId: string) {
@@ -29,6 +36,7 @@ async function getScopedEstimateOrThrow(estimateId: string) {
     select: {
       id: true,
       orgId: true,
+      leadId: true,
     },
   });
 
@@ -55,11 +63,51 @@ export async function POST(req: Request, props: RouteContext) {
     assertOrgWriteAccess(actor, scoped.orgId);
 
     const payload = (await req.json().catch(() => null)) as ConvertEstimatePayload | null;
+    const visit = payload?.visit === undefined ? undefined : parseEstimateJobVisit(payload.visit);
+    if (visit) {
+      if (!scoped.leadId) throw new AppApiError("Attach a lead before scheduling this estimate.", 400);
+      const orgAccess = actor.accessibleOrgs.find((access) => access.orgId === scoped.orgId);
+      const scopedActor = {
+        ...actor,
+        calendarAccessRole: orgAccess?.effectiveOrgRole ?? actor.calendarAccessRole,
+      };
+      await assertCanMutateLeadJob({ actor: scopedActor, orgId: scoped.orgId, leadId: scoped.leadId });
+      if (visit.workerId !== actor.id && !canManageAnyOrgJobs(scopedActor)) {
+        throw new AppApiError("You can only assign this visit to yourself.", 403);
+      }
+      const workerIds = await resolveWorkspaceUserIds({
+        organizationId: scoped.orgId,
+        requestedUserIds: [visit.workerId],
+        includeInternal: true,
+        excludeReadOnly: true,
+      });
+      if (!workerIds.includes(visit.workerId)) {
+        throw new AppApiError("Choose an active assignee in this workspace.", 400);
+      }
+    }
+    const visitJobId = payload?.visitJobId;
+    if (visitJobId !== undefined && (typeof visitJobId !== "string" || !visitJobId.trim() || visitJobId.length > 128 || !visit || parseBoolean(payload?.createInvoice))) {
+      throw new AppApiError("Choose a valid job for this visit.", 400);
+    }
+    const invoiceJobId = payload?.invoiceJobId;
+    if (invoiceJobId !== undefined) {
+      if (typeof invoiceJobId !== "string" || !invoiceJobId.trim() || invoiceJobId.length > 128 ||
+          visit || parseBoolean(payload?.createJob) || !parseBoolean(payload?.createInvoice)) {
+        throw new AppApiError("Choose a completed job for the invoice draft.", 400);
+      }
+      const orgAccess = actor.accessibleOrgs.find(({ orgId }) => orgId === scoped.orgId);
+      if (!canManageAnyOrgJobs({ ...actor, calendarAccessRole: orgAccess?.effectiveOrgRole ?? actor.calendarAccessRole })) {
+        throw new AppApiError("Only workspace owners or admins can create this invoice draft.", 403);
+      }
+    }
     const result = await convertEstimate({
       orgId: scoped.orgId,
       estimateId: scoped.id,
       actorId: actor.id,
-      createJob: parseBoolean(payload?.createJob),
+      createJob: Boolean(visit) || parseBoolean(payload?.createJob),
+      visit,
+      visitJobId,
+      invoiceJobId,
       createInvoice: parseBoolean(payload?.createInvoice),
       dispatchDate: typeof payload?.dispatchDate === "string" ? payload.dispatchDate : undefined,
     });
@@ -69,16 +117,14 @@ export async function POST(req: Request, props: RouteContext) {
       ...result,
     });
   } catch (error) {
-    await capturePortalError(error, {
-      route: "POST /api/estimates/[estimateId]/convert",
-      estimateId: params.estimateId,
-    });
-
     if (error instanceof AppApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to convert estimate.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    await capturePortalError(error, {
+      route: "POST /api/estimates/[estimateId]/convert",
+      estimateId: params.estimateId,
+    });
+    return NextResponse.json({ ok: false, error: "Could not finish converting this estimate. Please try again." }, { status: 500 });
   }
 }

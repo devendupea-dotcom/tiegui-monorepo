@@ -1,5 +1,10 @@
+import { encodeInboxPageBoundary, inboxIdentityFilter, inboxPageBoundaryFilter, parseInboxPageBoundary, rankInboxActivity, type InboxActivityChannel, type InboxPageBoundary } from "@/lib/inbox-conversation-page";
+import { inboxServerError } from "@/lib/inbox-api-error";
+import { needsInboxAttention } from "@/lib/inbox-follow-up";
+import { loadInboxFollowUps } from "@/lib/inbox-follow-up-store";
 import { NextResponse } from "next/server";
 import type {
+  Prisma,
   LeadSource,
   LeadSourceType,
   LeadStatus,
@@ -83,6 +88,79 @@ function isAtRisk(input: {
   return minutes >= 12;
 }
 
+const attentionScanBatchSize = 200;
+
+function inboxBookingEvents(orgId: string) {
+  return {
+    where: { orgId, type: { in: ["JOB", "ESTIMATE"] } },
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    select: { id: true, jobId: true, type: true, status: true, startAt: true, endAt: true, createdAt: true, updatedAt: true },
+    take: 12,
+  } satisfies Prisma.EventFindManyArgs;
+}
+
+async function rankAttentionContacts(input: {
+  scope: Prisma.LeadWhereInput;
+  orgId: string;
+  channel: InboxActivityChannel;
+  now: Date;
+  take: number;
+  cursor: InboxPageBoundary | null;
+}): Promise<InboxPageBoundary[]> {
+  const { scope, orgId, channel, now, take, cursor } = input;
+  let lastId: string | undefined;
+  let ranked: InboxPageBoundary[] = [];
+  while (true) {
+    // Cheap candidate selection first; canonical read-model rules determine
+    // eligibility over this workspace, not after the returned page is cut.
+    const batch = await prisma.lead.findMany({
+      where: {
+        AND: [
+          scope,
+          { status: { not: "DNC" }, OR: [
+            { messages: { some: { orgId, direction: "INBOUND" } } },
+            { calls: { some: { orgId, direction: "INBOUND" } } },
+            { nextFollowUpAt: { lt: now } },
+          ] },
+          ...(lastId ? [{ id: { gt: lastId } }] : []),
+        ],
+      },
+      orderBy: { id: "asc" },
+      take: attentionScanBatchSize,
+      select: {
+        id: true, status: true, conversationHandledThroughAt: true, nextFollowUpAt: true,
+        events: inboxBookingEvents(orgId),
+        messages: { where: { orgId }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
+        calls: { where: { orgId }, orderBy: { startedAt: "desc" }, take: 1, select: { startedAt: true } },
+      },
+    });
+    if (!batch.length) break;
+    const followUps = await loadInboxFollowUps(orgId, batch);
+    const eligible = batch.flatMap((lead) => {
+      const followUp = followUps.get(lead.id);
+      if (!followUp) return [];
+      const booking = deriveLeadBookingProjection({ leadStatus: lead.status, events: lead.events, now });
+      if (!needsInboxAttention({
+        followUp, leadStatus: booking.derivedLeadStatus,
+        nextFollowUpAt: booking.hasActiveBooking ? null : lead.nextFollowUpAt,
+      }, now)) return [];
+      const time = channel === "call" ? undefined : lead.messages[0]?.createdAt;
+      const callTime = channel === "sms" ? undefined : lead.calls[0]?.startedAt;
+      const latestActivity = time && (!callTime || time > callTime) ? time : callTime;
+      // A due reminder on a lead with no communication is still actionable.
+      // It belongs only in "Calls & texts": the explicit channel filters require activity.
+      const at = latestActivity ?? (channel === "all" ? lead.nextFollowUpAt : null);
+      if (!at || (cursor && (at > cursor.at || (at.getTime() === cursor.at.getTime() && lead.id <= cursor.leadId)))) return [];
+      return [{ leadId: lead.id, at }];
+    });
+    ranked = rankInboxActivity([...ranked, ...eligible]).slice(0, take);
+    const lastLead = batch.at(-1);
+    if (batch.length < attentionScanBatchSize || !lastLead) break;
+    lastId = lastLead.id;
+  }
+  return ranked;
+}
+
 export async function GET(req: Request) {
   try {
     const actor = await requireAppApiActor();
@@ -95,27 +173,42 @@ export async function GET(req: Request) {
       10,
       200,
     );
+    const rawChannel = url.searchParams.get("channel");
+    const channel = rawChannel === "call" || rawChannel === "sms" ? rawChannel : "all";
+    const rawCursor = url.searchParams.get("before");
+    const cursor = parseInboxPageBoundary(rawCursor);
+    if (rawCursor && !cursor) {
+      return NextResponse.json({ ok: false, error: "Invalid conversation page." }, { status: 400 });
+    }
+    const search = inboxIdentityFilter(url.searchParams.get("q"), orgId);
     const now = new Date();
+    const attention = url.searchParams.get("lane") === "attention";
 
     const workerScoped =
       !actor.internalUser && actor.calendarAccessRole === "WORKER";
 
-    const leadWhere = {
+    const leadWhere: Prisma.LeadWhereInput = {
       orgId,
       AND: [
         {
-          OR: [{ messages: { some: {} } }, { calls: { some: {} } }],
+          OR: [
+            { messages: { some: { orgId } } }, { calls: { some: { orgId } } },
+            ...(attention && channel === "all" ? [{ nextFollowUpAt: { lt: now } }] : []),
+          ],
         },
+        ...(search ? [search] : []),
+        ...(cursor ? [inboxPageBoundaryFilter(orgId, channel, cursor)] : []),
         ...(workerScoped
           ? [
               {
                 OR: [
                   { assignedToUserId: actor.id },
                   { createdByUserId: actor.id },
-                  { events: { some: { assignedToUserId: actor.id } } },
+                  { events: { some: { orgId, assignedToUserId: actor.id } } },
                   {
                     events: {
                       some: {
+                        orgId,
                         workerAssignments: { some: { workerUserId: actor.id } },
                       },
                     },
@@ -127,10 +220,40 @@ export async function GET(req: Request) {
       ],
     };
 
+    let active: InboxPageBoundary[];
+    if (attention) {
+      active = await rankAttentionContacts({ scope: leadWhere, orgId, channel, now, cursor, take: limit + 1 });
+    } else {
+      // Rank actual communication across the full authorized scope before limiting contacts.
+      const [recentTexts, recentCalls] = await Promise.all([
+        channel === "call" ? Promise.resolve([]) : prisma.message.groupBy({
+          by: ["leadId"], where: { orgId, lead: leadWhere },
+          _max: { createdAt: true },
+          orderBy: [{ _max: { createdAt: "desc" } }, { leadId: "asc" }], take: limit + 1,
+        }),
+        channel === "sms" ? Promise.resolve([]) : prisma.call.groupBy({
+          by: ["leadId"], where: { orgId, lead: leadWhere, leadId: { not: null } },
+          _max: { startedAt: true },
+          orderBy: [{ _max: { startedAt: "desc" } }, { leadId: "asc" }], take: limit + 1,
+        }),
+      ]);
+      active = rankInboxActivity([
+        ...recentTexts.map(row => ({ leadId: row.leadId, at: row._max.createdAt })),
+        ...recentCalls.map(row => ({ leadId: row.leadId, at: row._max.startedAt })),
+      ]);
+    }
+    const selected = active.slice(0, limit);
+    const selectedByLeadId = new Map(selected.map((entry, index) => [entry.leadId, { index, at: entry.at }]));
+    const last = selected.at(-1);
+    const nextCursor = active.length > limit && last ? encodeInboxPageBoundary(last) : null;
+    if (selected.length === 0) {
+      return NextResponse.json({ ok: true, conversations: [], nextCursor: null });
+    }
     const leads = await prisma.lead.findMany({
-      where: leadWhere,
+      where: { ...leadWhere, id: { in: selected.map(row => row.leadId) } },
       select: {
         id: true,
+        conversationHandledThroughAt: true,
         contactName: true,
         businessName: true,
         phoneE164: true,
@@ -141,47 +264,33 @@ export async function GET(req: Request) {
         nextFollowUpAt: true,
         lastInboundAt: true,
         lastOutboundAt: true,
-        events: {
-          where: {
-            type: {
-              in: ["JOB", "ESTIMATE"],
-            },
-          },
-          select: {
-            id: true,
-            jobId: true,
-            type: true,
-            status: true,
-            startAt: true,
-            endAt: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-          take: 12,
-        },
+        events: inboxBookingEvents(orgId),
         messages: {
+          where: { orgId },
           select: {
             direction: true,
             body: true,
             status: true,
             createdAt: true,
           },
-          orderBy: { createdAt: "desc" },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: 1,
         },
         calls: {
+          where: { orgId },
           select: {
             direction: true,
             status: true,
             startedAt: true,
           },
-          orderBy: { startedAt: "desc" },
+          orderBy: [{ startedAt: "desc" }, { id: "desc" }],
           take: 1,
         },
       },
-      take: 400,
+
     });
 
+    const followUps = await loadInboxFollowUps(orgId, leads);
     const leadIds = leads.map((lead) => lead.id);
     const spamReviewByLead =
       leadIds.length > 0
@@ -199,18 +308,15 @@ export async function GET(req: Request) {
         const lastMessage = lead.messages[0] || null;
         const lastCall = lead.calls[0] || null;
 
-        const lastMessageAt = lastMessage?.createdAt
+        const lastMessageAt = channel !== "call" && lastMessage?.createdAt
           ? new Date(lastMessage.createdAt)
           : null;
-        const lastCallAt = lastCall?.startedAt
+        const lastCallAt = channel !== "sms" && lastCall?.startedAt
           ? new Date(lastCall.startedAt)
           : null;
-        const lastEventAt = new Date(
-          Math.max(
-            lastMessageAt ? lastMessageAt.getTime() : 0,
-            lastCallAt ? lastCallAt.getTime() : 0,
-          ),
-        );
+        const lastEventAt = lastMessageAt || lastCallAt
+          ? new Date(Math.max(lastMessageAt?.getTime() ?? 0, lastCallAt?.getTime() ?? 0))
+          : selectedByLeadId.get(lead.id)?.at ?? new Date(0);
 
         let lastSnippet = "";
         let lastChannel: ConversationRow["lastChannel"] = "system";
@@ -241,12 +347,14 @@ export async function GET(req: Request) {
         const bookingProjection = deriveLeadBookingProjection({
           leadStatus: lead.status,
           events: lead.events,
+          now,
         });
         const spamReview = spamReviewByLead.get(lead.id);
         const failedOutboundCount = spamReview?.failedOutboundCount || 0;
         const potentialSpamSignals = spamReview?.potentialSpamSignals || [];
 
         return {
+          followUp: followUps.get(lead.id) || { status: "no_action", throughAt: null },
           id: lead.id,
           leadId: lead.id,
           contactName: contactName || lead.phoneE164,
@@ -281,10 +389,9 @@ export async function GET(req: Request) {
           failedOutboundCount,
         };
       })
-      .sort((a, b) => b.lastEventAt.localeCompare(a.lastEventAt))
-      .slice(0, limit);
+      .sort((a, b) => selectedByLeadId.get(a.leadId)!.index - selectedByLeadId.get(b.leadId)!.index);
 
-    return NextResponse.json({ ok: true, conversations: rows });
+    return NextResponse.json({ ok: true, conversations: rows, nextCursor });
   } catch (error) {
     if (error instanceof AppApiError) {
       return NextResponse.json(
@@ -292,8 +399,6 @@ export async function GET(req: Request) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "Failed to load conversations.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return inboxServerError("conversations.load", error, "Could not load conversations. Please try again.");
   }
 }

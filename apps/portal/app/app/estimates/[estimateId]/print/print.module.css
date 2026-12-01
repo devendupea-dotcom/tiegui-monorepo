@@ -1,0 +1,20 @@
+.document { background: #fff; color: #172221; padding: clamp(16px, 4vw, 44px); border: 1px solid #dce5e2; border-radius: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-bottom: 2px solid #3b5a50; padding-bottom: 12px; }
+.heading h1 { margin: 0; font-size: 2em; }
+.heading p, .block p, .table p { margin: 3px 0; }
+.kicker { font-weight: 700; }
+.block { margin: 18px 0; }
+.block h2 { font-size: 1.15em; margin: 0 0 5px; }
+.prose { white-space: pre-wrap; }
+.table { width: 100%; border-collapse: collapse; font-size: .9em; }
+.table th, .table td { padding: 8px 4px; border-bottom: 1px solid #dce5e2; vertical-align: top; text-align: right; }
+.table th:first-child, .table td:first-child { text-align: left; padding-left: 0; }
+.totals { margin: 16px 0 0 auto; width: min(100%, 260px); }
+.totals div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; }
+.totals dd { margin: 0; }
+.totals div:last-child { border-top: 2px solid #3b5a50; font-weight: 700; }
+@media print {
+  .document { color: #000; border: 0; border-radius: 0; padding: 0; font-size: 11pt; }
+  .heading, .table tr, .totals { break-inside: avoid; }
+  .table thead { display: table-header-group; }
+}

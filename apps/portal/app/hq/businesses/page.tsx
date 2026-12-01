@@ -1,105 +1,57 @@
-import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { endOfToday, formatDateTime } from "@/lib/hq";
+import { requireInternalUser } from "@/lib/session";
+import { normalizeEnvValue } from "@/lib/env";
+import { followUpsThroughToday } from "../lead-queues";
+import styles from "../hq.module.css";
 
 export const dynamic = "force-dynamic";
 
-export default async function HqBusinessesPage() {
+export default async function HqBusinessesPage(props: { searchParams?: Promise<Record<string,string|string[]|undefined>> }) {
+  await requireInternalUser("/hq/businesses");
+  const params = await props.searchParams;
+  const search = typeof params?.q === "string" ? params.q.trim().slice(0, 90) : "";
+  const endeavorId = normalizeEnvValue(process.env.ENDEAVOR_ORG_ID);
   const [organizations, dueCounts] = await Promise.all([
     prisma.organization.findMany({
-      select: {
-        id: true,
-        name: true,
-        createdAt: true,
-        smsFromNumberE164: true,
-        twilioConfig: {
-          select: {
-            status: true,
-            phoneNumber: true,
-          },
-        },
-        _count: {
-          select: {
-            users: true,
-            leads: true,
-            calls: true,
-            messages: true,
-            events: true,
-          },
-        },
-      },
-      orderBy: { name: "asc" },
+      where: search ? { name: { contains: search, mode: "insensitive" } } : {},
+      select: { id: true, name: true, portalVertical: true, _count: { select: { leads: true } } },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
     prisma.lead.groupBy({
       by: ["orgId"],
-      where: {
-        nextFollowUpAt: {
-          lte: endOfToday(),
-        },
-      },
+      where: followUpsThroughToday(),
       _count: { _all: true },
     }),
   ]);
-
   const dueByOrg = new Map(dueCounts.map((item) => [item.orgId, item._count._all]));
-
+  const sorted = [...organizations].sort((a, b) => Number(b.id === endeavorId) - Number(a.id === endeavorId));
   return (
-    <section className="card">
-      <h2>Client Workspaces</h2>
-      <p className="muted">Every customer account TieGui operates or monitors.</p>
-
-      {organizations.length === 0 ? (
-        <p className="muted" style={{ marginTop: 12 }}>
-          No client workspaces yet.
-        </p>
-      ) : (
-        <div className="table-wrap" style={{ marginTop: 12 }}>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Workspace</th>
-                <th>Leads</th>
-                <th>Due Follow-ups</th>
-                <th>Calls</th>
-                <th>Messages</th>
-                <th>Events</th>
-                <th>SMS Number</th>
-                <th>Twilio</th>
-                <th>Workspace View</th>
-                <th>Created</th>
-              </tr>
-            </thead>
-            <tbody>
-              {organizations.map((organization) => (
-                <tr key={organization.id}>
-                  <td>
-                    <Link className="table-link" href={`/hq/businesses/${organization.id}`}>
-                      {organization.name}
-                    </Link>
-                  </td>
-                  <td>{organization._count.leads}</td>
-                  <td>{dueByOrg.get(organization.id) ?? 0}</td>
-                  <td>{organization._count.calls}</td>
-                  <td>{organization._count.messages}</td>
-                  <td>{organization._count.events}</td>
-                  <td>{organization.twilioConfig?.phoneNumber || organization.smsFromNumberE164 || "-"}</td>
-                  <td>
-                    <Link className="table-link" href={`/hq/orgs/${organization.id}/twilio`}>
-                      {organization.twilioConfig?.status || "Setup"}
-                    </Link>
-                  </td>
-                  <td>
-                    <Link className="table-link" href={`/app?orgId=${organization.id}`}>
-                      Preview
-                    </Link>
-                  </td>
-                  <td>{formatDateTime(organization.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <>
+      <section className={styles.panel} data-workspace-no-fade>
+        <h1>Companies</h1>
+        <p className={styles.meta}>Choose a company to work its leads or open its portal.</p>
+        <form method="get" className={styles.form}>
+          <label>Company name<input name="q" type="search" defaultValue={search} placeholder="Search by name" maxLength={90} /></label>
+          <button type="submit" className="btn primary">Search</button>
+          {search ? <a className={styles.action} href="/hq/businesses">Clear</a> : null}
+        </form>
+      </section>
+      <section className={styles.panel} data-workspace-no-fade>
+        <h2>{sorted.length} {sorted.length === 1 ? "company" : "companies"}</h2>
+        <div className={styles.summaryList}>
+          {sorted.length ? sorted.map(org => (
+            <article className={`${styles.row} ${styles.company}`} key={org.id}>
+              <span><strong>{org.name}</strong><small>{org._count.leads} total leads · {dueByOrg.get(org.id) ?? 0} follow-ups due</small></span>
+              <div className={styles.actions}>
+                <a className={styles.action} href={`/hq/inbox?orgId=${encodeURIComponent(org.id)}`}>Leads<span className="sr-only"> for {org.name}</span></a>
+                <a className={styles.action} href={`${org.portalVertical === "HOMEBUILDER" ? "/app/builder" : "/app"}?orgId=${encodeURIComponent(org.id)}`}>{org.portalVertical === "HOMEBUILDER" ? "Back Room" : "Portal"}<span className="sr-only"> for {org.name}</span></a>
+                <a className={styles.action} href={`/hq/businesses/${encodeURIComponent(org.id)}/analytics`}>Analytics &amp; social<span className="sr-only"> for {org.name}</span></a>
+                <a className={styles.action} href={`/hq/businesses/${encodeURIComponent(org.id)}`}>Settings<span className="sr-only"> for {org.name}</span></a>
+              </div>
+            </article>
+          )) : <p className={styles.meta}>{search ? "No companies match that name." : "No companies have been added yet."}</p>}
         </div>
-      )}
-    </section>
+      </section>
+    </>
   );
 }

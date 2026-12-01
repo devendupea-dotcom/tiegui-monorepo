@@ -11,7 +11,9 @@ function resolveSystemTheme(): "light" | "dark" {
   if (typeof window === "undefined") {
     return "light";
   }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
 }
 
 function resolveTheme(preference: ThemePreference): "light" | "dark" {
@@ -32,9 +34,16 @@ export default function ThemeToggle() {
   const preferenceRef = useRef<ThemePreference>("system");
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(STORAGE_KEY);
+    } catch {
+      /* The current tab can still switch themes when storage is unavailable. */
+    }
     const nextPreference: ThemePreference =
-      stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+      stored === "light" || stored === "dark" || stored === "system"
+        ? stored
+        : "system";
 
     preferenceRef.current = nextPreference;
     setPreference(nextPreference);
@@ -56,8 +65,12 @@ export default function ThemeToggle() {
   function updatePreference(next: ThemePreference) {
     preferenceRef.current = next;
     setPreference(next);
-    window.localStorage.setItem(STORAGE_KEY, next);
     applyTheme(next);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      /* Keep the selected theme for this tab. */
+    }
   }
 
   return (
@@ -65,6 +78,7 @@ export default function ThemeToggle() {
       <button
         type="button"
         className={`theme-toggle-btn ${preference === "system" ? "active" : ""}`}
+        aria-pressed={preference === "system"}
         onClick={() => updatePreference("system")}
       >
         {t("auto")}
@@ -72,6 +86,7 @@ export default function ThemeToggle() {
       <button
         type="button"
         className={`theme-toggle-btn ${preference === "light" ? "active" : ""}`}
+        aria-pressed={preference === "light"}
         onClick={() => updatePreference("light")}
       >
         {t("light")}
@@ -79,6 +94,7 @@ export default function ThemeToggle() {
       <button
         type="button"
         className={`theme-toggle-btn ${preference === "dark" ? "active" : ""}`}
+        aria-pressed={preference === "dark"}
         onClick={() => updatePreference("dark")}
       >
         {t("dark")}

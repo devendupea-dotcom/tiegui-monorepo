@@ -31,7 +31,7 @@ export default async function AppHomePage(
     });
 
     if (viewer.calendarAccessRole === "OWNER" || viewer.calendarAccessRole === "ADMIN") {
-      return <OwnerCommandCenter scope={scope} viewer={viewer} />;
+      return <OwnerCommandCenter scope={scope} />;
     }
 
     return <WorkerOpsDashboard scope={scope} viewer={viewer} />;
@@ -42,7 +42,7 @@ export default async function AppHomePage(
     console.error("AppHomePage hard failure.", error);
     return (
       <section className="card">
-        <h2>{t("dashboard.error.title")}</h2>
+        <h1>{t("dashboard.error.title")}</h1>
         <p className="muted">{t("dashboard.error.body")}</p>
         <div className="quick-actions" style={{ marginTop: 12 }}>
           <Link className="btn secondary" href="/app/calendar">

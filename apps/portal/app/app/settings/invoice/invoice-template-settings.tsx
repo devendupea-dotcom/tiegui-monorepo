@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -130,6 +130,7 @@ export default function InvoiceTemplateSettings({
   const [savedTemplate, setSavedTemplate] =
     useState<InvoiceTemplate>(initialTemplate);
   const [saving, setSaving] = useState(false);
+  const saveLock = useRef(false);
   const [toast, setToast] = useState<ToastState>(null);
   const templateCards: Array<{
     key: InvoiceTemplate;
@@ -175,10 +176,11 @@ export default function InvoiceTemplateSettings({
   }, [toast]);
 
   async function handleSave() {
-    if (!canManage || saving || selectedTemplate === savedTemplate) {
+    if (!canManage || saveLock.current || selectedTemplate === savedTemplate) {
       return;
     }
 
+    saveLock.current = true;
     setSaving(true);
     setToast(null);
 
@@ -220,6 +222,7 @@ export default function InvoiceTemplateSettings({
           error instanceof Error ? error.message : t("messages.saveError"),
       });
     } finally {
+      saveLock.current = false;
       setSaving(false);
     }
   }
@@ -261,6 +264,7 @@ export default function InvoiceTemplateSettings({
               previewImage={card.previewImage}
               isSelected={selectedTemplate === card.key}
               selectedLabel={t("selected")}
+              disabled={saving}
               onSelect={() => setSelectedTemplate(card.key)}
             />
           ))}

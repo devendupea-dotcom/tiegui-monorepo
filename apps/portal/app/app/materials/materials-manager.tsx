@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { MATERIALS_REGISTER_PAGE_SIZE, MATERIALS_REGISTER_SEARCH_LIMIT, type materialPageSummary } from "@/lib/materials-register-page";
 import { useLocale } from "next-intl";
 import {
   calculateMaterialSellPrice,
@@ -20,6 +21,7 @@ type MaterialsResponse =
       ok?: boolean;
       materials?: MaterialListItem[];
       categories?: string[];
+      pagination?: ReturnType<typeof materialPageSummary>;
       error?: string;
     }
   | null;
@@ -283,20 +285,19 @@ export default function MaterialsManager({
   const [saving, setSaving] = useState(false);
   const [rowBusyId, setRowBusyId] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [requestedPage, setRequestedPage] = useState(1);
+  const [pagination, setPagination] = useState<ReturnType<typeof materialPageSummary> | null>(null);
 
-  const totalCount = materials.length;
-  const activeCount = materials.filter((material) => material.active).length;
+  const totalCount = pagination?.total ?? 0;
+  const activeCount = pagination?.active ?? 0;
   const inactiveCount = totalCount - activeCount;
-
-  const categorySummary = useMemo(() => {
-    return materials.reduce<Record<string, number>>((acc, material) => {
-      acc[material.category] = (acc[material.category] || 0) + 1;
-      return acc;
-    }, {});
-  }, [materials]);
+  const categorySummary = pagination?.categories ?? {};
+  const pagingCopy = locale.startsWith("es")
+    ? { previous: "Anterior", next: "Siguiente", label: "Páginas de materiales", noResults: "No se encontraron materiales.", tip: "Prueba otra búsqueda o filtro." }
+    : { previous: "Previous", next: "Next", label: "Material pages", noResults: "No matching materials.", tip: "Try a different search or filter." };
 
   const buildQuery = useCallback(() => {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ page: String(requestedPage) });
     if (internalUser) {
       params.set("orgId", orgId);
     }
@@ -311,10 +312,10 @@ export default function MaterialsManager({
     }
     const query = params.toString();
     return query ? `?${query}` : "";
-  }, [activeFilter, categoryFilter, deferredSearch, internalUser, orgId]);
+  }, [activeFilter, categoryFilter, deferredSearch, internalUser, orgId, requestedPage]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadMaterials() {
       setLoading(true);
@@ -324,22 +325,25 @@ export default function MaterialsManager({
         const response = await fetch(`/api/materials${buildQuery()}`, {
           method: "GET",
           cache: "no-store",
+          signal: controller.signal,
         });
         const payload = (await response.json().catch(() => null)) as MaterialsResponse;
-        if (!response.ok || !payload?.ok || !Array.isArray(payload.materials) || !Array.isArray(payload.categories)) {
+        if (!response.ok || !payload?.ok || !payload.pagination || !Array.isArray(payload.materials) || !Array.isArray(payload.categories)) {
           throw new Error(payload?.error || copy.errors.load);
         }
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setMaterials(payload.materials);
         setCategories(payload.categories);
+        setPagination(payload.pagination);
       } catch (err) {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setMaterials([]);
         setCategories([]);
+        setPagination(null);
         setError(err instanceof Error ? err.message : copy.errors.load);
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -347,7 +351,7 @@ export default function MaterialsManager({
 
     void loadMaterials();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [buildQuery, copy.errors.load, refreshToken]);
 
@@ -496,10 +500,10 @@ export default function MaterialsManager({
 
   return (
     <>
-      <section className="card">
+      <section className="card workspace-catalog-head">
         <div className="invoice-header-row">
           <div className="stack-cell">
-            <h2>{copy.title}</h2>
+            <h1>{copy.title}</h1>
             <p className="muted">{copy.subtitle(orgName)}</p>
           </div>
           {canManage ? (
@@ -516,20 +520,21 @@ export default function MaterialsManager({
           <span className="badge">{copy.summary.categories}: {categories.length}</span>
         </div>
 
-        <form className="filters" style={{ marginTop: 12 }}>
+        <form className="filters" style={{ marginTop: 12 }} onSubmit={event => event.preventDefault()}>
           <label>
             {copy.filters.search}
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.currentTarget.value)}
+              onChange={(event) => { setSearch(event.currentTarget.value); setRequestedPage(1); }}
+              maxLength={MATERIALS_REGISTER_SEARCH_LIMIT}
               placeholder={copy.filters.searchPlaceholder}
             />
           </label>
 
           <label>
             {copy.filters.category}
-            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.currentTarget.value)}>
+            <select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.currentTarget.value); setRequestedPage(1); }}>
               <option value="">{copy.filters.all}</option>
               {categories.map((category) => (
                 <option key={category} value={category}>
@@ -541,7 +546,7 @@ export default function MaterialsManager({
 
           <label>
             {copy.filters.status}
-            <select value={activeFilter} onChange={(event) => setActiveFilter(event.currentTarget.value)}>
+            <select value={activeFilter} onChange={(event) => { setActiveFilter(event.currentTarget.value); setRequestedPage(1); }}>
               <option value="all">{copy.filters.all}</option>
               <option value="true">{copy.filters.activeOnly}</option>
               <option value="false">{copy.filters.inactiveOnly}</option>
@@ -555,6 +560,7 @@ export default function MaterialsManager({
               setSearch("");
               setCategoryFilter("");
               setActiveFilter("all");
+              setRequestedPage(1);
             }}
           >
             {copy.filters.reset}
@@ -739,8 +745,8 @@ export default function MaterialsManager({
           </div>
         ) : materials.length === 0 ? (
           <div className="portal-empty-state">
-            <strong>{copy.states.emptyTitle}</strong>
-            <p className="muted">{copy.states.emptyBody}</p>
+            <strong>{deferredSearch.trim() || categoryFilter || activeFilter !== "all" ? pagingCopy.noResults : copy.states.emptyTitle}</strong>
+            <p className="muted">{deferredSearch.trim() || categoryFilter || activeFilter !== "all" ? pagingCopy.tip : copy.states.emptyBody}</p>
           </div>
         ) : (
           <>
@@ -836,6 +842,17 @@ export default function MaterialsManager({
             </div>
           </>
         )}
+        {pagination && pagination.pageCount > 1 ? (
+          <nav className="portal-empty-actions" aria-label={pagingCopy.label}>
+            <button type="button" className="btn secondary" aria-disabled={loading || pagination.page <= 1} onClick={() => {
+              if (!loading && pagination.page > 1) setRequestedPage(pagination.page - 1);
+            }}>{pagingCopy.previous}</button>
+            <span className="muted" role="status">{pagination.page} / {pagination.pageCount}</span>
+            <button type="button" className="btn secondary" aria-disabled={loading || pagination.page >= pagination.pageCount} onClick={() => {
+              if (!loading && pagination.page < pagination.pageCount) setRequestedPage(pagination.page + 1);
+            }}>{pagingCopy.next}</button>
+          </nav>
+        ) : null}
       </section>
     </>
   );

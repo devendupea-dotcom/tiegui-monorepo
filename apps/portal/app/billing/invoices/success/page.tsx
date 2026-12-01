@@ -6,10 +6,10 @@ export default function InvoicePaymentSuccessPage() {
   return (
     <main className="auth-shell" style={{ paddingTop: 64, paddingBottom: 64 }}>
       <section className="auth-card" style={{ maxWidth: 640 }}>
-        <h1>Payment received</h1>
+        <h1>Back from checkout</h1>
         <p className="muted" style={{ marginTop: 12 }}>
-          Thanks. Your card payment was submitted successfully and the business
-          will see it on the invoice shortly.
+          If you submitted a payment, check for a receipt or ask the business to
+          confirm the status before paying again.
         </p>
         <p className="muted" style={{ marginTop: 12 }}>
           You can close this page now if you were sent here from a payment link.

@@ -17,6 +17,7 @@ import {
   roundMaterialNumber,
   type MaterialListItem,
 } from "@/lib/materials";
+import { materialPageSummary, MATERIALS_REGISTER_PAGE_SIZE, MATERIALS_REGISTER_SEARCH_LIMIT } from "@/lib/materials-register-page";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -130,7 +131,8 @@ export async function GET(req: Request) {
     });
     assertOrgReadAccess(actor, orgId);
 
-    const search = url.searchParams.get("q")?.trim() || "";
+    const search = url.searchParams.get("q")?.trim().slice(0, MATERIALS_REGISTER_SEARCH_LIMIT) || "";
+    const requestedPage = url.searchParams.get("page");
     const category = url.searchParams.get("category")?.trim() || "";
     const activeParam = url.searchParams.get("active")?.trim().toLowerCase() || "all";
 
@@ -151,18 +153,29 @@ export async function GET(req: Request) {
       ...(activeParam === "false" ? { active: false } : {}),
     };
 
+    const groupsPromise = requestedPage !== null ? prisma.material.groupBy({
+      by: ["active", "category"],
+      where,
+      _count: { _all: true },
+    }) : null;
+    const categoriesPromise = prisma.material.groupBy({
+      by: ["category"],
+      where: { orgId },
+      orderBy: { category: "asc" },
+    });
+    const groups = groupsPromise ? await groupsPromise : null;
+    const pagination = requestedPage !== null && groups
+      ? materialPageSummary(requestedPage, groups.map(({ active, category, _count }) => ({ active, category, count: _count._all })))
+      : null;
     const [materials, categoryRows] = await Promise.all([
       prisma.material.findMany({
         where,
         select: materialListSelect,
-        orderBy: [{ active: "desc" }, { category: "asc" }, { name: "asc" }],
+        orderBy: [{ active: "desc" }, { category: "asc" }, { name: "asc" }, { id: "asc" }],
+        skip: pagination?.offset,
+        take: pagination ? MATERIALS_REGISTER_PAGE_SIZE : undefined,
       }),
-      prisma.material.findMany({
-        where: { orgId },
-        distinct: ["category"],
-        select: { category: true },
-        orderBy: { category: "asc" },
-      }),
+      categoriesPromise,
     ]);
 
     return NextResponse.json({
@@ -170,6 +183,7 @@ export async function GET(req: Request) {
       canManage: canManageMaterials(actor),
       materials: materials.map(serializeMaterial),
       categories: categoryRows.map((row) => row.category),
+      ...(pagination ? { pagination } : {}),
     });
   } catch (error) {
     if (error instanceof AppApiError) {

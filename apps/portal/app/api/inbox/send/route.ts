@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { inboxServerError } from "@/lib/inbox-api-error";
 import { prisma } from "@/lib/prisma";
 import { normalizeE164 } from "@/lib/phone";
 import { sendManualLeadSms } from "@/lib/manual-outbound-sms";
@@ -29,6 +30,9 @@ export async function POST(req: Request) {
     const fromNumberE164 = payload?.fromNumberE164 ? normalizeE164(toStringOrEmpty(payload.fromNumberE164)) : null;
     const idempotencyKey = normalizeManualSmsIdempotencyKey(req, payload?.idempotencyKey);
 
+    if (!idempotencyKey) {
+      throw new AppApiError("A valid send reference is required. Refresh the thread and try again.", 400);
+    }
     if (!leadId) {
       throw new AppApiError("leadId is required.", 400);
     }
@@ -125,7 +129,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to send message.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return inboxServerError("sms.send", error, "Could not confirm whether this text was sent. Check the thread before sending a new text.");
   }
 }

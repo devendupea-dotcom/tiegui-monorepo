@@ -21,6 +21,7 @@ test("normalizeConversationalSmsLlmDecision accepts valid structured output", ()
   });
 
   assert.deepEqual(decision, {
+    businessQuestion: null,
     confidence: 0.91,
     workSummary: "Fence repair",
     addressText: "123 Oak St",

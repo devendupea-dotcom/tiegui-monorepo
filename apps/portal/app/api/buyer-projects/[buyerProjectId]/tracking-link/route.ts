@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   AppApiError,
   assertOrgWriteAccess,
+  canManageAnyOrgJobs,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
 import { createBuyerProjectShareToken } from "@/lib/buyer-projects";
@@ -55,9 +56,17 @@ export async function POST(req: Request, props: RouteContext) {
     }
 
     assertOrgWriteAccess(actor, buyerProject.orgId);
+    if (!canManageAnyOrgJobs(actor))
+      throw new AppApiError(
+        "Only workspace owners and admins can create buyer share links.",
+        403,
+      );
 
     if (buyerProject.org.portalVertical !== "HOMEBUILDER") {
-      throw new AppApiError("Buyer project tracking links are only available for homebuilder workspaces.", 403);
+      throw new AppApiError(
+        "Buyer project tracking links are only available for homebuilder workspaces.",
+        403,
+      );
     }
 
     const { token, tokenHash } = createBuyerProjectShareToken();
@@ -67,6 +76,7 @@ export async function POST(req: Request, props: RouteContext) {
         buyerProjectId: buyerProject.id,
         createdByUserId: actor.id,
         tokenHash,
+        expiresAt: new Date(Date.now() + 30 * 86400 * 1000),
       },
     });
 
@@ -90,10 +100,16 @@ export async function POST(req: Request, props: RouteContext) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status },
+      );
     }
 
-    const message = error instanceof Error ? error.message : "Failed to create buyer project tracking link.";
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Failed to create buyer project tracking link.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

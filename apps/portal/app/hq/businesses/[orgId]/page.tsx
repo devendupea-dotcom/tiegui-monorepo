@@ -747,18 +747,24 @@ async function OverviewTab({ orgId }: { orgId: string }) {
 }
 
 async function LeadsTab({ orgId }: { orgId: string }) {
-  const leads = await prisma.lead.findMany({
+  const [total, leads] = await Promise.all([
+    prisma.lead.count({ where: { orgId } }),
+    prisma.lead.findMany({
     where: { orgId },
     include: {
       assignedTo: { select: { name: true, email: true } },
     },
-    orderBy: [{ nextFollowUpAt: "asc" }, { createdAt: "desc" }],
-    take: 300,
-  });
+      orderBy: [{ nextFollowUpAt: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+      take: 25,
+    }),
+  ]);
+  const companyQueue = `/hq/inbox?orgId=${encodeURIComponent(orgId)}`;
 
   return (
     <section className="card">
-      <h2>Leads</h2>
+      <h2>Lead preview</h2>
+      <p className="muted">Showing {leads.length} of {total.toLocaleString("en-US")} leads. Use the full company queue to search, filter, or browse every lead.</p>
+      <Link href={companyQueue} className="btn primary">Open full lead queue</Link>
       {leads.length === 0 ? (
         <p className="muted" style={{ marginTop: 10 }}>
           No leads yet.

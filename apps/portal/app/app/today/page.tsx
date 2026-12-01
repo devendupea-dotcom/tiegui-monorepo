@@ -1,8 +1,15 @@
+import DirectionsLink from "@/app/_components/directions-link";
 import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
 import { formatDateTimeForDisplay } from "@/lib/calendar/dates";
+import {
+  ESTIMATE_FOLLOW_UP_DELAY_MS,
+  getOpenQuoteFollowUpDueAt,
+  NO_FOLLOW_UP_LEAD_STATUSES,
+  OPEN_QUOTE_STATUSES,
+} from "@/lib/estimate-follow-up";
 import { prisma } from "@/lib/prisma";
 import { endOfToday, formatDateTime, startOfToday } from "@/lib/hq";
 import {
@@ -11,7 +18,7 @@ import {
   resolveContractorWorkflow,
   resolveContractorWorkflowActionTarget,
 } from "@/lib/contractor-workflow";
-import { buildMapsHrefFromLocation, normalizeLeadCity, resolveLeadLocationLabel } from "@/lib/lead-location";
+import { normalizeLeadCity, resolveDirectionsAddress } from "@/lib/lead-location";
 import { KpiCard, PanelCard, StatusPill } from "../dashboard-ui";
 import { getParam, resolveAppScope, withOrgQuery } from "../_lib/portal-scope";
 import { requireAppPageViewer } from "../_lib/portal-viewer";
@@ -198,7 +205,41 @@ export default async function AppTodayMobilePage(
     ...(workerId ? buildWorkerEventScope(workerId) : {}),
   };
 
-  const [nextEvent, todaySchedule, workQueueCandidates] = await Promise.all([
+  const quoteScope: Prisma.EstimateWhereInput = {
+    orgId: scope.orgId,
+    archivedAt: null,
+    status: { in: [...OPEN_QUOTE_STATUSES] },
+    OR: [
+      { lead: { is: { ...leadWhere, status: { notIn: [...NO_FOLLOW_UP_LEAD_STATUSES] } } } },
+      { leadId: null, ...(workerId ? { createdByUserId: workerId } : {}) },
+    ],
+  };
+  const quoteSelect = {
+    id: true, estimateNumber: true, title: true, customerName: true, status: true,
+    archivedAt: true, sentAt: true,
+    createdBy: { select: { name: true } },
+    lead: { select: { id: true, status: true, nextFollowUpAt: true, assignedTo: { select: { name: true } } } },
+  } satisfies Prisma.EstimateSelect;
+  const quoteRowLimit = 8;
+  const sentCutoff = new Date(todayEnd.getTime() - ESTIMATE_FOLLOW_UP_DELAY_MS);
+
+  const [scheduledQuoteTouches, defaultQuoteTouches, nextEvent, todaySchedule, workQueueCandidates] = await Promise.all([
+    prisma.estimate.findMany({
+      where: { AND: [quoteScope, { lead: { is: { nextFollowUpAt: { lte: todayEnd } } } }] },
+      orderBy: [{ lead: { nextFollowUpAt: "asc" } }, { id: "asc" }],
+      take: quoteRowLimit,
+      select: quoteSelect,
+    }),
+    prisma.estimate.findMany({
+      where: {
+        AND: [quoteScope, { sentAt: { lte: sentCutoff }, OR: [
+          { leadId: null }, { lead: { is: { nextFollowUpAt: null } } },
+        ] }],
+      },
+      orderBy: [{ sentAt: "asc" }, { id: "asc" }],
+      take: quoteRowLimit,
+      select: quoteSelect,
+    }),
     prisma.event.findFirst({
       where: {
         ...eventWhere,
@@ -220,7 +261,7 @@ export default async function AppTodayMobilePage(
             contactName: true,
             businessName: true,
             phoneE164: true,
-            city: true,
+            orgId: true,
             intakeLocationText: true,
           },
         },
@@ -249,7 +290,7 @@ export default async function AppTodayMobilePage(
             contactName: true,
             businessName: true,
             phoneE164: true,
-            city: true,
+            orgId: true,
             intakeLocationText: true,
           },
         },
@@ -437,6 +478,17 @@ export default async function AppTodayMobilePage(
   if (paymentsDue.length > 0) queueSummaryParts.push(formatCountLabel(paymentsDue.length, "payment due", "payments due"));
   const queueSummary = queueSummaryParts.length > 0 ? queueSummaryParts.join(" · ") : "All clear";
 
+  const quotesDue = [...scheduledQuoteTouches, ...defaultQuoteTouches].flatMap((quote) => {
+    const dueAt = getOpenQuoteFollowUpDueAt({
+      status: quote.status, archivedAt: quote.archivedAt, sentAt: quote.sentAt,
+      leadStatus: quote.lead?.status, leadFollowUpAt: quote.lead?.nextFollowUpAt,
+    });
+    return dueAt ? [{ ...quote, dueAt }] : [];
+  }).sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.id.localeCompare(b.id))
+    .slice(0, quoteRowLimit);
+  const quoteQuery = new URLSearchParams({ orgId: scope.orgId, mobile: "1" }).toString();
+  const estimatesHref = `/app/estimates?${quoteQuery}`;
+
   const nextEventLabel = nextEvent
     ? getEventLabel({
         title: nextEvent.title,
@@ -446,13 +498,10 @@ export default async function AppTodayMobilePage(
         phoneE164: nextEvent.lead?.phoneE164,
       })
     : null;
-  const nextEventMapsHref = nextEvent
-    ? buildMapsHrefFromLocation(
-        resolveLeadLocationLabel({
-          eventAddressLine: nextEvent.addressLine,
-          intakeLocationText: nextEvent.lead?.intakeLocationText,
-          city: nextEvent.lead?.city,
-        }),
+  const nextEventDirections = nextEvent
+    ? resolveDirectionsAddress(
+        nextEvent.addressLine,
+        nextEvent.lead?.orgId === scope.orgId ? nextEvent.lead.intakeLocationText : null,
       )
     : null;
   const nextEventHref = nextEvent?.leadId
@@ -560,6 +609,47 @@ export default async function AppTodayMobilePage(
           </PanelCard>
 
           <PanelCard
+            eyebrow="Estimates"
+            title="Quotes to follow up"
+            subtitle="Open quotes due today or overdue."
+            actionHref={estimatesHref}
+            actionLabel="All estimates"
+          >
+            {quotesDue.length === 0 ? (
+              <div className="dashboard-empty-state"><strong>No quote follow-ups due.</strong></div>
+            ) : (
+              <ul className="dashboard-list">
+                {quotesDue.map((quote) => {
+                  const href = `/app/estimates/${encodeURIComponent(quote.id)}?${quoteQuery}`;
+                  const leadHref = quote.lead
+                    ? `/app/jobs/${encodeURIComponent(quote.lead.id)}?tab=messages&${quoteQuery}`
+                    : null;
+                  return (
+                    <li key={quote.id} className="dashboard-list-row">
+                      <div className="dashboard-list-primary">
+                        <Link className="dashboard-list-link" href={href} prefetch={false}>
+                          {quote.customerName || quote.title}
+                        </Link>
+                        <div className="dashboard-list-meta">
+                          <span>{quote.estimateNumber} · {quote.status === "VIEWED" ? "Viewed" : "Sent"}</span>
+                          <span>{quote.lead ? quote.lead.assignedTo?.name || "Unassigned" : quote.createdBy?.name || "Unassigned"}</span>
+                          <StatusPill tone="warn">{quote.dueAt < todayStart ? "Overdue" : "Due today"}</StatusPill>
+                        </div>
+                        {leadHref ? (
+                          <Link className="btn secondary" href={leadHref} prefetch={false}>Open follow-up</Link>
+                        ) : (
+                          <Link className="btn secondary" href={href} prefetch={false}>Open quote</Link>
+                        )}
+                      </div>
+                      <span className="dashboard-list-time">{formatDateLabel(quote.dueAt)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </PanelCard>
+
+          <PanelCard
             eyebrow="Calendar"
             title="Today on calendar"
             subtitle="Your next stop first, then the rest of today."
@@ -574,7 +664,7 @@ export default async function AppTodayMobilePage(
               </span>
               {nextEvent ? (
                 <p className="muted">
-                  {nextEvent.type.replaceAll("_", " ")}{nextEventMapsHref ? " • address ready" : ""}
+                  {nextEvent.type.replaceAll("_", " ")}{nextEventDirections ? " • address ready" : ""}
                 </p>
               ) : (
                 <p className="muted">Open calendar and add the next stop when work gets booked.</p>
@@ -591,11 +681,7 @@ export default async function AppTodayMobilePage(
                     Call
                   </a>
                 ) : null}
-                {nextEventMapsHref ? (
-                  <a className="btn secondary" href={nextEventMapsHref} target="_blank" rel="noopener noreferrer">
-                    Directions
-                  </a>
-                ) : null}
+                <DirectionsLink address={nextEventDirections} />
               </div>
             </article>
 
@@ -622,12 +708,9 @@ export default async function AppTodayMobilePage(
                     businessName: event.lead?.businessName,
                     phoneE164: event.lead?.phoneE164,
                   });
-                  const mapsHref = buildMapsHrefFromLocation(
-                    resolveLeadLocationLabel({
-                      eventAddressLine: event.addressLine,
-                      intakeLocationText: event.lead?.intakeLocationText,
-                      city: event.lead?.city,
-                    }),
+                  const eventDirections = resolveDirectionsAddress(
+                    event.addressLine,
+                    event.lead?.orgId === scope.orgId ? event.lead.intakeLocationText : null,
                   );
                   const targetHref = event.leadId
                     ? withOrgQuery(`/app/jobs/${event.leadId}`, scope.orgId, scope.internalUser)
@@ -640,7 +723,7 @@ export default async function AppTodayMobilePage(
                         </Link>
                         <div className="dashboard-list-meta">
                           <StatusPill tone="neutral">{event.type.replaceAll("_", " ").toLowerCase()}</StatusPill>
-                          <span>{mapsHref ? "Directions ready" : event.addressLine || "Address not added yet"}</span>
+                          <span>{eventDirections ? "Directions ready" : event.addressLine || "Address not added yet"}</span>
                         </div>
                       </div>
                       <span className="dashboard-list-time">{formatTimeOnly(event.startAt)}</span>

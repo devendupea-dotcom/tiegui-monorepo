@@ -1,5 +1,5 @@
 import Link from "next/link";
-import Image from "next/image";
+import TieGuiBrand from "@/components/tiegui-brand";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
 import type { CalendarAccessRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -14,10 +14,12 @@ import ClientPortalNav from "./client-portal-nav";
 import LogoutButton from "./logout-button";
 import QuickAddLeadButton from "./quick-add-lead-button";
 import MobileActionBar from "./mobile-action-bar";
-import ThemeToggle from "./theme-toggle";
-import LocaleToggle from "./locale-toggle";
+import MobilePortalMenu from "./mobile-portal-menu";
+import WorkspacePreferences from "./workspace-preferences";
 import MobileModeFlag from "./mobile-mode-flag";
+import WorkspaceToolSearch from "./workspace-tool-search";
 import PortalActionFeedback from "../_components/portal-action-feedback";
+import WorkspaceScrollFade from "../_components/workspace-scroll-fade";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,9 @@ export default async function ClientPortalLayout({
     ? user.name.trim().split(/\s+/)[0] || user.name.trim()
     : user.email?.split("@")[0] || (internalUser ? "Admin" : "Contractor");
   let defaultOrgId: string | null = null;
-  let calendarAccessRole: CalendarAccessRole = internalUser ? "OWNER" : "WORKER";
+  let calendarAccessRole: CalendarAccessRole = internalUser
+    ? "OWNER"
+    : "WORKER";
   let portalVertical: string | null = null;
   try {
     const actor = await requireAppApiActor();
@@ -49,8 +53,14 @@ export default async function ClientPortalLayout({
           calendarAccessRole = firstOrg.effectiveOrgRole;
         }
       }
-      if (!(error instanceof AppApiError) || (error.status !== 400 && error.status !== 404)) {
-        console.error("ClientPortalLayout failed to resolve active workspace context.", error);
+      if (
+        !(error instanceof AppApiError) ||
+        (error.status !== 400 && error.status !== 404)
+      ) {
+        console.error(
+          "ClientPortalLayout failed to resolve active workspace context.",
+          error,
+        );
       }
     }
   } catch (error) {
@@ -58,16 +68,21 @@ export default async function ClientPortalLayout({
   }
 
   const onboardingOrg = defaultOrgId
-    ? await prisma.organization.findUnique({
-        where: { id: defaultOrgId },
-        select: {
-          onboardingCompletedAt: true,
-          portalVertical: true,
-        },
-      }).catch((error) => {
-        console.error("ClientPortalLayout failed to load onboarding status.", error);
-        return null;
-      })
+    ? await prisma.organization
+        .findUnique({
+          where: { id: defaultOrgId },
+          select: {
+            onboardingCompletedAt: true,
+            portalVertical: true,
+          },
+        })
+        .catch((error) => {
+          console.error(
+            "ClientPortalLayout failed to load onboarding status.",
+            error,
+          );
+          return null;
+        })
     : null;
   if (onboardingOrg?.portalVertical) {
     portalVertical = onboardingOrg.portalVertical;
@@ -89,12 +104,14 @@ export default async function ClientPortalLayout({
   const workspaceSettingsLabel = internalUser
     ? t("portalLayout.internalWorkspaceSettings")
     : t("portalLayout.workspaceSettings");
-  const quickAddLabel = internalUser
-    ? t("portalLayout.internalQuickAddLabel")
-    : t("portalLayout.quickAddLabel");
-  const quickAddDescription = internalUser
-    ? t("portalLayout.internalQuickAddDescription")
-    : t("portalLayout.quickAddDescription");
+  const workspaceLabel = locale.startsWith("es")
+    ? "Tu espacio"
+    : "Your workspace";
+  const workspaceDescription = locale.startsWith("es")
+    ? "Clientes, proyectos y próximos pasos."
+    : "People, projects, and next steps.";
+  const canUseQuickActions = Boolean(defaultOrgId) &&
+    (internalUser || calendarAccessRole === "OWNER" || calendarAccessRole === "ADMIN" || calendarAccessRole === "WORKER");
   const quickAddButtonLabel = internalUser
     ? t("buttons.addLeadToWorkspace")
     : t("buttons.addLead");
@@ -103,24 +120,19 @@ export default async function ClientPortalLayout({
     <NextIntlClientProvider locale={locale} messages={messages}>
       <MobileModeFlag />
       <PortalActionFeedback />
-      <main className="portal-shell">
+      <a className="workspace-skip" href="#workspace-content">
+        {locale.startsWith("es") ? "Ir al contenido" : "Skip to content"}
+      </a>
+      <main className="portal-shell" data-workspace-appearance>
         <aside className="portal-sidebar">
           <div className="portal-brand">
-            <Link className="portal-brand-link" href="/app" prefetch={false}>
-              <span className="portal-brand-mark">
-                <Image
-                  src="/tiegui-mark.png"
-                  alt="TieGui"
-                  width={44}
-                  height={44}
-                  className="portal-brand-image"
-                  priority
-                />
-              </span>
-              <span className="portal-brand-text">
-                <strong>{brandTitle}</strong>
-                <span>{brandSubtitle}</span>
-              </span>
+            <Link
+              className="portal-brand-link"
+              href="/app"
+              prefetch={false}
+              aria-label={brandTitle}
+            >
+              <TieGuiBrand subtitle={brandSubtitle} />
             </Link>
             <p className="portal-brand-sub">{brandDescription}</p>
           </div>
@@ -133,14 +145,18 @@ export default async function ClientPortalLayout({
           />
 
           <section className="portal-profile">
-            <p className="portal-profile-label">{t("portalLayout.signedInAs")}</p>
+            <p className="portal-profile-label">
+              {t("portalLayout.signedInAs")}
+            </p>
             <p className="portal-profile-name">{displayName}</p>
             <p className="portal-profile-email">{user.email || ""}</p>
           </section>
 
           {internalUser ? (
             <section className="portal-profile">
-              <p className="portal-profile-label">{t("portalLayout.internalPreview")}</p>
+              <p className="portal-profile-label">
+                {t("portalLayout.internalPreview")}
+              </p>
               <Link className="portal-side-link" href="/hq" prefetch={false}>
                 {t("portalLayout.openHq")}
               </Link>
@@ -148,7 +164,11 @@ export default async function ClientPortalLayout({
           ) : null}
 
           <section className="portal-profile">
-            <Link className="portal-side-link" href="/app/settings" prefetch={false}>
+            <Link
+              className="portal-side-link"
+              href="/app/settings"
+              prefetch={false}
+            >
               {workspaceSettingsLabel}
             </Link>
             <LogoutButton />
@@ -156,14 +176,27 @@ export default async function ClientPortalLayout({
         </aside>
 
         <section className="portal-content">
+          <MobilePortalMenu
+            calendarAccessRole={calendarAccessRole}
+            defaultOrgId={defaultOrgId}
+            displayName={displayName}
+            email={user.email || ""}
+            internalUser={internalUser}
+            portalVertical={portalVertical}
+          />
           <header className="portal-topbar">
             <div className="portal-topbar-copy">
-              <p>{quickAddLabel}</p>
-              <span>{quickAddDescription}</span>
+              <p>{workspaceLabel}</p>
+              <span>{workspaceDescription}</span>
             </div>
             <div className="portal-topbar-actions">
-              <ThemeToggle />
-              <LocaleToggle />
+              <WorkspaceToolSearch
+                defaultOrgId={defaultOrgId}
+                internalUser={internalUser}
+                portalVertical={portalVertical}
+                calendarAccessRole={calendarAccessRole}
+              />
+              <WorkspacePreferences accountId={user.id} />
               <QuickAddLeadButton
                 defaultOrgId={defaultOrgId}
                 internalUser={internalUser}
@@ -176,15 +209,28 @@ export default async function ClientPortalLayout({
             <section className="card portal-onboarding-reminder">
               <div className="stack-cell">
                 <strong>{t("portalLayout.onboardingPausedTitle")}</strong>
-                <p className="muted">{t("portalLayout.onboardingPausedDescription")}</p>
-                <Link className="btn primary" href="/app/onboarding" prefetch={false}>
+                <p className="muted">
+                  {t("portalLayout.onboardingPausedDescription")}
+                </p>
+                <Link
+                  className="btn primary"
+                  href="/app/onboarding"
+                  prefetch={false}
+                >
                   {t("portalLayout.resumeOnboarding")}
                 </Link>
               </div>
             </section>
           ) : null}
-          {children}
-          <MobileActionBar />
+          <div
+            id="workspace-content"
+            className="workspace-content"
+            tabIndex={-1}
+          >
+            {children}
+          </div>
+          <WorkspaceScrollFade rootId="workspace-content" />
+          {canUseQuickActions ? <MobileActionBar /> : null}
         </section>
       </main>
     </NextIntlClientProvider>

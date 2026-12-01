@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { Barlow_Condensed, DM_Sans } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./workspace-design.css";
+import "./workspace-polish.css";
+import "./regular-workspace.css";
 import Providers from "./providers";
 import PreserveSamePathScroll from "./_components/preserve-same-path-scroll";
 
 const dmSans = DM_Sans({
   subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-body",
   display: "swap",
 });
@@ -37,7 +40,8 @@ const THEME_INIT_SCRIPT = `
 (() => {
   try {
     const storageKey = "tiegui-theme";
-    const stored = window.localStorage.getItem(storageKey);
+    let stored = null;
+    try { stored = window.localStorage.getItem(storageKey); } catch (_storageError) {}
     const preference =
       stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
     const resolved =

@@ -4,6 +4,7 @@ import { getClientIpFromHeaders } from "@/lib/auth-rate-limit";
 import { createBuyerProjectForWebsiteLead } from "@/lib/buyer-projects";
 import { decryptIntegrationToken } from "@/lib/integrations/crypto";
 import { prisma } from "@/lib/prisma";
+import { recordManualSmsConsentChange } from "@/lib/sms-consent";
 import {
   classifyWebsiteLeadReceiptReplay,
   hashWebsiteLeadRequestBody,
@@ -16,6 +17,7 @@ import {
   type NormalizedWebsiteLeadPayload,
   WEBSITE_LEAD_MAX_BODY_BYTES,
 } from "@/lib/public-website-leads";
+import { findRecentWebsiteIntakeLead, lockInboundLeadPhone } from "@/lib/website-intake-dedupe";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +43,11 @@ type VerifiedWebsiteLeadSource = {
 
 type NormalizedPayload = NormalizedWebsiteLeadPayload;
 
-function jsonError(message: string, status: number, extraHeaders?: HeadersInit) {
+function jsonError(
+  message: string,
+  status: number,
+  extraHeaders?: HeadersInit,
+) {
   return NextResponse.json(
     { ok: false, error: message },
     {
@@ -51,12 +57,27 @@ function jsonError(message: string, status: number, extraHeaders?: HeadersInit) 
   );
 }
 
-function inferSourceChannel(attribution: Record<string, string>): LeadSourceChannel {
-  const utmSource = (attribution.utm_source || attribution.utmSource || "").trim().toLowerCase();
-  const utmMedium = (attribution.utm_medium || attribution.utmMedium || "").trim().toLowerCase();
-  const paidMedium = ["cpc", "ppc", "paid", "paid_social", "paid-social"].includes(utmMedium);
+function inferSourceChannel(
+  attribution: Record<string, string>,
+): LeadSourceChannel {
+  const utmSource = (attribution.utm_source || attribution.utmSource || "")
+    .trim()
+    .toLowerCase();
+  const utmMedium = (attribution.utm_medium || attribution.utmMedium || "")
+    .trim()
+    .toLowerCase();
+  const paidMedium = [
+    "cpc",
+    "ppc",
+    "paid",
+    "paid_social",
+    "paid-social",
+  ].includes(utmMedium);
 
-  if (["facebook", "instagram", "meta"].includes(utmSource) || attribution.fbclid) {
+  if (
+    ["facebook", "instagram", "meta"].includes(utmSource) ||
+    attribution.fbclid
+  ) {
     return "META_ADS";
   }
 
@@ -76,6 +97,10 @@ function buildLeadNote(input: NormalizedPayload) {
   const lines = [
     "Website inquiry from signed website lead source.",
     input.reason ? `Reason: ${input.reason}` : null,
+    input.buildCity ? `Build city: ${input.buildCity}` : null,
+    input.buildZip ? `Build ZIP: ${input.buildZip}` : null,
+    input.buildAddress ? `Build address: ${input.buildAddress}` : null,
+    input.buildParcel ? `Build parcel: ${input.buildParcel}` : null,
     input.budgetRange ? `Budget range: ${input.budgetRange}` : null,
     input.financingNeeded ? `Financing: ${input.financingNeeded}` : null,
     input.timeline ? `Timeline: ${input.timeline}` : null,
@@ -87,12 +112,24 @@ function buildLeadNote(input: NormalizedPayload) {
     input.sourcePath ? `Source path: ${input.sourcePath}` : null,
     input.pageTitle ? `Page title: ${input.pageTitle}` : null,
     `SMS opt-in: ${input.smsOptIn ? "Yes" : "No"}`,
-    input.smsOptIn && input.smsConsentText ? `SMS consent text: ${input.smsConsentText}` : null,
-    input.smsOptIn && input.smsConsentCapturedAt ? `SMS consent captured at: ${input.smsConsentCapturedAt}` : null,
-    input.smsOptIn && input.smsConsentPageUrl ? `SMS consent page: ${input.smsConsentPageUrl}` : null,
+    input.smsOptIn && input.smsConsentText
+      ? `SMS consent text: ${input.smsConsentText}`
+      : null,
+    input.smsOptIn && input.smsConsentCapturedAt
+      ? `SMS consent captured at: ${input.smsConsentCapturedAt}`
+      : null,
+    input.smsOptIn && input.smsConsentPageUrl
+      ? `SMS consent page: ${input.smsConsentPageUrl}`
+      : null,
     input.message ? ["", input.message].join("\n") : null,
     Object.keys(input.attribution).length
-      ? ["", "Attribution:", ...Object.entries(input.attribution).map(([key, value]) => `${key}: ${value}`)].join("\n")
+      ? [
+          "",
+          "Attribution:",
+          ...Object.entries(input.attribution).map(
+            ([key, value]) => `${key}: ${value}`,
+          ),
+        ].join("\n")
       : null,
   ].filter(Boolean);
 
@@ -100,12 +137,23 @@ function buildLeadNote(input: NormalizedPayload) {
 }
 
 function getPublicBaseUrl(req: Request): string {
-  const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedProto = req.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+  const forwardedHost = req.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
   if (forwardedHost) {
     return `${forwardedProto || "https"}://${forwardedHost}`;
   }
   return new URL(req.url).origin;
+}
+
+function parseConsentCapturedAt(value: string): Date {
+  const parsed = value ? new Date(value) : null;
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date();
 }
 
 async function enforceRateLimit(input: {
@@ -126,8 +174,14 @@ async function readLimitedBody(req: Request): Promise<string> {
   const contentLength = req.headers.get("content-length");
   if (contentLength) {
     const parsedLength = Number(contentLength);
-    if (Number.isFinite(parsedLength) && parsedLength > WEBSITE_LEAD_MAX_BODY_BYTES) {
-      throw new WebsiteLeadRouteError("Website lead payload is too large.", 413);
+    if (
+      Number.isFinite(parsedLength) &&
+      parsedLength > WEBSITE_LEAD_MAX_BODY_BYTES
+    ) {
+      throw new WebsiteLeadRouteError(
+        "Website lead payload is too large.",
+        413,
+      );
     }
   }
 
@@ -139,7 +193,9 @@ async function readLimitedBody(req: Request): Promise<string> {
   return rawBody;
 }
 
-async function loadVerifiedSource(sourceId: string): Promise<VerifiedWebsiteLeadSource> {
+async function loadVerifiedSource(
+  sourceId: string,
+): Promise<VerifiedWebsiteLeadSource> {
   const source = await prisma.websiteLeadSource.findUnique({
     where: { id: sourceId },
     select: {
@@ -166,7 +222,10 @@ async function loadVerifiedSource(sourceId: string): Promise<VerifiedWebsiteLead
     throw new WebsiteLeadRouteError("Website lead source is inactive.", 403);
   }
   if (!source.org) {
-    throw new WebsiteLeadRouteError("Website lead source organization is missing.", 404);
+    throw new WebsiteLeadRouteError(
+      "Website lead source organization is missing.",
+      404,
+    );
   }
 
   return {
@@ -192,9 +251,13 @@ async function createLeadForSubmission(input: {
   customerId: string;
   buyerProjectId?: string;
   projectTrackingUrl?: string;
+  matchedExistingLead?: boolean;
 }> {
   try {
     return await prisma.$transaction(async (tx) => {
+      const at = new Date();
+      await lockInboundLeadPhone(tx, input.source.orgId, input.payload.phoneE164);
+
       const existingReceipt = await tx.websiteLeadSubmissionReceipt.findUnique({
         where: {
           sourceId_idempotencyKey: {
@@ -209,14 +272,27 @@ async function createLeadForSubmission(input: {
           createdBuyerProjectId: true,
         },
       });
-      const replayState = classifyWebsiteLeadReceiptReplay(existingReceipt, input.requestHash);
+      const replayState = classifyWebsiteLeadReceiptReplay(
+        existingReceipt,
+        input.requestHash,
+      );
       if (replayState === "conflict") {
-        throw new WebsiteLeadRouteError("Idempotency key already used with a different request.", 409);
+        throw new WebsiteLeadRouteError(
+          "Idempotency key already used with a different request.",
+          409,
+        );
       }
       if (replayState === "pending") {
-        throw new WebsiteLeadRouteError("Idempotent submission is already being processed.", 409);
+        throw new WebsiteLeadRouteError(
+          "Idempotent submission is already being processed.",
+          409,
+        );
       }
-      if (replayState === "duplicate" && existingReceipt?.createdLeadId && existingReceipt.createdCustomerId) {
+      if (
+        replayState === "duplicate" &&
+        existingReceipt?.createdLeadId &&
+        existingReceipt.createdCustomerId
+      ) {
         return {
           status: 200,
           leadId: existingReceipt.createdLeadId,
@@ -235,17 +311,33 @@ async function createLeadForSubmission(input: {
         select: { id: true },
       });
 
-      const existingCustomer = await tx.customer.findFirst({
+      const repeat = await findRecentWebsiteIntakeLead(tx, {
+        orgId: input.source.orgId,
+        phoneE164: input.payload.phoneE164,
+        at,
+        name: input.payload.name,
+        reason: input.payload.reason,
+        message: input.payload.message,
+      });
+      const matchedCustomer = repeat?.lead.customerId
+        ? await tx.customer.findFirst({
+            where: { id: repeat.lead.customerId, orgId: input.source.orgId },
+            select: { id: true, name: true, email: true },
+          })
+        : null;
+
+      const existingCustomer = matchedCustomer || await tx.customer.findFirst({
         where: {
           orgId: input.source.orgId,
           phoneE164: input.payload.phoneE164,
+          ...(repeat ? { name: { equals: input.payload.name, mode: "insensitive" } } : {}),
         },
         orderBy: { createdAt: "desc" },
         select: { id: true, name: true, email: true },
       });
 
       const customer = existingCustomer
-        ? await tx.customer.update({
+        ? repeat ? existingCustomer : await tx.customer.update({
             where: { id: existingCustomer.id },
             data: {
               name: existingCustomer.name || input.payload.name,
@@ -264,12 +356,23 @@ async function createLeadForSubmission(input: {
           });
 
       const sourceChannel = inferSourceChannel(input.payload.attribution);
-      const utmSource = input.payload.attribution.utm_source || input.payload.attribution.utmSource || null;
-      const utmMedium = input.payload.attribution.utm_medium || input.payload.attribution.utmMedium || null;
-      const utmCampaign = input.payload.attribution.utm_campaign || input.payload.attribution.utmCampaign || null;
+      const utmSource =
+        input.payload.attribution.utm_source ||
+        input.payload.attribution.utmSource ||
+        null;
+      const utmMedium =
+        input.payload.attribution.utm_medium ||
+        input.payload.attribution.utmMedium ||
+        null;
+      const utmCampaign =
+        input.payload.attribution.utm_campaign ||
+        input.payload.attribution.utmCampaign ||
+        null;
       const sourceDetail = [
         input.payload.reason || "Website inquiry",
-        input.payload.listingSlug ? `listing:${input.payload.listingSlug}` : null,
+        input.payload.listingSlug
+          ? `listing:${input.payload.listingSlug}`
+          : null,
         input.payload.sourcePath || null,
       ]
         .filter(Boolean)
@@ -277,12 +380,15 @@ async function createLeadForSubmission(input: {
         .slice(0, 500);
       const note = buildLeadNote(input.payload);
 
-      const lead = await tx.lead.create({
+      const lead = repeat ? repeat.lead : await tx.lead.create({
         data: {
           orgId: input.source.orgId,
           customerId: customer.id,
           contactName: input.payload.name,
           phoneE164: input.payload.phoneE164,
+          city: input.payload.buildCity || null,
+          intakeLocationText:
+            input.payload.buildAddress || input.payload.buildParcel || null,
           sourceType: "ORGANIC",
           sourceChannel,
           sourceDetail: sourceDetail || null,
@@ -297,16 +403,56 @@ async function createLeadForSubmission(input: {
         select: { id: true },
       });
 
+      if (repeat) {
+        await tx.lead.updateMany({
+          where: { id: lead.id, orgId: input.source.orgId, OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: at } }] },
+          data: { lastInboundAt: at },
+        });
+      }
       await tx.leadNote.create({
         data: {
           orgId: input.source.orgId,
           leadId: lead.id,
-          body: note,
+          body: repeat
+            ? [
+                repeat.conflict
+                  ? "Repeat website inquiry — name or service differs; review before contacting."
+                  : "Repeat website inquiry — matched by phone.",
+                `Submitted name: ${input.payload.name}`,
+                input.payload.email ? `Submitted email: ${input.payload.email}` : null,
+                note,
+              ].filter(Boolean).join("\n")
+            : note,
         },
       });
 
+      if (input.payload.smsOptIn && (!repeat || (repeat.sameNamedContact && !repeat.conflict && !repeat.incomingIsSeed))) {
+        await recordManualSmsConsentChange({
+          client: tx,
+          orgId: input.source.orgId,
+          phoneE164: input.payload.phoneE164,
+          leadId: lead.id,
+          customerId: customer.id,
+          status: "OPTED_IN",
+          keyword: "WEB_FORM",
+          body: input.payload.smsConsentText,
+          occurredAt: parseConsentCapturedAt(
+            input.payload.smsConsentCapturedAt,
+          ),
+          metadataJson: {
+            consentMethod: "signed_website_lead_form",
+            websiteLeadSourceId: input.source.id,
+            websiteLeadIdempotencyKey: input.idempotencyKey,
+            smsConsentText: input.payload.smsConsentText,
+            smsConsentCapturedAt: input.payload.smsConsentCapturedAt || null,
+            smsConsentPageUrl: input.payload.smsConsentPageUrl || null,
+            sourcePath: input.payload.sourcePath || null,
+          },
+        });
+      }
+
       const buyerProject =
-        input.source.portalVertical === "HOMEBUILDER"
+        !repeat && input.source.portalVertical === "HOMEBUILDER"
           ? await createBuyerProjectForWebsiteLead({
               tx,
               orgId: input.source.orgId,
@@ -332,7 +478,8 @@ async function createLeadForSubmission(input: {
       });
 
       return {
-        status: 201,
+        status: repeat ? 200 : 201,
+        matchedExistingLead: Boolean(repeat),
         leadId: lead.id,
         customerId: customer.id,
         buyerProjectId: buyerProject?.buyerProjectId,
@@ -343,7 +490,10 @@ async function createLeadForSubmission(input: {
     if (error instanceof WebsiteLeadRouteError) {
       throw error;
     }
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
       const receipt = await prisma.websiteLeadSubmissionReceipt.findUnique({
         where: {
           sourceId_idempotencyKey: {
@@ -358,8 +508,15 @@ async function createLeadForSubmission(input: {
           createdBuyerProjectId: true,
         },
       });
-      const replayState = classifyWebsiteLeadReceiptReplay(receipt, input.requestHash);
-      if (replayState === "duplicate" && receipt?.createdLeadId && receipt.createdCustomerId) {
+      const replayState = classifyWebsiteLeadReceiptReplay(
+        receipt,
+        input.requestHash,
+      );
+      if (
+        replayState === "duplicate" &&
+        receipt?.createdLeadId &&
+        receipt.createdCustomerId
+      ) {
         return {
           status: 200,
           leadId: receipt.createdLeadId,
@@ -457,7 +614,8 @@ export async function POST(req: Request) {
         buyerProjectId: result.buyerProjectId,
         projectTrackingUrl: result.projectTrackingUrl,
         sourceId: source.id,
-        duplicate: result.status === 200,
+        duplicate: result.status === 200 && !result.matchedExistingLead,
+        matchedExistingLead: result.matchedExistingLead || undefined,
       },
       { status: result.status },
     );

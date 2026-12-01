@@ -1,10 +1,15 @@
+import DisclosureReport from "@/components/reports/disclosure-report";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Prisma, type BillingInvoiceStatus, type InvoiceTerms } from "@prisma/client";
+import {
+  Prisma,
+  type BillingInvoiceStatus,
+  type InvoiceTerms,
+} from "@prisma/client";
 import SendInvoiceModal from "@/components/invoices/send-invoice-modal";
-import { getRequestTranslator } from "@/lib/i18n";
+import { getRequestLocale, getRequestTranslator } from "@/lib/i18n";
 import { sendInvoiceDelivery } from "@/lib/invoice-delivery";
 import { prisma } from "@/lib/prisma";
 import { formatDateTime } from "@/lib/hq";
@@ -22,6 +27,15 @@ import {
   recomputeInvoiceTotals,
   reserveNextInvoiceNumber,
 } from "@/lib/invoices";
+import {
+  buildInvoiceRegisterWhere,
+  getInvoiceRegisterPage,
+  INVOICE_REGISTER_ORDER,
+  INVOICE_REGISTER_PAGE_SIZE,
+  INVOICE_REGISTER_SEARCH_LIMIT,
+  matchesInvoiceRegisterCollectionFilters,
+  normalizeInvoiceRegisterSearch,
+} from "@/lib/invoice-register-view";
 import { normalizeE164 } from "@/lib/phone";
 import { getConfiguredBaseUrl } from "@/lib/urls";
 import {
@@ -87,6 +101,8 @@ function buildInvoiceWorkspacePath(input: {
   openOnly?: string;
   queue?: string;
   aging?: string;
+  query?: string;
+  page?: number;
   orgId: string;
   internalUser: boolean;
 }) {
@@ -109,6 +125,8 @@ function buildInvoiceWorkspacePath(input: {
     params.set("aging", aging);
   }
 
+  if (input.query) params.set("q", input.query);
+  if (input.page && input.page > 1) params.set("page", String(input.page));
   const query = params.toString();
   return withOrgQuery(
     `/app/invoices${query ? `?${query}` : ""}`,
@@ -261,21 +279,33 @@ async function createStandaloneInvoiceAction(formData: FormData) {
 
   const orgId = String(formData.get("orgId") || "").trim();
   const returnPathRaw = String(formData.get("returnPath") || "").trim();
-  const fallbackPath = orgId ? `/app/invoices?orgId=${encodeURIComponent(orgId)}` : "/app/invoices";
-  const returnPath = returnPathRaw.startsWith("/app/invoices") ? returnPathRaw : fallbackPath;
+  const fallbackPath = orgId
+    ? `/app/invoices?orgId=${encodeURIComponent(orgId)}`
+    : "/app/invoices";
+  const returnPath = returnPathRaw.startsWith("/app/invoices")
+    ? returnPathRaw
+    : fallbackPath;
 
   if (!orgId) {
     redirect(appendQuery(returnPath, "error", "invoice-create"));
   }
 
   const actor = await requireAppOrgActor("/app/invoices", orgId);
-  if (!actor.internalUser && (actor.calendarAccessRole === "READ_ONLY" || actor.calendarAccessRole === "WORKER")) {
+  if (
+    !actor.internalUser &&
+    (actor.calendarAccessRole === "READ_ONLY" ||
+      actor.calendarAccessRole === "WORKER")
+  ) {
     redirect(appendQuery(returnPath, "error", "readonly"));
   }
 
   const customerName = String(formData.get("customerName") || "").trim();
-  const customerEmail = String(formData.get("customerEmail") || "").trim().toLowerCase();
-  const customerPhone = normalizeE164(String(formData.get("customerPhone") || ""));
+  const customerEmail = String(formData.get("customerEmail") || "")
+    .trim()
+    .toLowerCase();
+  const customerPhone = normalizeE164(
+    String(formData.get("customerPhone") || ""),
+  );
   const description = String(formData.get("description") || "").trim();
   const amount = parseMoneyInput(String(formData.get("amount") || ""));
   const termsRaw = String(formData.get("terms") || "").trim();
@@ -374,18 +404,43 @@ async function createStandaloneInvoiceAction(formData: FormData) {
   );
 }
 
-export default async function InvoicesPage(
-  props: {
-    searchParams?: Promise<Record<string, string | string[] | undefined>>;
-  }
-) {
+export default async function InvoicesPage(props: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const searchParams = await props.searchParams;
-  const t = await getRequestTranslator();
+  const [t, locale] = await Promise.all([
+    getRequestTranslator(),
+    getRequestLocale(),
+  ]);
   const requestedOrgId = getParam(searchParams?.orgId);
   const status = getParam(searchParams?.status).toUpperCase();
   const openOnly = getParam(searchParams?.openOnly) || "0";
   const queue = getParam(searchParams?.queue).toLowerCase();
   const aging = getParam(searchParams?.aging).toLowerCase();
+  const query = normalizeInvoiceRegisterSearch(getParam(searchParams?.q));
+  const requestedPage = getParam(searchParams?.page);
+  const registerCopy = locale.startsWith("es")
+    ? {
+        search: "Buscar facturas",
+        placeholder: "Número de factura, cliente o correo",
+        results: "Mostrando {first}–{last} de {count} facturas",
+        previous: "Anterior",
+        next: "Siguiente",
+        pagination: "Páginas de facturas",
+        sampledReport:
+          "El informe incluye solo las primeras 500 facturas del orden de vencimiento actual.",
+      }
+    : {
+        search: "Find an invoice",
+        placeholder: "Invoice number, customer, or email",
+        results: "Showing {first}–{last} of {count} invoices",
+        previous: "Previous",
+        next: "Next",
+        pagination: "Invoice pages",
+        sampledReport:
+          "This report includes only the first 500 invoices in due-date order.",
+      };
+
   const saved = getParam(searchParams?.saved);
   const error = getParam(searchParams?.error);
 
@@ -396,7 +451,7 @@ export default async function InvoicesPage(
   if (!scope.onboardingComplete) {
     return (
       <section className="card invoice-card">
-        <h2>{t("invoices.title")}</h2>
+        <h1>{t("invoices.title")}</h1>
         <div className="portal-empty-state">
           <strong>{t("invoices.emptyTitle")}</strong>
           <p className="muted">{t("invoices.onboardingBody")}</p>
@@ -480,8 +535,27 @@ export default async function InvoicesPage(
     where.status = where.status ? where.status : { in: OPEN_INVOICE_STATUSES };
   }
 
+  // Audit shortlist for the reviewed workspace; invoice numbers are only unique per org.
+  // This is deliberately read-only and independent of the register's current search/filter.
+  const reviewedInvoiceCandidates =
+    canCreateStandaloneInvoice && /^velocity landscapes(?:,? llc)?$/i.test(scope.orgName.trim())
+      ? await prisma.invoice.findMany({
+          where: { AND: [baseWhere, { OR: [
+            { invoiceNumber: { in: ["INV-2026-0001", "INV-2026-0002"] }, total: 0, status: "SENT" },
+            { invoiceNumber: "INV-2026-0003", total: 205, status: "PAID" },
+          ] }] },
+          select: { id: true, invoiceNumber: true, total: true, status: true },
+          orderBy: { invoiceNumber: "asc" },
+        })
+      : [];
+
+  const registerWhere = buildInvoiceRegisterWhere(where, query);
+  const collectionFiltersApplied =
+    isInvoiceCollectionsQueueFilter(queue) ||
+    isInvoiceCollectionsAgingFilter(aging);
+  const now = new Date();
   const [
-    rows,
+    registerMatches,
     statusCounts,
     collectionRows,
     collectionReportRows,
@@ -492,48 +566,26 @@ export default async function InvoicesPage(
     latestAutomationRun,
     accessibleOrganizations,
   ] = await Promise.all([
-    prisma.invoice.findMany({
-      where,
-      include: {
-        customer: {
+    collectionFiltersApplied
+      ? prisma.invoice.findMany({
+          where: {
+            AND: [
+              registerWhere,
+              { balanceDue: { gt: 0 }, status: { not: "DRAFT" } },
+            ],
+          },
+          orderBy: INVOICE_REGISTER_ORDER,
           select: {
             id: true,
-            email: true,
-            name: true,
-          },
-        },
-        legacyLead: {
-          select: {
-            id: true,
-            contactName: true,
-            businessName: true,
-            phoneE164: true,
-          },
-        },
-        sourceJob: {
-          select: {
-            id: true,
-            leadId: true,
-            customerName: true,
-            serviceType: true,
-            projectType: true,
-          },
-        },
-        checkoutSessions: {
-          select: {
+            lastReminderSentAt: true,
+            reminderCount: true,
+            sentAt: true,
             status: true,
-            checkoutUrl: true,
-            createdAt: true,
-            expiresAt: true,
-            lastError: true,
+            balanceDue: true,
+            dueDate: true,
           },
-          orderBy: [{ createdAt: "desc" }],
-          take: 1,
-        },
-      },
-      orderBy: [{ dueDate: "asc" }, { updatedAt: "desc" }],
-      take: 500,
-    }),
+        })
+      : prisma.invoice.count({ where: registerWhere }),
     prisma.invoice.groupBy({
       by: ["status"],
       where: baseWhere,
@@ -579,8 +631,8 @@ export default async function InvoicesPage(
           },
         },
       },
-      orderBy: [{ dueDate: "asc" }, { updatedAt: "desc" }],
-      take: 500,
+      orderBy: INVOICE_REGISTER_ORDER,
+      take: 501,
     }),
     prisma.organizationStripeConnection.findUnique({
       where: { orgId: scope.orgId },
@@ -677,7 +729,9 @@ export default async function InvoicesPage(
         ? prisma.organization.findMany({
             where: {
               id: {
-                in: actorForOrgList?.accessibleOrgs.map((item) => item.orgId) || [],
+                in:
+                  actorForOrgList?.accessibleOrgs.map((item) => item.orgId) ||
+                  [],
               },
             },
             select: { id: true, name: true },
@@ -703,6 +757,88 @@ export default async function InvoicesPage(
     urgentAfterDays: organization?.invoiceCollectionsUrgentAfterDays ?? 7,
     finalAfterDays: organization?.invoiceCollectionsFinalAfterDays ?? 21,
   };
+  const filteredIds =
+    typeof registerMatches === "number"
+      ? null
+      : registerMatches
+          .filter((row) =>
+            matchesInvoiceRegisterCollectionFilters(row, {
+              queue,
+              aging,
+              settings: collectionsSettings,
+              now,
+            }),
+          )
+          .map((row) => row.id);
+  const page = getInvoiceRegisterPage(
+    requestedPage,
+    typeof registerMatches === "number"
+      ? registerMatches
+      : (filteredIds?.length ?? 0),
+  );
+  const pageIds = filteredIds?.slice(
+    page.offset,
+    page.offset + INVOICE_REGISTER_PAGE_SIZE,
+  );
+  const rows =
+    pageIds?.length === 0
+      ? []
+      : await prisma.invoice.findMany({
+          where: pageIds
+            ? { AND: [registerWhere, { id: { in: pageIds } }] }
+            : registerWhere,
+          include: {
+            customer: {
+              select: {
+                id: true,
+                email: true,
+                name: true,
+              },
+            },
+            legacyLead: {
+              select: {
+                id: true,
+                contactName: true,
+                businessName: true,
+                phoneE164: true,
+              },
+            },
+            sourceJob: {
+              select: {
+                id: true,
+                leadId: true,
+                customerName: true,
+                serviceType: true,
+                projectType: true,
+              },
+            },
+            checkoutSessions: {
+              select: {
+                status: true,
+                checkoutUrl: true,
+                createdAt: true,
+                expiresAt: true,
+                lastError: true,
+              },
+              orderBy: [{ createdAt: "desc" }],
+              take: 1,
+            },
+          },
+          orderBy: INVOICE_REGISTER_ORDER,
+          skip: pageIds ? 0 : page.offset,
+          take: INVOICE_REGISTER_PAGE_SIZE,
+        });
+  const registerPageHref = (destination: number) =>
+    buildInvoiceWorkspacePath({
+      status,
+      openOnly,
+      queue,
+      aging,
+      query,
+      page: destination,
+      orgId: scope.orgId,
+      internalUser: includeOrgQuery,
+    }) + "#invoice-list";
   const workspaceOnlinePaymentsReady =
     stripeConnection?.status === "ACTIVE" && isStripeWebhookConfigured();
   const collectionsQueueSummary = summarizeInvoiceCollectionsQueue(
@@ -721,13 +857,13 @@ export default async function InvoicesPage(
     },
   );
   const ownerCollectionsReport = summarizeInvoiceCollectionsOwnerReport(
-    collectionReportRows,
+    collectionReportRows.slice(0, 500),
     {
       urgentAfterDays: collectionsSettings.urgentAfterDays,
       finalAfterDays: collectionsSettings.finalAfterDays,
     },
   );
-  const decoratedRows = rows.map((row) => {
+  const visibleRows = rows.map((row) => {
     const invoiceHref = withOrgQuery(
       `/app/invoices/${row.id}`,
       scope.orgId,
@@ -783,11 +919,8 @@ export default async function InvoicesPage(
       reminderCount: row.reminderCount,
       lastReminderSentAt: row.lastReminderSentAt,
     });
-    const sendMode: "invoice" | "reminder" | null = row.status === "DRAFT"
-      ? "invoice"
-      : reminderReady
-        ? "reminder"
-        : null;
+    const sendMode: "invoice" | "reminder" | null =
+      row.status === "DRAFT" ? "invoice" : reminderReady ? "reminder" : null;
     const sendButtonLabel =
       sendMode === "invoice"
         ? t("invoices.collections.sendInvoice")
@@ -802,6 +935,7 @@ export default async function InvoicesPage(
       lastReminderSentAt: row.lastReminderSentAt,
       reminderCount: row.reminderCount,
       settings: collectionsSettings,
+      now,
     });
     const queueLabel =
       queueState.stage === "due_now"
@@ -817,6 +951,7 @@ export default async function InvoicesPage(
       status: row.status,
       balanceDue: row.balanceDue,
       dueDate: row.dueDate,
+      now,
     });
     const agingLabel =
       agingBucket === "current"
@@ -870,26 +1005,8 @@ export default async function InvoicesPage(
       sendMode,
     };
   });
-  const visibleRows = decoratedRows.filter((row) => {
-    if (isInvoiceCollectionsQueueFilter(queue)) {
-      if (queue === "due" && row.queueState.stage !== "due_now") return false;
-      if (queue === "upcoming" && row.queueState.stage !== "upcoming")
-        return false;
-      if (queue === "maxed" && row.queueState.stage !== "maxed") return false;
-    }
-
-    if (isInvoiceCollectionsAgingFilter(aging)) {
-      if (aging === "current" && row.agingBucket !== "current") return false;
-      if (aging === "1_30" && row.agingBucket !== "days_1_30") return false;
-      if (aging === "31_60" && row.agingBucket !== "days_31_60") return false;
-      if (aging === "61_plus" && row.agingBucket !== "days_61_plus")
-        return false;
-    }
-
-    return true;
-  });
   const hasFiltersApplied =
-    Boolean(status) ||
+    Boolean(status || query) ||
     openOnly === "1" ||
     isInvoiceCollectionsQueueFilter(queue) ||
     isInvoiceCollectionsAgingFilter(aging);
@@ -901,6 +1018,8 @@ export default async function InvoicesPage(
     openOnly,
     queue,
     aging,
+    query,
+    page: page.page,
     orgId: scope.orgId,
     internalUser: includeOrgQuery,
   });
@@ -921,20 +1040,34 @@ export default async function InvoicesPage(
   );
 
   return (
-    <>
-      <section className="card invoice-card">
-        <h2>{t("invoices.title")}</h2>
+    <div className="invoice-register">
+      <section className="field-work-hero invoice-register-hero">
+        <p className="fieldboard-kicker">{t("invoices.billingKicker")}</p>
+        <h1>{t("invoices.title")}</h1>
         <p className="muted">{t("invoices.subtitle")}</p>
-        <p className="muted" style={{ marginTop: 6 }}>
-          {workspaceOnlinePaymentsReady
-            ? t("invoices.onlineCollectionReadyNote")
-            : t("invoices.manualTrackingNote")}
-        </p>
-        <div className="dashboard-stats-grid" style={{ marginTop: 16 }}>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.outstandingLabel")}</span>
-            <strong>{formatCurrency(collectionsSummary.outstandingTotal)}</strong>
-          </div>
+        <div className="invoice-register-total">
+          <span>{t("invoices.collections.outstandingLabel")}</span>
+          <strong>{formatCurrency(collectionsSummary.outstandingTotal)}</strong>
+        </div>
+        <div className="field-work-actions">
+          <a className="btn primary" href="#invoice-list">
+            View invoices
+          </a>
+          <Link
+            className="fieldboard-link"
+            href={withOrgQuery(
+              "/app/settings/contracts",
+              scope.orgId,
+              includeOrgQuery,
+            )}
+          >
+            {t("invoices.agreementsLink")} ↗
+          </Link>
+        </div>
+      </section>
+      <section className="card invoice-card invoice-register-tools">
+        <h2>Collections &amp; billing tools</h2>
+        <div className="dashboard-stats-grid invoice-register-stats">
           <div className="dashboard-stat-tile">
             <span>{t("invoices.collections.overdueLabel")}</span>
             <strong>{collectionsSummary.overdueCount}</strong>
@@ -954,258 +1087,274 @@ export default async function InvoicesPage(
             open: collectionsSummary.totalOpenCount,
           })}
         </p>
-        <div style={{ marginTop: 18 }}>
-          <h3>{t("invoices.collections.ownerReportTitle")}</h3>
-          <p className="muted" style={{ marginTop: 6 }}>
-            {t("invoices.collections.ownerReportSubtitle")}
-          </p>
-        </div>
-        <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.recoveredAfterCollectionsLabel")}</span>
-            <strong>
-              {formatCurrency(
-                ownerCollectionsReport.recoveredAfterCollectionTotal,
-              )}
-            </strong>
+        <DisclosureReport
+          title={t("invoices.collections.ownerReportTitle")}
+          description={t("invoices.collections.ownerReportSubtitle")}
+          defaultOpen={
+            recentFailedCollectionAttempts.length > 0 ||
+            latestAutomationRun?.status === "ERROR"
+          }
+        >
+          {collectionReportRows.length > 500 ? (
+            <p className="muted">{registerCopy.sampledReport}</p>
+          ) : null}
+          <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
+            <div className="dashboard-stat-tile">
+              <span>
+                {t("invoices.collections.recoveredAfterCollectionsLabel")}
+              </span>
+              <strong>
+                {formatCurrency(
+                  ownerCollectionsReport.recoveredAfterCollectionTotal,
+                )}
+              </strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.stillAtRiskLabel")}</span>
+              <strong>
+                {formatCurrency(ownerCollectionsReport.stillAtRiskTotal)}
+              </strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.highRiskLabel")}</span>
+              <strong>
+                {formatCurrency(ownerCollectionsReport.highRiskTotal)}
+              </strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.failedAttemptsLabel")}</span>
+              <strong>{ownerCollectionsReport.performance.failedCount}</strong>
+            </div>
           </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.stillAtRiskLabel")}</span>
-            <strong>
-              {formatCurrency(ownerCollectionsReport.stillAtRiskTotal)}
-            </strong>
+          <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.escalationCurrentLabel")}</span>
+              <strong>
+                {formatCurrency(
+                  ownerCollectionsReport.escalation.current.balanceDue,
+                )}
+              </strong>
+              <span>
+                {t("invoices.collections.invoiceCountLabel", {
+                  count: ownerCollectionsReport.escalation.current.count,
+                })}
+              </span>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.escalationOverdueLabel")}</span>
+              <strong>
+                {formatCurrency(
+                  ownerCollectionsReport.escalation.overdue.balanceDue,
+                )}
+              </strong>
+              <span>
+                {t("invoices.collections.invoiceCountLabel", {
+                  count: ownerCollectionsReport.escalation.overdue.count,
+                })}
+              </span>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.escalationUrgentLabel")}</span>
+              <strong>
+                {formatCurrency(
+                  ownerCollectionsReport.escalation.urgent.balanceDue,
+                )}
+              </strong>
+              <span>
+                {t("invoices.collections.invoiceCountLabel", {
+                  count: ownerCollectionsReport.escalation.urgent.count,
+                })}
+              </span>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.escalationFinalLabel")}</span>
+              <strong>
+                {formatCurrency(
+                  ownerCollectionsReport.escalation.final.balanceDue,
+                )}
+              </strong>
+              <span>
+                {t("invoices.collections.invoiceCountLabel", {
+                  count: ownerCollectionsReport.escalation.final.count,
+                })}
+              </span>
+            </div>
           </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.highRiskLabel")}</span>
-            <strong>{formatCurrency(ownerCollectionsReport.highRiskTotal)}</strong>
+          <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.manualSentLabel")}</span>
+              <strong>
+                {ownerCollectionsReport.performance.manual.sentCount}
+              </strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.manualFailedLabel")}</span>
+              <strong>
+                {ownerCollectionsReport.performance.manual.failedCount}
+              </strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.automationSentLabel")}</span>
+              <strong>
+                {ownerCollectionsReport.performance.automation.sentCount}
+              </strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.automationFailedLabel")}</span>
+              <strong>
+                {ownerCollectionsReport.performance.automation.failedCount}
+              </strong>
+            </div>
           </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.failedAttemptsLabel")}</span>
-            <strong>{ownerCollectionsReport.performance.failedCount}</strong>
-          </div>
-        </div>
-        <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.escalationCurrentLabel")}</span>
-            <strong>
-              {formatCurrency(
-                ownerCollectionsReport.escalation.current.balanceDue,
-              )}
-            </strong>
-            <span>
-              {t("invoices.collections.invoiceCountLabel", {
-                count: ownerCollectionsReport.escalation.current.count,
-              })}
-            </span>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.escalationOverdueLabel")}</span>
-            <strong>
-              {formatCurrency(
-                ownerCollectionsReport.escalation.overdue.balanceDue,
-              )}
-            </strong>
-            <span>
-              {t("invoices.collections.invoiceCountLabel", {
-                count: ownerCollectionsReport.escalation.overdue.count,
-              })}
-            </span>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.escalationUrgentLabel")}</span>
-            <strong>
-              {formatCurrency(
-                ownerCollectionsReport.escalation.urgent.balanceDue,
-              )}
-            </strong>
-            <span>
-              {t("invoices.collections.invoiceCountLabel", {
-                count: ownerCollectionsReport.escalation.urgent.count,
-              })}
-            </span>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.escalationFinalLabel")}</span>
-            <strong>
-              {formatCurrency(
-                ownerCollectionsReport.escalation.final.balanceDue,
-              )}
-            </strong>
-            <span>
-              {t("invoices.collections.invoiceCountLabel", {
-                count: ownerCollectionsReport.escalation.final.count,
-              })}
-            </span>
-          </div>
-        </div>
-        <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.manualSentLabel")}</span>
-            <strong>{ownerCollectionsReport.performance.manual.sentCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.manualFailedLabel")}</span>
-            <strong>{ownerCollectionsReport.performance.manual.failedCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.automationSentLabel")}</span>
-            <strong>
-              {ownerCollectionsReport.performance.automation.sentCount}
-            </strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.automationFailedLabel")}</span>
-            <strong>
-              {ownerCollectionsReport.performance.automation.failedCount}
-            </strong>
-          </div>
-        </div>
-        {recentFailedCollectionAttempts.length > 0 ? (
-          <div style={{ marginTop: 14 }}>
-            <strong>{t("invoices.collections.recentFailuresTitle")}</strong>
-            <ul className="dashboard-list" style={{ marginTop: 8 }}>
-              {recentFailedCollectionAttempts.map((attempt) => (
-                <li key={attempt.id} className="dashboard-list-row">
-                  <div className="dashboard-list-primary">
-                    <Link
-                      className="dashboard-list-link"
-                      href={withOrgQuery(
-                        `/app/invoices/${attempt.invoice.id}`,
-                        scope.orgId,
-                        includeOrgQuery,
-                      )}
-                    >
-                      {formatInvoiceNumber(attempt.invoice.invoiceNumber)}
-                    </Link>
-                    <div className="dashboard-list-meta">
-                      <span>{attempt.invoice.customer.name}</span>
-                      <span>{formatCurrency(attempt.invoice.balanceDue)}</span>
-                      <span>{attempt.source}</span>
-                      {attempt.reason ? <span>{attempt.reason}</span> : null}
+          {recentFailedCollectionAttempts.length > 0 ? (
+            <div style={{ marginTop: 14 }}>
+              <strong>{t("invoices.collections.recentFailuresTitle")}</strong>
+              <ul className="dashboard-list" style={{ marginTop: 8 }}>
+                {recentFailedCollectionAttempts.map((attempt) => (
+                  <li key={attempt.id} className="dashboard-list-row">
+                    <div className="dashboard-list-primary">
+                      <Link
+                        className="dashboard-list-link"
+                        href={withOrgQuery(
+                          `/app/invoices/${attempt.invoice.id}`,
+                          scope.orgId,
+                          includeOrgQuery,
+                        )}
+                      >
+                        {formatInvoiceNumber(attempt.invoice.invoiceNumber)}
+                      </Link>
+                      <div className="dashboard-list-meta">
+                        <span>{attempt.invoice.customer.name}</span>
+                        <span>
+                          {formatCurrency(attempt.invoice.balanceDue)}
+                        </span>
+                        <span>{attempt.source}</span>
+                        {attempt.reason ? <span>{attempt.reason}</span> : null}
+                      </div>
                     </div>
-                  </div>
-                  <span className="dashboard-list-time">
-                    {formatDateTime(attempt.createdAt)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                    <span className="dashboard-list-time">
+                      {formatDateTime(attempt.createdAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="muted" style={{ marginTop: 12 }}>
+              {t("invoices.collections.noRecentFailures")}
+            </p>
+          )}
+          <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.queueDueNowLabel")}</span>
+              <strong>{collectionsQueueSummary.dueNowCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.queueUpcomingLabel")}</span>
+              <strong>{collectionsQueueSummary.upcomingCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.queueMaxedLabel")}</span>
+              <strong>{collectionsQueueSummary.maxedCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.queueStatusLabel")}</span>
+              <strong>
+                {collectionsSettings.enabled
+                  ? t("invoices.collections.queueStatusOn")
+                  : t("invoices.collections.queueStatusOff")}
+              </strong>
+            </div>
           </div>
-        ) : (
+          <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.agingCurrentLabel")}</span>
+              <strong>{agingSummary.currentCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.aging1to30Label")}</span>
+              <strong>{agingSummary.days1to30Count}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.aging31to60Label")}</span>
+              <strong>{agingSummary.days31to60Count}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.aging61PlusLabel")}</span>
+              <strong>{agingSummary.days61PlusCount}</strong>
+            </div>
+          </div>
+          <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.autoSendStatusLabel")}</span>
+              <strong>
+                {collectionsSettings.autoSendEnabled
+                  ? t("invoices.collections.queueStatusOn")
+                  : t("invoices.collections.queueStatusOff")}
+              </strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.autoSent7dLabel")}</span>
+              <strong>{automationSummary.automatedSentCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.autoFailed7dLabel")}</span>
+              <strong>{automationSummary.automatedFailedCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.lastAutomationRunLabel")}</span>
+              <strong>
+                {latestAutomationRun?.finishedAt
+                  ? formatDateTime(latestAutomationRun.finishedAt)
+                  : latestAutomationRun?.startedAt
+                    ? formatDateTime(latestAutomationRun.startedAt)
+                    : t("invoices.collections.neverLabel")}
+              </strong>
+            </div>
+          </div>
+          <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.escalationCurrentLabel")}</span>
+              <strong>{escalationSummary.currentCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.escalationOverdueLabel")}</span>
+              <strong>{escalationSummary.overdueCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.escalationUrgentLabel")}</span>
+              <strong>{escalationSummary.urgentCount}</strong>
+            </div>
+            <div className="dashboard-stat-tile">
+              <span>{t("invoices.collections.escalationFinalLabel")}</span>
+              <strong>{escalationSummary.finalCount}</strong>
+            </div>
+          </div>
           <p className="muted" style={{ marginTop: 12 }}>
-            {t("invoices.collections.noRecentFailures")}
+            {t("invoices.collections.queueRulesNote", {
+              cadence: collectionsSettings.overdueReminderCadenceDays,
+              lead: collectionsSettings.firstReminderLeadDays,
+              max: collectionsSettings.maxReminders,
+            })}
           </p>
-        )}
-        <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.queueDueNowLabel")}</span>
-            <strong>{collectionsQueueSummary.dueNowCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.queueUpcomingLabel")}</span>
-            <strong>{collectionsQueueSummary.upcomingCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.queueMaxedLabel")}</span>
-            <strong>{collectionsQueueSummary.maxedCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.queueStatusLabel")}</span>
-            <strong>
-              {collectionsSettings.enabled
-                ? t("invoices.collections.queueStatusOn")
-                : t("invoices.collections.queueStatusOff")}
-            </strong>
-          </div>
-        </div>
-        <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.agingCurrentLabel")}</span>
-            <strong>{agingSummary.currentCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.aging1to30Label")}</span>
-            <strong>{agingSummary.days1to30Count}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.aging31to60Label")}</span>
-            <strong>{agingSummary.days31to60Count}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.aging61PlusLabel")}</span>
-            <strong>{agingSummary.days61PlusCount}</strong>
-          </div>
-        </div>
-        <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.autoSendStatusLabel")}</span>
-            <strong>
-              {collectionsSettings.autoSendEnabled
-                ? t("invoices.collections.queueStatusOn")
-                : t("invoices.collections.queueStatusOff")}
-            </strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.autoSent7dLabel")}</span>
-            <strong>{automationSummary.automatedSentCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.autoFailed7dLabel")}</span>
-            <strong>{automationSummary.automatedFailedCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.lastAutomationRunLabel")}</span>
-            <strong>
-              {latestAutomationRun?.finishedAt
-                ? formatDateTime(latestAutomationRun.finishedAt)
-                : latestAutomationRun?.startedAt
-                  ? formatDateTime(latestAutomationRun.startedAt)
-                  : t("invoices.collections.neverLabel")}
-            </strong>
-          </div>
-        </div>
-        <div className="dashboard-stats-grid" style={{ marginTop: 12 }}>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.escalationCurrentLabel")}</span>
-            <strong>{escalationSummary.currentCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.escalationOverdueLabel")}</span>
-            <strong>{escalationSummary.overdueCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.escalationUrgentLabel")}</span>
-            <strong>{escalationSummary.urgentCount}</strong>
-          </div>
-          <div className="dashboard-stat-tile">
-            <span>{t("invoices.collections.escalationFinalLabel")}</span>
-            <strong>{escalationSummary.finalCount}</strong>
-          </div>
-        </div>
-        <p className="muted" style={{ marginTop: 12 }}>
-          {t("invoices.collections.queueRulesNote", {
-            cadence: collectionsSettings.overdueReminderCadenceDays,
-            lead: collectionsSettings.firstReminderLeadDays,
-            max: collectionsSettings.maxReminders,
-          })}
-        </p>
-        <p className="muted" style={{ marginTop: 6 }}>
-          {t("invoices.collections.escalationRulesNote", {
-            urgent: collectionsSettings.urgentAfterDays,
-            final: collectionsSettings.finalAfterDays,
-          })}
-        </p>
-        <p className="muted" style={{ marginTop: 6 }}>
-          {latestAutomationRun
-            ? latestAutomationRun.status === "ERROR"
-              ? t("invoices.collections.automationHealthError", {
-                  failures: latestAutomationRun.failureCount,
-                })
-              : t("invoices.collections.automationHealthOk", {
-                  sent: latestAutomationRun.successCount,
-                })
-            : t("invoices.collections.automationHealthIdle")}
-        </p>
+          <p className="muted" style={{ marginTop: 6 }}>
+            {t("invoices.collections.escalationRulesNote", {
+              urgent: collectionsSettings.urgentAfterDays,
+              final: collectionsSettings.finalAfterDays,
+            })}
+          </p>
+          <p className="muted" style={{ marginTop: 6 }}>
+            {latestAutomationRun
+              ? latestAutomationRun.status === "ERROR"
+                ? t("invoices.collections.automationHealthError", {
+                    failures: latestAutomationRun.failureCount,
+                  })
+                : t("invoices.collections.automationHealthOk", {
+                    sent: latestAutomationRun.successCount,
+                  })
+              : t("invoices.collections.automationHealthIdle")}
+          </p>
+        </DisclosureReport>
         {latestAutomationRun?.errorMessage ? (
           <p className="form-status" style={{ marginTop: 10 }}>
             {latestAutomationRun.errorMessage}
@@ -1233,7 +1382,8 @@ export default async function InvoicesPage(
         ) : null}
         {error === "invoice-create" ? (
           <p className="form-status" style={{ marginTop: 10 }}>
-            Check the customer name, phone, line item, and amount before creating the invoice.
+            Check the customer name, phone, line item, and amount before
+            creating the invoice.
           </p>
         ) : null}
         {accessibleOrganizations.length > 1 ? (
@@ -1250,52 +1400,6 @@ export default async function InvoicesPage(
             </label>
             <button className="btn secondary" type="submit">
               Switch Workspace
-            </button>
-          </form>
-        ) : null}
-        {canCreateStandaloneInvoice ? (
-          <form
-            action={createStandaloneInvoiceAction}
-            className="filters"
-            style={{ marginTop: 16, alignItems: "flex-end" }}
-          >
-            <input type="hidden" name="orgId" value={scope.orgId} />
-            <input type="hidden" name="returnPath" value={workspacePath} />
-            <label>
-              Bill to
-              <input name="customerName" placeholder="Organization or customer" maxLength={160} required />
-            </label>
-            <label>
-              Email
-              <input name="customerEmail" type="email" placeholder="billing@example.com" maxLength={240} />
-            </label>
-            <label>
-              Phone
-              <input name="customerPhone" type="tel" placeholder="+12065550100" required />
-            </label>
-            <label>
-              Line item
-              <input name="description" placeholder="Website services" maxLength={240} required />
-            </label>
-            <label>
-              Amount
-              <input name="amount" inputMode="decimal" placeholder="500.00" required />
-            </label>
-            <label>
-              Terms
-              <select name="terms" defaultValue="NET_15">
-                <option value="DUE_ON_RECEIPT">Due on receipt</option>
-                <option value="NET_7">Net 7</option>
-                <option value="NET_15">Net 15</option>
-                <option value="NET_30">Net 30</option>
-              </select>
-            </label>
-            <label>
-              Notes
-              <input name="notes" placeholder="Optional invoice note" maxLength={1000} />
-            </label>
-            <button className="btn primary" type="submit">
-              New Invoice
             </button>
           </form>
         ) : null}
@@ -1353,6 +1457,16 @@ export default async function InvoicesPage(
           >
             {t("invoices.collections.viewDrafts")}
           </Link>
+          <Link
+            className="btn secondary"
+            href={withOrgQuery(
+              "/app/settings/contracts",
+              scope.orgId,
+              includeOrgQuery,
+            )}
+          >
+            Contracts &amp; signatures
+          </Link>
           <a className="btn secondary" href={exportHref}>
             {t("invoices.collections.exportCsv")}
           </a>
@@ -1375,77 +1489,239 @@ export default async function InvoicesPage(
             {statusLabel("OVERDUE")}: {counts.OVERDUE || 0}
           </span>
         </div>
-
-        <form className="filters" method="get" style={{ marginTop: 12 }}>
-          {includeOrgQuery ? (
-            <input type="hidden" name="orgId" value={scope.orgId} />
-          ) : null}
-
-          <label>
-            {t("invoices.statusLabel")}
-            <select name="status" defaultValue={status}>
-              <option value="">{t("invoices.all")}</option>
-              {billingInvoiceStatusOptions.map((option) => (
-                <option key={option} value={option}>
-                  {statusLabel(option)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label>
-            {t("invoices.openOnlyLabel")}
-            <select name="openOnly" defaultValue={openOnly}>
-              <option value="1">{t("invoices.yes")}</option>
-              <option value="0">{t("invoices.no")}</option>
-            </select>
-          </label>
-
-          <label>
-            {t("invoices.collections.filterLabel")}
-            <select
-              name="queue"
-              defaultValue={isInvoiceCollectionsQueueFilter(queue) ? queue : ""}
-            >
-              <option value="">{t("invoices.all")}</option>
-              <option value="due">{t("invoices.collections.queueDueNowLabel")}</option>
-              <option value="upcoming">{t("invoices.collections.queueUpcomingLabel")}</option>
-              <option value="maxed">{t("invoices.collections.queueMaxedLabel")}</option>
-            </select>
-          </label>
-
-          <label>
-            {t("invoices.collections.agingFilterLabel")}
-            <select
-              name="aging"
-              defaultValue={isInvoiceCollectionsAgingFilter(aging) ? aging : ""}
-            >
-              <option value="">{t("invoices.all")}</option>
-              <option value="current">{t("invoices.collections.agingCurrentLabel")}</option>
-              <option value="1_30">{t("invoices.collections.aging1to30Label")}</option>
-              <option value="31_60">{t("invoices.collections.aging31to60Label")}</option>
-              <option value="61_plus">{t("invoices.collections.aging61PlusLabel")}</option>
-            </select>
-          </label>
-
-          <button className="btn primary" type="submit">
-            {t("invoices.apply")}
-          </button>
-          <Link
-            className="btn secondary"
-            href={withOrgQuery(
-              "/app/invoices",
-              scope.orgId,
-              includeOrgQuery,
-            )}
-            scroll={false}
-          >
-            {t("invoices.reset")}
-          </Link>
-        </form>
       </section>
 
-      <section className="card invoice-card">
+      <section className="card invoice-card" id="invoice-list">
+        <h2>Invoice register</h2>
+        {reviewedInvoiceCandidates.length ? (
+          <aside className="portal-empty-state" aria-label="Invoices to review">
+            <strong>Invoices to review with Cesar</strong>
+            <p>Possible duplicate $0 invoices and a reported QA payment. Verify each before acting. Nothing was voided, refunded, or removed.</p>
+            <ul>
+              {reviewedInvoiceCandidates.map((invoice) => (
+                <li key={invoice.id}>
+                  <Link href={withOrgQuery(`/app/invoices/${invoice.id}`, scope.orgId, includeOrgQuery)}>
+                    {invoice.invoiceNumber}
+                  </Link>{": "}
+                  {Number(invoice.total) === 0 ? "$0.00 sent · possible duplicate" : "$205.00 paid · reported QA"}
+                </li>
+              ))}
+            </ul>
+          </aside>
+        ) : null}
+        <div className="invoice-register-controls">
+          {canCreateStandaloneInvoice ? (
+            <details
+              className="invoice-detail-tools invoice-create"
+              id="create-invoice"
+            >
+              <summary>New invoice</summary>
+              <form
+                action={createStandaloneInvoiceAction}
+                className="filters invoice-create-fields"
+                style={{ marginTop: 16, alignItems: "flex-end" }}
+              >
+                <input type="hidden" name="orgId" value={scope.orgId} />
+                <input type="hidden" name="returnPath" value={workspacePath} />
+                <label>
+                  Bill to
+                  <input
+                    name="customerName"
+                    placeholder="Organization or customer"
+                    maxLength={160}
+                    required
+                  />
+                </label>
+                <label>
+                  Email
+                  <input
+                    name="customerEmail"
+                    type="email"
+                    placeholder="billing@example.com"
+                    maxLength={240}
+                  />
+                </label>
+                <label>
+                  Phone
+                  <input
+                    name="customerPhone"
+                    type="tel"
+                    placeholder="+12065550100"
+                    required
+                  />
+                </label>
+                <label>
+                  Line item
+                  <input
+                    name="description"
+                    placeholder="Patio installation deposit"
+                    maxLength={240}
+                    required
+                  />
+                </label>
+                <label>
+                  Amount
+                  <input
+                    name="amount"
+                    inputMode="decimal"
+                    placeholder="500.00"
+                    required
+                  />
+                </label>
+                <label>
+                  Terms
+                  <select name="terms" defaultValue="NET_15">
+                    <option value="DUE_ON_RECEIPT">Due on receipt</option>
+                    <option value="NET_7">Net 7</option>
+                    <option value="NET_15">Net 15</option>
+                    <option value="NET_30">Net 30</option>
+                  </select>
+                </label>
+                <label>
+                  Notes
+                  <input
+                    name="notes"
+                    placeholder="Optional invoice note"
+                    maxLength={1000}
+                  />
+                </label>
+                <button className="btn primary" type="submit">
+                  New Invoice
+                </button>
+              </form>
+            </details>
+          ) : null}
+          <form
+            className="filters invoice-register-filters"
+            method="get"
+            action="/app/invoices#invoice-list"
+          >
+            {includeOrgQuery ? (
+              <input type="hidden" name="orgId" value={scope.orgId} />
+            ) : null}
+            {status ? (
+              <input type="hidden" name="status" value={status} />
+            ) : null}
+            {openOnly === "1" ? (
+              <input type="hidden" name="openOnly" value={openOnly} />
+            ) : null}
+            {isInvoiceCollectionsQueueFilter(queue) ? (
+              <input type="hidden" name="queue" value={queue} />
+            ) : null}
+            {isInvoiceCollectionsAgingFilter(aging) ? (
+              <input type="hidden" name="aging" value={aging} />
+            ) : null}
+            <label>
+              {registerCopy.search}
+              <input
+                type="search"
+                name="q"
+                maxLength={INVOICE_REGISTER_SEARCH_LIMIT}
+                defaultValue={query}
+                placeholder={registerCopy.placeholder}
+              />
+            </label>
+            <button className="btn primary" type="submit">
+              {t("invoices.apply")}
+            </button>
+          </form>
+          <details
+            className="invoice-detail-tools invoice-list-filter"
+            open={Boolean(status || openOnly === "1" || queue || aging)}
+          >
+            <summary>Filter invoices</summary>
+            <form
+              className="filters invoice-register-filters"
+              method="get"
+              action="/app/invoices#invoice-list"
+            >
+              {query ? <input type="hidden" name="q" value={query} /> : null}
+              {includeOrgQuery ? (
+                <input type="hidden" name="orgId" value={scope.orgId} />
+              ) : null}
+
+              <label>
+                {t("invoices.statusLabel")}
+                <select name="status" defaultValue={status}>
+                  <option value="">{t("invoices.all")}</option>
+                  {billingInvoiceStatusOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {statusLabel(option)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                {t("invoices.openOnlyLabel")}
+                <select name="openOnly" defaultValue={openOnly}>
+                  <option value="1">{t("invoices.yes")}</option>
+                  <option value="0">{t("invoices.no")}</option>
+                </select>
+              </label>
+
+              <label>
+                {t("invoices.collections.filterLabel")}
+                <select
+                  name="queue"
+                  defaultValue={
+                    isInvoiceCollectionsQueueFilter(queue) ? queue : ""
+                  }
+                >
+                  <option value="">{t("invoices.all")}</option>
+                  <option value="due">
+                    {t("invoices.collections.queueDueNowLabel")}
+                  </option>
+                  <option value="upcoming">
+                    {t("invoices.collections.queueUpcomingLabel")}
+                  </option>
+                  <option value="maxed">
+                    {t("invoices.collections.queueMaxedLabel")}
+                  </option>
+                </select>
+              </label>
+
+              <label>
+                {t("invoices.collections.agingFilterLabel")}
+                <select
+                  name="aging"
+                  defaultValue={
+                    isInvoiceCollectionsAgingFilter(aging) ? aging : ""
+                  }
+                >
+                  <option value="">{t("invoices.all")}</option>
+                  <option value="current">
+                    {t("invoices.collections.agingCurrentLabel")}
+                  </option>
+                  <option value="1_30">
+                    {t("invoices.collections.aging1to30Label")}
+                  </option>
+                  <option value="31_60">
+                    {t("invoices.collections.aging31to60Label")}
+                  </option>
+                  <option value="61_plus">
+                    {t("invoices.collections.aging61PlusLabel")}
+                  </option>
+                </select>
+              </label>
+
+              <button className="btn primary" type="submit">
+                {t("invoices.apply")}
+              </button>
+              <Link
+                className="btn secondary"
+                href={withOrgQuery(
+                  "/app/invoices",
+                  scope.orgId,
+                  includeOrgQuery,
+                )}
+                scroll={false}
+              >
+                {t("invoices.reset")}
+              </Link>
+            </form>
+          </details>
+        </div>
         {visibleRows.length === 0 ? (
           <div className="portal-empty-state">
             <strong>
@@ -1465,11 +1741,7 @@ export default async function InvoicesPage(
             <div className="portal-empty-actions">
               <Link
                 className="btn primary"
-                href={withOrgQuery(
-                  "/app/jobs",
-                  scope.orgId,
-                  includeOrgQuery,
-                )}
+                href={withOrgQuery("/app/jobs", scope.orgId, includeOrgQuery)}
               >
                 {t("jobs.title")}
               </Link>
@@ -1488,124 +1760,147 @@ export default async function InvoicesPage(
         ) : (
           <>
             <ul className="mobile-list-cards" style={{ marginTop: 12 }}>
-            {visibleRows.map((row) => {
+              {visibleRows.map((row) => {
                 const needsFreshLinkRecovery =
                   row.sendMode === "reminder" &&
                   row.rowOnlinePaymentsReady &&
                   row.checkoutRecovery.issue !== null;
                 return (
-                  <li key={row.id} className="mobile-list-card">
-                    <div className="stack-cell">
-                      <Link className="table-link" href={row.invoiceHref}>
-                        {formatInvoiceNumber(row.invoiceNumber)}
-                      </Link>
-                      <span className="muted">{row.customer.name}</span>
-                    </div>
-                    <div className="quick-meta">
+                  <li
+                    key={row.id}
+                    className="mobile-list-card invoice-queue-card"
+                  >
+                    <div className="invoice-queue-heading">
+                      <div className="stack-cell">
+                        <Link className="table-link" href={row.invoiceHref}>
+                          {row.customer.name}
+                        </Link>
+                        <span className="muted">
+                          {formatInvoiceNumber(row.invoiceNumber)}
+                        </span>
+                      </div>
                       <span
                         className={`badge status-${row.status.toLowerCase()}`}
                       >
                         {statusLabel(row.status)}
                       </span>
-                      <span className="badge">
-                        {t("invoices.balanceShort", {
-                          amount: formatCurrency(row.balanceDue),
-                        })}
-                      </span>
-                      {row.checkoutIssueLabel ? (
-                        <span className="badge status-overdue">
-                          {row.checkoutIssueLabel}
-                        </span>
-                      ) : null}
-                      {row.queueLabel ? (
-                        <span
-                          className={`badge ${row.queueState.stage === "due_now" ? "status-overdue" : row.queueState.stage === "upcoming" ? "status-sent" : row.queueState.stage === "maxed" ? "status-partial" : ""}`}
-                        >
-                          {row.queueLabel}
-                        </span>
-                      ) : null}
-                      {row.escalationLabel ? (
-                        <span
-                          className={`badge ${
-                            row.escalationStage === "final"
-                              ? "status-overdue"
-                              : row.escalationStage === "urgent"
-                                ? "status-partial"
-                                : row.escalationStage === "overdue"
-                                  ? "status-sent"
-                                  : ""
-                          }`}
-                        >
-                          {row.escalationLabel}
-                        </span>
-                      ) : null}
                     </div>
-                    <div className="stack-cell">
-                      <span className="muted">
-                        {t("invoices.totalLabel", {
-                          amount: formatCurrency(row.total),
-                        })}
-                      </span>
-                      <span className="muted">
-                        {t("invoices.paidLabel", {
-                          amount: formatCurrency(row.amountPaid),
-                        })}
-                      </span>
+                    <div className="invoice-queue-totals">
+                      <div className="stack-cell">
+                        <span className="muted">Balance due</span>
+                        <strong>{formatCurrency(row.balanceDue)}</strong>
+                      </div>
                       <span className="muted">
                         {t("invoices.dueLabel", {
-                          value: formatDateTime(row.dueDate),
+                          value: row.dueDate.toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                            timeZone: "UTC",
+                          }),
                         })}
                       </span>
-                      <span className="muted">
-                        {t("invoices.updatedLabel", {
-                          value: formatDateTime(row.updatedAt),
-                        })}
-                      </span>
-                      {row.queueState.nextReminderAt ? (
-                        <span className="muted">
-                          {t("invoices.collections.nextReminderLabel", {
-                            value: formatDateTime(row.queueState.nextReminderAt),
-                          })}
-                        </span>
-                      ) : null}
-                      {row.agingLabel ? (
-                        <span className="muted">
-                          {t("invoices.collections.agingLabel", {
-                            value: row.agingLabel,
-                          })}
-                        </span>
-                      ) : null}
-                      {row.reminderHistoryVisible && row.lastReminderSentAt ? (
-                        <span className="muted">
-                          {t("invoices.collections.lastReminderLabel", {
-                            value: formatDateTime(row.lastReminderSentAt),
-                          })}
-                        </span>
-                      ) : row.reminderReady ? (
-                        <span className="muted">
-                          {t("invoices.collections.reminderNeverSent")}
-                        </span>
-                      ) : null}
-                      {row.reminderCount > 0 ? (
-                        <span className="muted">
-                          {t("invoices.collections.reminderCountLabel", {
-                            count: row.reminderCount,
-                          })}
-                        </span>
-                      ) : null}
-                      {row.jobHref ? (
-                        <Link className="table-link" href={row.jobHref}>
-                          {t("invoices.jobLabel", { value: row.jobLabel })}
-                        </Link>
-                      ) : (
-                        <span className="muted">
-                          {t("invoices.jobLabel", { value: row.jobLabel })}
-                        </span>
-                      )}
                     </div>
+                    <details className="invoice-queue-meta">
+                      <summary>Payment details</summary>
+                      <div className="quick-meta">
+                        {row.checkoutIssueLabel ? (
+                          <span className="badge status-overdue">
+                            {row.checkoutIssueLabel}
+                          </span>
+                        ) : null}
+                        {row.queueLabel ? (
+                          <span
+                            className={`badge ${row.queueState.stage === "due_now" ? "status-overdue" : row.queueState.stage === "upcoming" ? "status-sent" : row.queueState.stage === "maxed" ? "status-partial" : ""}`}
+                          >
+                            {row.queueLabel}
+                          </span>
+                        ) : null}
+                        {row.escalationLabel ? (
+                          <span
+                            className={`badge ${
+                              row.escalationStage === "final"
+                                ? "status-overdue"
+                                : row.escalationStage === "urgent"
+                                  ? "status-partial"
+                                  : row.escalationStage === "overdue"
+                                    ? "status-sent"
+                                    : ""
+                            }`}
+                          >
+                            {row.escalationLabel}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="stack-cell">
+                        <span className="muted">
+                          {t("invoices.totalLabel", {
+                            amount: formatCurrency(row.total),
+                          })}
+                        </span>
+                        <span className="muted">
+                          {t("invoices.paidLabel", {
+                            amount: formatCurrency(row.amountPaid),
+                          })}
+                        </span>
+                        <span className="muted">
+                          {t("invoices.updatedLabel", {
+                            value: formatDateTime(row.updatedAt),
+                          })}
+                        </span>
+                        {row.queueState.nextReminderAt ? (
+                          <span className="muted">
+                            {t("invoices.collections.nextReminderLabel", {
+                              value: formatDateTime(
+                                row.queueState.nextReminderAt,
+                              ),
+                            })}
+                          </span>
+                        ) : null}
+                        {row.agingLabel ? (
+                          <span className="muted">
+                            {t("invoices.collections.agingLabel", {
+                              value: row.agingLabel,
+                            })}
+                          </span>
+                        ) : null}
+                        {row.reminderHistoryVisible &&
+                        row.lastReminderSentAt ? (
+                          <span className="muted">
+                            {t("invoices.collections.lastReminderLabel", {
+                              value: formatDateTime(row.lastReminderSentAt),
+                            })}
+                          </span>
+                        ) : row.reminderReady ? (
+                          <span className="muted">
+                            {t("invoices.collections.reminderNeverSent")}
+                          </span>
+                        ) : null}
+                        {row.reminderCount > 0 ? (
+                          <span className="muted">
+                            {t("invoices.collections.reminderCountLabel", {
+                              count: row.reminderCount,
+                            })}
+                          </span>
+                        ) : null}
+                        {row.jobHref ? (
+                          <Link className="table-link" href={row.jobHref}>
+                            {t("invoices.jobLabel", { value: row.jobLabel })}
+                          </Link>
+                        ) : (
+                          <span className="muted">
+                            {t("invoices.jobLabel", { value: row.jobLabel })}
+                          </span>
+                        )}
+                      </div>
+                    </details>
                     <div
                       className="mobile-list-card-actions"
-                      style={{ justifyContent: "flex-start", flexWrap: "wrap", gap: 8 }}
+                      style={{
+                        justifyContent: "flex-start",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}
                     >
                       <Link className="btn secondary" href={row.invoiceHref}>
                         {t("invoices.openInvoice")}
@@ -1620,10 +1915,19 @@ export default async function InvoicesPage(
                           {t("invoices.collections.openPayLink")}
                         </a>
                       ) : null}
-                      {canTriggerInvoiceQueueActions && needsFreshLinkRecovery ? (
+                      {canTriggerInvoiceQueueActions &&
+                      needsFreshLinkRecovery ? (
                         <form action={sendFreshReminderAction}>
-                          <input type="hidden" name="invoiceId" value={row.id} />
-                          <input type="hidden" name="orgId" value={scope.orgId} />
+                          <input
+                            type="hidden"
+                            name="invoiceId"
+                            value={row.id}
+                          />
+                          <input
+                            type="hidden"
+                            name="orgId"
+                            value={scope.orgId}
+                          />
                           <input
                             type="hidden"
                             name="returnPath"
@@ -1754,11 +2058,14 @@ export default async function InvoicesPage(
                             {row.queueState.nextReminderAt ? (
                               <span className="muted">
                                 {t("invoices.collections.nextReminderLabel", {
-                                  value: formatDateTime(row.queueState.nextReminderAt),
+                                  value: formatDateTime(
+                                    row.queueState.nextReminderAt,
+                                  ),
                                 })}
                               </span>
                             ) : null}
-                            {row.reminderHistoryVisible && row.lastReminderSentAt ? (
+                            {row.reminderHistoryVisible &&
+                            row.lastReminderSentAt ? (
                               <span className="muted">
                                 {t("invoices.collections.lastReminderLabel", {
                                   value: formatDateTime(row.lastReminderSentAt),
@@ -1783,7 +2090,10 @@ export default async function InvoicesPage(
                             className="quick-links"
                             style={{ gap: 8, flexWrap: "wrap" }}
                           >
-                            <Link className="btn secondary" href={row.invoiceHref}>
+                            <Link
+                              className="btn secondary"
+                              href={row.invoiceHref}
+                            >
                               {t("invoices.openInvoice")}
                             </Link>
                             {row.checkoutRecovery.activeCheckoutUrl ? (
@@ -1799,8 +2109,16 @@ export default async function InvoicesPage(
                             {canTriggerInvoiceQueueActions &&
                             needsFreshLinkRecovery ? (
                               <form action={sendFreshReminderAction}>
-                                <input type="hidden" name="invoiceId" value={row.id} />
-                                <input type="hidden" name="orgId" value={scope.orgId} />
+                                <input
+                                  type="hidden"
+                                  name="invoiceId"
+                                  value={row.id}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="orgId"
+                                  value={scope.orgId}
+                                />
                                 <input
                                   type="hidden"
                                   name="returnPath"
@@ -1823,9 +2141,13 @@ export default async function InvoicesPage(
                                   row.rowOnlinePaymentsReady &&
                                   row.checkoutRecovery.issue !== null
                                 }
-                                invoiceNumber={formatInvoiceNumber(row.invoiceNumber)}
+                                invoiceNumber={formatInvoiceNumber(
+                                  row.invoiceNumber,
+                                )}
                                 mode={row.sendMode}
-                                onlinePaymentsAvailable={row.rowOnlinePaymentsReady}
+                                onlinePaymentsAvailable={
+                                  row.rowOnlinePaymentsReady
+                                }
                                 previewHref={row.pdfPreviewHref}
                                 sendHref={row.sendHref}
                               />
@@ -1840,7 +2162,44 @@ export default async function InvoicesPage(
             </div>
           </>
         )}
+        {page.count > 0 ? (
+          <div className="filters">
+            <p className="muted">
+              {registerCopy.results
+                .replace("{first}", page.first.toLocaleString(locale))
+                .replace("{last}", page.last.toLocaleString(locale))
+                .replace("{count}", page.count.toLocaleString(locale))}
+            </p>
+            {page.pageCount > 1 ? (
+              <nav
+                className="portal-empty-actions"
+                aria-label={registerCopy.pagination}
+              >
+                {page.page > 1 ? (
+                  <Link
+                    className="btn secondary"
+                    href={registerPageHref(page.page - 1)}
+                    prefetch={false}
+                    rel="prev"
+                  >
+                    {registerCopy.previous}
+                  </Link>
+                ) : null}
+                {page.page < page.pageCount ? (
+                  <Link
+                    className="btn secondary"
+                    href={registerPageHref(page.page + 1)}
+                    prefetch={false}
+                    rel="next"
+                  >
+                    {registerCopy.next}
+                  </Link>
+                ) : null}
+              </nav>
+            ) : null}
+          </div>
+        ) : null}
       </section>
-    </>
+    </div>
   );
 }
