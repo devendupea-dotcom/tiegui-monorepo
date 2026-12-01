@@ -91,3 +91,18 @@ test("trusted reply helper blocks low-confidence, handoff, and automation-reveal
   assert.equal(getTrustedConversationalSmsLlmReplyBody(revealing), null);
   assert.equal(getTrustedConversationalSmsLlmReplyBody(humanReviewPromise), null);
 });
+
+
+test("wordy or stacked AI replies fall back without cutting a text mid-sentence", () => {
+  const copy = (replyBody) => normalizeConversationalSmsLlmDecision({ confidence: 0.95, replyBody });
+  for (const body of [
+    "Thanks for reaching out. We are happy to help. What city are you in?",
+    "What city are you in? What work do you need?",
+    "Could you please tell us the exact location where the work will take place so that our team can get started with looking into the details and help you properly?",
+    "Thanks for reaching out. " + "Could you share the location ".repeat(10),
+  ]) assert.equal(getTrustedConversationalSmsLlmReplyBody(copy(body)), null);
+  assert.equal(getTrustedConversationalSmsLlmReplyBody(copy("Thanks for the details. What city is the property in?")),
+    "Thanks for the details. What city is the property in?");
+  assert.equal(getTrustedConversationalSmsLlmReplyBody(copy("Gracias. ¿En qué ciudad está la propiedad?")),
+    "Gracias. ¿En qué ciudad está la propiedad?");
+});

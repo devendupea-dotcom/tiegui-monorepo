@@ -16,6 +16,7 @@ export const CONVERSATIONAL_SMS_LLM_EXTRACTION_CONFIDENCE = 0.78;
 export const CONVERSATIONAL_SMS_LLM_HANDOFF_CONFIDENCE = 0.7;
 const MAX_FIELD_LENGTH = 160;
 const MAX_REPLY_LENGTH = 220;
+const MAX_REPLY_WORDS = 24;
 const AUTOMATION_REVEAL_PATTERN = /\b(bot|a\.?i\.?|automated|automation|agent|handoff|human|representative|operator)\b/i;
 const HUMAN_REVIEW_PROMISE_PATTERN =
   /\b(someone|office|team|estimator|owner|manager|cesar)\b.{0,80}\b(follow up|contact|call|get back|review)\b/i;
@@ -35,6 +36,12 @@ function normalizeNullableShortText(value: unknown, maxLength = MAX_FIELD_LENGTH
   }
 
   return sanitized.slice(0, maxLength);
+}
+
+function normalizeReplyBody(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const reply = sanitizeText(value);
+  return reply && reply.length <= MAX_REPLY_LENGTH ? reply : null;
 }
 
 function normalizeConfidence(value: unknown): number {
@@ -92,7 +99,7 @@ export function normalizeConversationalSmsLlmDecision(value: unknown): Conversat
     timeframe: normalizeTimeframe(record.timeframe),
     selectedSlotId: normalizeSlotId(record.selectedSlotId),
     shouldHandoff: record.shouldHandoff === true,
-    replyBody: normalizeNullableShortText(record.replyBody, MAX_REPLY_LENGTH),
+    replyBody: normalizeReplyBody(record.replyBody),
   };
 }
 
@@ -116,7 +123,7 @@ export function getConversationalSmsLlmReplyBody(
     return null;
   }
 
-  return sanitizeText(reply).slice(0, MAX_REPLY_LENGTH) || null;
+  return normalizeReplyBody(reply);
 }
 
 export function getTrustedConversationalSmsLlmReplyBody(
@@ -142,7 +149,8 @@ export function getTrustedConversationalSmsLlmReplyBody(
   }
 
   const questionCount = (reply.match(/\?/g) || []).length;
-  if (questionCount > 1) {
+  const sentences = reply.split(/[.!?]+(?:\s|$)/u).filter((sentence) => sentence.trim());
+  if (questionCount > 1 || sentences.length > 2 || reply.split(/\s+/u).length > MAX_REPLY_WORDS) {
     return null;
   }
 

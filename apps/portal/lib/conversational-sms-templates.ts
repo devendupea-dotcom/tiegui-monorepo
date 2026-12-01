@@ -58,7 +58,7 @@ export const SMS_TEMPLATES = {
   friendly: {
     opener:
       "Hi, this is {bizName}. Sorry we missed your call. What kind of work do you need help with? Reply STOP to unsubscribe.",
-    afterJob: "Thanks. What is the property address? A nearby cross street works too.",
+    afterJob: "Thanks. What’s the address or nearest cross street?",
     afterAddress: "When would you like the work done?",
     afterTimeline: "Available estimate times: {slot1}, {slot2}, {slot3}. Which works best for you?",
   },
@@ -102,7 +102,7 @@ export const SMS_TEMPLATES = {
 const FRIENDLY_EN: SmsTemplatePack = {
   initial: SMS_TEMPLATES.friendly.opener,
   askAddress: SMS_TEMPLATES.friendly.afterJob,
-  askCity: "No worries — what city/area is the property in?",
+  askCity: "What city is the property in?",
   askTimeframe: SMS_TEMPLATES.friendly.afterAddress,
   offerBooking: SMS_TEMPLATES.friendly.afterTimeline,
   followUp1: "Following up from {bizName}. When you have a moment, send {missingField}.",
@@ -112,7 +112,7 @@ const FRIENDLY_EN: SmsTemplatePack = {
   clarification:
     "Could you share {missingField}?",
   optOutConfirmation: "You've been unsubscribed from {bizName} messages. Reply START to re-subscribe.",
-  humanAck: "Thanks. Someone from {bizName} will follow up shortly.",
+  humanAck: "Thanks for the details. Someone on our team will follow up.",
 };
 
 const FRIENDLY_ES: SmsTemplatePack = {
@@ -144,7 +144,7 @@ const PROFESSIONAL_EN: SmsTemplatePack = {
   bookingConfirmation: "Confirmed: {bizName} estimate at {address} on {slotLabel}. Reply RESCHEDULE to change.",
   clarification: "Could you share {missingField}?",
   optOutConfirmation: "You've been unsubscribed from {bizName} messages. Reply START to re-subscribe.",
-  humanAck: "Understood. Someone from {bizName} will contact you shortly.",
+  humanAck: "Thanks for the details. The {bizName} team will follow up.",
 };
 
 const PROFESSIONAL_ES: SmsTemplatePack = {
