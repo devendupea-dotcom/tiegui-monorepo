@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { derivePotentialSpamSignals } from "../lib/lead-spam.ts";
+import { blockLeadAsSpam, derivePotentialSpamSignals } from "../lib/lead-spam.ts";
 import { shouldRouteLeadToSpamReview } from "../lib/lead-spam-lane.ts";
 
 test("derivePotentialSpamSignals flags blocked callers immediately", () => {
@@ -60,4 +60,9 @@ test("shouldRouteLeadToSpamReview treats failed outbound SMS as review-worthy", 
     }),
     false,
   );
+});
+
+
+test("rejects an unconfirmed manual block before any database access", async () => {
+  await assert.rejects(blockLeadAsSpam({}, { confirmed: false }), /Confirm this lead is spam/);
 });

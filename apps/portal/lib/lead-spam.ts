@@ -46,10 +46,12 @@ export async function blockLeadAsSpam(
     phoneE164: string;
     userId: string | null;
     at: Date;
+    confirmed: boolean;
     blockedCallerReason?: string | null;
     noteBody?: string | null;
   },
 ) {
+  if (!input.confirmed) throw new Error("Confirm this lead is spam before blocking it.");
   await upsertBlockedCaller(tx, {
     orgId: input.orgId,
     phone: input.phoneE164,

@@ -236,6 +236,7 @@ async function blockSpamLeadAction(formData: FormData) {
 
   await prisma.$transaction(async (tx) => {
     await blockLeadAsSpam(tx, {
+      confirmed: formData.get("confirmSpam") === "yes",
       orgId: scoped.lead.orgId,
       leadId: scoped.lead.id,
       phoneE164: scoped.lead.phoneE164,
@@ -267,6 +268,7 @@ async function deleteSpamLeadAction(formData: FormData) {
 
   const outcome = await prisma.$transaction(async (tx) => {
     await blockLeadAsSpam(tx, {
+      confirmed: formData.get("confirmSpam") === "yes",
       orgId: scoped.lead.orgId,
       leadId: scoped.lead.id,
       phoneE164: scoped.lead.phoneE164,
@@ -302,6 +304,7 @@ async function deleteSpamLeadAction(formData: FormData) {
 
     if (hasOperationalRecords) {
       await blockLeadAsSpam(tx, {
+        confirmed: formData.get("confirmSpam") === "yes",
         orgId: scoped.lead.orgId,
         leadId: scoped.lead.id,
         phoneE164: scoped.lead.phoneE164,
@@ -1108,6 +1111,7 @@ export default async function ClientJobDetailPage(
             : "Use this lead workspace for intake history, customer context, and supporting records."}
         </p>
         <form action={blockSpamLeadAction} style={{ marginTop: 10 }}>
+          <label><input type="checkbox" name="confirmSpam" value="yes" required /> Confirm this lead is spam</label>
           <input type="hidden" name="leadId" value={lead.id} />
           <input type="hidden" name="orgId" value={lead.orgId} />
           <input
@@ -1128,6 +1132,7 @@ export default async function ClientJobDetailPage(
           </button>
         </form>
         <form action={deleteSpamLeadAction} style={{ marginTop: 10 }}>
+          <label><input type="checkbox" name="confirmSpam" value="yes" required /> Confirm this lead is spam</label>
           <input type="hidden" name="leadId" value={lead.id} />
           <input type="hidden" name="orgId" value={lead.orgId} />
           <input

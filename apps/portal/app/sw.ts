@@ -23,6 +23,7 @@ const serwist = new Serwist({
         request.mode === "navigate" &&
         url.pathname.startsWith("/app") &&
         !url.pathname.startsWith("/app/inbox") &&
+        url.pathname !== "/app/jobs" &&
         !url.pathname.startsWith("/app/leads"),
       handler: new NetworkFirst({
         cacheName: "app-shell-v1",

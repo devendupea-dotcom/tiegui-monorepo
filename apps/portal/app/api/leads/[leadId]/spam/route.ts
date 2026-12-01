@@ -17,7 +17,7 @@ type RouteContext = {
   params: Promise<{ leadId: string }>;
 };
 
-export async function POST(_req: Request, props: RouteContext) {
+export async function POST(req: Request, props: RouteContext) {
   const params = await props.params;
   try {
     const actor = await requireAppApiActor();
@@ -44,10 +44,13 @@ export async function POST(_req: Request, props: RouteContext) {
       });
     }
 
+    const body = await req.json().catch(() => null);
+    if (body?.confirmed !== true) throw new AppApiError("Confirm this lead is spam before blocking it.", 400);
     const now = new Date();
 
     const updated = await prisma.$transaction(async (tx) => {
       await blockLeadAsSpam(tx, {
+        confirmed: body.confirmed,
         orgId: lead.orgId,
         leadId: lead.id,
         phoneE164: lead.phoneE164,

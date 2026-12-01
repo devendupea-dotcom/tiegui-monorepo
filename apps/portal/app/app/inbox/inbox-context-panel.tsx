@@ -391,6 +391,7 @@ export default function InboxContextPanel({
     if (!canManage || blockingSpam || currentLeadContext.isBlockedCaller)
       return;
 
+    if (!window.confirm("Confirm this lead is spam and block this caller?")) return;
     setBlockingSpam(true);
     setError(null);
     setNotice(null);
@@ -398,6 +399,7 @@ export default function InboxContextPanel({
     try {
       const response = await fetch(`/api/leads/${currentLeadContext.id}/spam`, {
         method: "POST",
+        body: JSON.stringify({ confirmed: true }),
         headers: {
           "content-type": "application/json",
         },

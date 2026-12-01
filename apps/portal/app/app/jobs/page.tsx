@@ -2,7 +2,7 @@ import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
-import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { activeBookingEventStatuses, bookingEventTypes, deriveLeadBookingProjection } from "@/lib/booking-read-model";
 import { getRequestTranslator } from "@/lib/i18n";
 import { sanitizeLeadBusinessTypeLabel } from "@/lib/lead-display";
 import { blockLeadAsSpam } from "@/lib/lead-spam";
@@ -30,7 +30,7 @@ import {
   resolveContractorWorkflow,
   resolveContractorWorkflowActionTarget,
 } from "@/lib/contractor-workflow";
-import { shouldRouteLeadToSpamReview } from "@/lib/lead-spam-lane";
+import { shouldReviewPipelineLead } from "@/lib/lead-spam-lane";
 import { StatusPill } from "../dashboard-ui";
 import {
   getParam,
@@ -146,6 +146,7 @@ async function blockSpamLeadFromListAction(formData: FormData) {
 
   await prisma.$transaction(async (tx) => {
     await blockLeadAsSpam(tx, {
+      confirmed: formData.get("confirmSpam") === "yes",
       orgId: scoped.lead.orgId,
       leadId: scoped.lead.id,
       phoneE164: scoped.lead.phoneE164,
@@ -259,6 +260,12 @@ export default async function JobsPage(
       id: true,
       status: true,
       priority: true,
+      notes: true,
+      intakeWorkTypeText: true,
+      invoiceStatus: true,
+      estimateCount: true,
+      latestEstimateId: true,
+      blockedCallerEntries: { select: { id: true }, take: 1 },
       contactName: true,
       businessName: true,
       phoneE164: true,
@@ -326,6 +333,9 @@ export default async function JobsPage(
       },
       _count: {
         select: {
+          events: { where: { type: { in: bookingEventTypes }, status: { in: activeBookingEventStatuses } } },
+          estimates: true,
+          invoices: { where: { status: { in: ["SENT", "PAID", "PARTIAL", "OVERDUE"] } } },
           leadNotes: true,
           leadPhotos: true,
           measurements: true,
@@ -346,15 +356,19 @@ export default async function JobsPage(
         })
       : new Map<string, LeadSpamReviewSnapshot>();
 
-  const routeToSpamReview = (job: {
-    potentialSpam: boolean;
-    failedOutboundCount: number;
-  }) =>
-    shouldRouteLeadToSpamReview({
-      potentialSpam: job.potentialSpam,
-      failedOutboundCount: job.failedOutboundCount,
-    });
-
+  const inboundRows = await prisma.lead.findMany({
+    where: { orgId: scope.orgId, id: { in: jobs.map(job => job.id) } },
+    select: {
+      id: true,
+      messages: {
+        where: { direction: "INBOUND" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: { body: true },
+      },
+    },
+  });
+  const inboundText = new Map(inboundRows.map(row => [row.id, row.messages[0]?.body]));
   const buildJobsHref = (overrides: Partial<Record<"status" | "priority" | "openOnly" | "lane", string>>) => {
     const params = new URLSearchParams();
     const nextFilters = {
@@ -486,22 +500,29 @@ export default async function JobsPage(
       workflowAction,
       overviewHref,
       operationalJobHref,
-      potentialSpam: Boolean(spamReview?.potentialSpam),
-      potentialSpamSignals: spamReview?.potentialSpamSignals || [],
+      inSpamReview: shouldReviewPipelineLead({
+        explicitlyBlocked: job.status === "DNC" && job.blockedCallerEntries.length > 0,
+        status: job._count.events > 0 ? "BOOKED" : job.status,
+        invoiceSent: job.invoiceStatus === "SENT" || job._count.invoices > 0,
+        hasEstimate: Boolean(job.latestEstimateId || job.estimateCount || job._count.estimates),
+        hasNotes: Boolean(job.notes?.trim() || job._count.leadNotes),
+        signals: spamReview?.potentialSpamSignals || [],
+        intakeText: [inboundText.get(job.id) || "", job.intakeWorkTypeText || "", job.businessType || ""],
+      }),
       failedOutboundCount: spamReview?.failedOutboundCount || 0,
     };
   });
 
   const pipelineCount = hydratedJobs.filter(
-    (job) => !routeToSpamReview(job),
+    (job) => !job.inSpamReview,
   ).length;
   const spamReviewCount = hydratedJobs.filter((job) =>
-    routeToSpamReview(job),
+    job.inSpamReview,
   ).length;
   const allCount = hydratedJobs.length;
 
   const visibleJobs = hydratedJobs.filter((job) => {
-    const spamReview = routeToSpamReview(job);
+    const spamReview = job.inSpamReview;
     if (isLeadStatus(status) && job.status !== status) {
       return false;
     }
@@ -565,38 +586,35 @@ export default async function JobsPage(
           {t("jobs.operationsNote")}
         </p>
         <div className="portal-empty-actions" style={{ marginTop: 12 }}>
-          <Link
+          <a
             className={`btn ${lane === "pipeline" ? "primary" : "secondary"}`}
             href={buildJobsHref({
               lane: "pipeline",
               openOnly: "1",
             })}
-            scroll={false}
             aria-current={lane === "pipeline" ? "page" : undefined}
           >
             {t("jobs.lanes.pipeline")} ({pipelineCount})
-          </Link>
-          <Link
+          </a>
+          <a
             className={`btn ${lane === "spam" ? "primary" : "secondary"}`}
             href={buildJobsHref({
               lane: "spam",
               openOnly: "0",
             })}
-            scroll={false}
             aria-current={lane === "spam" ? "page" : undefined}
           >
             {t("jobs.lanes.spam")} ({spamReviewCount})
-          </Link>
-          <Link
+          </a>
+          <a
             className={`btn ${lane === "all" ? "primary" : "secondary"}`}
             href={buildJobsHref({
               lane: "all",
             })}
-            scroll={false}
             aria-current={lane === "all" ? "page" : undefined}
           >
             {t("jobs.lanes.all")} ({allCount})
-          </Link>
+          </a>
         </div>
         <p className="muted" style={{ marginTop: 8 }}>
           {lane === "spam"
@@ -740,7 +758,7 @@ export default async function JobsPage(
                       ) : (
                         <span className="badge">{t("jobs.noInvoice")}</span>
                       )}
-                      {routeToSpamReview(job) ? (
+                      {job.inSpamReview ? (
                         <span className="badge status-overdue">
                           {t("jobs.spamReviewBadge")}
                         </span>
@@ -818,7 +836,7 @@ export default async function JobsPage(
                           {t("buttons.openOperationalJob")}
                         </Link>
                       ) : null}
-                      {routeToSpamReview(job) ? (
+                      {job.inSpamReview ? (
                         <>
                           <Link
                             className="btn secondary"
@@ -831,6 +849,7 @@ export default async function JobsPage(
                             {t("jobs.openConversation")}
                           </Link>
                           <form action={blockSpamLeadFromListAction}>
+                            <label><input type="checkbox" name="confirmSpam" value="yes" required /> Confirm this lead is spam</label>
                             <input type="hidden" name="leadId" value={job.id} />
                             <input
                               type="hidden"
@@ -889,7 +908,7 @@ export default async function JobsPage(
                           <div className="muted" style={{ marginTop: 4 }}>
                             {t("jobs.workspaceCrm")}
                           </div>
-                          {routeToSpamReview(job) ? (
+                          {job.inSpamReview ? (
                             <div
                               className="portal-empty-actions"
                               style={{ marginTop: 8 }}
@@ -905,6 +924,7 @@ export default async function JobsPage(
                                 {t("jobs.openConversation")}
                               </Link>
                               <form action={blockSpamLeadFromListAction}>
+                                <label><input type="checkbox" name="confirmSpam" value="yes" required /> Confirm this lead is spam</label>
                                 <input
                                   type="hidden"
                                   name="leadId"
@@ -950,7 +970,7 @@ export default async function JobsPage(
                           >
                             {statusLabel(job.status)}
                           </span>
-                          {routeToSpamReview(job) ? (
+                          {job.inSpamReview ? (
                             <span
                               className="badge status-overdue"
                               style={{ marginLeft: 6 }}
