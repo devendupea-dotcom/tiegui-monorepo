@@ -1084,7 +1084,7 @@ function buildPath(input: {
   orgId: string;
   internalUser: boolean;
   mobileMode: boolean;
-  focus?: "editor" | null;
+  focus?: "editor" | "pricing" | null;
 }) {
   const params = new URLSearchParams();
   if (input.internalUser) {
@@ -1308,6 +1308,7 @@ export default function EstimateManager({
   const [refreshToken, setRefreshToken] = useState(0);
   const workspaceSectionRef = useRef<HTMLElement | null>(null);
   const lineItemsRef = useRef<HTMLElement | null>(null);
+  const lastPricingFocusRef = useRef<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   const totals = useMemo(
@@ -1506,14 +1507,24 @@ export default function EstimateManager({
     selectedEstimate?.id,
   ]);
 
+  const loadedEstimateId = selectedEstimate?.id || null;
   useEffect(() => {
-    if (focusTarget !== "line-items" || loadingDetail || !selectedEstimateId)
-      return;
+    if (
+      (focusTarget !== "line-items" && focusTarget !== "pricing") ||
+      loadingDetail || !selectedEstimateId || loadedEstimateId !== selectedEstimateId
+    ) return;
+    if (focusTarget === "pricing" && lastPricingFocusRef.current === loadedEstimateId) return;
     const frame = window.requestAnimationFrame(() => {
-      lineItemsRef.current?.scrollIntoView({ block: "start" });
+      const target = lineItemsRef.current;
+      if (!target) return;
+      target.scrollIntoView({ block: "start" });
+      if (focusTarget === "pricing") {
+        lastPricingFocusRef.current = loadedEstimateId;
+        target.focus({ preventScroll: true });
+      }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [focusTarget, loadingDetail, selectedEstimateId]);
+  }, [focusTarget, loadingDetail, selectedEstimateId, loadedEstimateId]);
 
   useEffect(() => {
     setShareRecipientName(
@@ -1529,7 +1540,7 @@ export default function EstimateManager({
   ]);
 
   const updatePath = useCallback(
-    (nextEstimateId: string | null, focus?: "editor" | null) => {
+    (nextEstimateId: string | null, focus?: "editor" | "pricing" | null) => {
       router.replace(
         buildPath({
           estimateId: nextEstimateId,
@@ -1614,7 +1625,7 @@ export default function EstimateManager({
       setForm(estimateToForm(payload.estimate));
       setNotice(copy.messages.created(payload.estimate.estimateNumber));
       setRefreshToken((current) => current + 1);
-      updatePath(payload.estimate.id, "editor");
+      updatePath(payload.estimate.id, "pricing");
     } catch (createError) {
       setError(
         createError instanceof Error
@@ -2362,7 +2373,7 @@ export default function EstimateManager({
 
   return (
     <div className="estimate-module-shell">
-      <section className="field-work-hero">
+      <section className="field-work-hero estimate-workspace-heading" data-workspace-no-fade>
         <p className="fieldboard-kicker">
           {locale.startsWith("es")
             ? "Alcance y precios de obra"
@@ -2371,7 +2382,7 @@ export default function EstimateManager({
         <div className="invoice-header-row">
           <div className="stack-cell">
             <h1>{copy.page.title}</h1>
-            <p className="muted">
+            <p className="muted estimate-workspace-intro">
               {copy.page.subtitle.replace("{orgName}", orgName)}
             </p>
           </div>
@@ -2436,11 +2447,11 @@ export default function EstimateManager({
           <div className="invoice-header-row">
             <div className="stack-cell">
               <h3>{copy.page.listTitle}</h3>
-              <p className="muted">{copy.page.listSubtitle}</p>
+              <p className="muted estimate-workspace-intro">{copy.page.listSubtitle}</p>
             </div>
           </div>
 
-          <div className="portal-empty-actions">
+          <div className="portal-empty-actions estimate-register-views">
             <button className={`btn ${blankDraftsOnly ? "secondary" : "primary"}`} type="button"
               aria-pressed={!blankDraftsOnly} onClick={() => { setBlankDraftsOnly(false); setPage(1); }}>
               {locale.startsWith("es") ? "Estimados activos" : "Active estimates"}
@@ -2559,11 +2570,11 @@ export default function EstimateManager({
                       {formatEstimateCurrency(estimate.total)}
                     </span>
                   </div>
-                  <span className="muted">
-                    {estimate.siteAddress ||
-                      estimate.projectType ||
-                      copy.page.noSiteDetails}
-                  </span>
+                  {estimate.siteAddress || estimate.projectType ? (
+                    <span className="muted estimate-row-site">
+                      {estimate.siteAddress || estimate.projectType}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -2670,7 +2681,7 @@ export default function EstimateManager({
             </div>
 
             {startingEstimate ? (
-              <form className="estimate-module-section stack-cell" onSubmit={(event) => {
+              <form className="estimate-module-section stack-cell estimate-start-form" onSubmit={(event) => {
                 event.preventDefault();
                 void handleCreateEstimate();
               }}>
@@ -3078,10 +3089,12 @@ export default function EstimateManager({
                   className="estimate-module-section"
                   id="estimate-line-items"
                   ref={lineItemsRef}
+                  tabIndex={-1}
+                  aria-labelledby="estimate-line-items-heading"
                 >
                   <div className="invoice-header-row">
                     <div className="stack-cell">
-                      <h4>{copy.scope.title}</h4>
+                      <h4 id="estimate-line-items-heading">{copy.scope.title}</h4>
                       {fromJobScope ? null : (
                         <p className="muted">{copy.scope.body}</p>
                       )}

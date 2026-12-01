@@ -700,3 +700,95 @@
     line-height: 1.1;
   }
 }
+
+/* Estimate register and calendar: tools up front, lighter supporting controls. */
+.jobcal-direct-schedule {
+  display: none;
+}
+.portal-shell #estimate-line-items {
+  scroll-margin-block-start: 12px;
+}
+@media (max-width: 600px) {
+  .portal-shell .estimate-module-shell .estimate-workspace-heading {
+    padding: 2px 0 8px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--text);
+    box-shadow: none;
+  }
+  .portal-shell .estimate-workspace-heading h1,
+  .portal-shell .jobcal-toolbar-primary h1 {
+    font-size: 1.85rem;
+    line-height: 1.1;
+    margin: 0;
+  }
+  .estimate-workspace-heading > .fieldboard-kicker,
+  .estimate-workspace-intro,
+  .jobcal-toolbar-primary .jobcal-kicker {
+    display: none;
+  }
+  .portal-shell .estimate-workspace-heading .field-work-actions {
+    gap: 6px 14px;
+  }
+  .portal-shell .estimate-workspace-heading .estimate-mobile-guide {
+    margin-block: 0;
+  }
+  .portal-shell .estimate-module-shell .estimate-register {
+    padding: 2px 0 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .portal-shell .estimate-register-views .btn {
+    min-height: 44px;
+    box-shadow: none;
+    padding: 6px 10px;
+  }
+  .portal-shell .estimate-register .estimate-module-list-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 10px;
+    padding: 11px 2px;
+    background: transparent;
+    border: 0;
+    border-block-end: 1px solid var(--workspace-line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .portal-shell .estimate-module-list-item .quick-meta {
+    flex-direction: column;
+    align-items: end;
+    justify-content: start;
+    min-width: 0;
+    max-width: 118px;
+  }
+  .portal-shell .estimate-module-list-item .quick-meta .badge {
+    white-space: normal;
+  }
+  .portal-shell .estimate-module-list-item .estimate-row-site {
+    grid-column: 1/-1;
+  }
+  .portal-shell .estimate-start-form label {
+    gap: 5px;
+  }
+  .portal-shell .estimate-start-form :is(input, button) {
+    min-height: 44px;
+  }
+  .portal-shell .jobcal-toolbar {
+    padding: 3px 0 8px;
+    gap: 9px;
+  }
+  .portal-shell .jobcal-toolbar .jobcal-direct-schedule {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    width: auto;
+    justify-self: start;
+    box-shadow: none;
+  }
+  .portal-shell .jobcal-toolbar .jobcal-workspace-timezone {
+    font-size: .8rem;
+    margin: 3px 0 0;
+  }
+}

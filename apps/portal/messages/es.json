@@ -508,6 +508,7 @@
     "unavailableBody": "Hubo un problema del servidor cargando el calendario de este espacio. Intenta refrescar en un momento.",
     "jobCalendar": "Calendario de trabajos",
     "timeZone": "Zona horaria: {value}",
+    "scheduleJob": "Programar trabajo",
     "viewLabel": "Vista del calendario",
     "day": "DÍA",
     "week": "SEMANA",

@@ -913,6 +913,7 @@ export default function PremiumJobCalendar({
     durationMinutes: number;
   }) {
     if (!canWrite) return;
+    setError(null);
     const defaultWorkerIds = getDefaultWorkerIds();
 
     setEventForm(
@@ -1392,7 +1393,14 @@ export default function PremiumJobCalendar({
   const dayKey = toDateOnlyKey(agendaDate);
   const agendaEvents = eventsByDayKey.get(dayKey) || [];
   const formatDate = (date: Date, options: Intl.DateTimeFormatOptions) =>
-    date.toLocaleDateString(locale, options);
+    date.toLocaleDateString(locale, options).replace(/\s+/gu, " ");
+  const weekEnd = addDays(visibleRange.rangeEnd, -1);
+  // ICU formatRange can use different spaces in Node and the phone browser.
+  const weekRangeLabel = `${formatDate(visibleRange.rangeStart, {
+    month: "short",
+    day: "numeric",
+    ...(visibleRange.rangeStart.getFullYear() !== weekEnd.getFullYear() ? { year: "numeric" } : {}),
+  })} – ${formatDate(weekEnd, { dateStyle: "medium" })}`;
   const monthPicker = (
     <label className="jobcal-toolbar-field">
       <span>{t("jumpToMonth")}</span>
@@ -1407,17 +1415,31 @@ export default function PremiumJobCalendar({
 
   return (
     <section className="jobcal-shell card">
-      <header className="jobcal-toolbar">
+      <header className="jobcal-toolbar" data-workspace-no-fade>
         <div className="jobcal-toolbar-primary">
           <p className="jobcal-kicker">{orgName}</p>
           <h1>{t("jobCalendar")}</h1>
-          <p className="muted">
+          <p className="muted jobcal-workspace-timezone">
             {t("timeZone", { value: defaultSettings.calendarTimezone })}
           </p>
         </div>
 
+        {canWrite ? (
+          <button
+            className="btn primary jobcal-direct-schedule"
+            type="button"
+            onClick={() => openNewEvent({
+              dateKey: dayKey,
+              minute: Math.max(GRID_START_MINUTE, Math.min(GRID_END_MINUTE - slotMinutes, defaultSettings.defaultUntimedStartHour * 60)),
+              durationMinutes: slotMinutes,
+            })}
+          >
+            {t("scheduleJob")}
+          </button>
+        ) : null}
+
         <div className="jobcal-toolbar-controls">
-          <div className="jobcal-segment" aria-label={t("viewLabel")}>
+          <div className="jobcal-segment" role="group" aria-label={t("viewLabel")}>
             {(["day", "week", "month"] as const).map((item) => (
               <button
                 key={item}
@@ -1560,12 +1582,7 @@ export default function PremiumJobCalendar({
             ? formatDate(focusDate, { month: "long", year: "numeric" })
             : view === "day"
               ? formatDate(focusDate, { dateStyle: "full" })
-              : new Intl.DateTimeFormat(locale, {
-                  dateStyle: "medium",
-                }).formatRange(
-                  visibleRange.rangeStart,
-                  addDays(visibleRange.rangeEnd, -1),
-                )}
+              : weekRangeLabel}
         </strong>
         <span className="muted">
           {loading
@@ -1574,7 +1591,7 @@ export default function PremiumJobCalendar({
         </span>
       </div>
 
-      {error ? (
+      {error && !eventForm ? (
         <div className="jobcal-error-row">
           <p className="form-status">{error}</p>
           {failedMutation ? (
@@ -2533,10 +2550,10 @@ export default function PremiumJobCalendar({
       ) : null}
 
       {slotAction ? (
-        <div className="jobcal-modal-backdrop" role="dialog" aria-modal>
+        <div className="jobcal-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jobcal-slot-action-title">
           <div className="jobcal-modal">
             <header>
-              <strong>{t("addFromEmptySlot")}</strong>
+              <strong id="jobcal-slot-action-title">{t("addFromEmptySlot")}</strong>
             </header>
             <p className="muted">
               {t("emptySlotDetails", {
@@ -2580,12 +2597,12 @@ export default function PremiumJobCalendar({
       ) : null}
 
       {eventForm ? (
-        <div className="jobcal-modal-backdrop" role="dialog" aria-modal>
+        <div className="jobcal-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jobcal-event-editor-title">
           <div className="jobcal-modal">
             <header>
-              <strong>
+              <strong id="jobcal-event-editor-title">
                 {eventForm.mode === "create"
-                  ? t("createEvent")
+                  ? eventForm.type === "JOB" ? t("scheduleJob") : t("createEvent")
                   : t("editEvent")}
               </strong>
             </header>
@@ -2770,6 +2787,7 @@ export default function PremiumJobCalendar({
                 {t("busyEvent")}
               </label>
 
+              {error ? <p className="form-status" role="alert">{error}</p> : null}
               <div className="jobcal-modal-actions">
                 <button
                   type="button"

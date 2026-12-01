@@ -508,6 +508,7 @@
     "unavailableBody": "We hit a server issue loading this workspace calendar. Please refresh in a moment.",
     "jobCalendar": "Job Calendar",
     "timeZone": "Time zone: {value}",
+    "scheduleJob": "Schedule job",
     "viewLabel": "Calendar view",
     "day": "DAY",
     "week": "WEEK",
