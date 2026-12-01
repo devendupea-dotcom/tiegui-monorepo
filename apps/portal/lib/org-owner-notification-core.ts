@@ -27,12 +27,15 @@ export type OwnerBookingMessageInput = {
   reminderMinutesBefore?: number;
 };
 
+export type OwnerLeadReviewReason =
+  | "Human takeover"
+  | "Customer waiting on reply"
+  | "Automation promised human review";
+
 export type OwnerLeadReviewMessageInput = {
   orgName: string;
-  customerName?: string | null;
-  phoneE164?: string | null;
-  reason?: string | null;
-  inboundBody?: string | null;
+  reason: OwnerLeadReviewReason;
+  inboxUrl: string | null;
 };
 
 export type OwnerAlertPreferencesInput = {
@@ -57,7 +60,6 @@ export type OwnerNotificationEmailInput = {
 };
 
 const DEFAULT_REMINDER_MINUTES_BEFORE = 120;
-const MAX_OWNER_REVIEW_SNIPPET_LENGTH = 120;
 
 function cleanText(value: string | null | undefined): string | null {
   const trimmed = (value || "").trim();
@@ -70,15 +72,6 @@ function labelBookingType(value: "job" | "estimate"): string {
 
 function labelBookingTypeTitle(value: "job" | "estimate"): string {
   return value === "estimate" ? "Estimate" : "Job";
-}
-
-function truncateText(value: string, maxLength: number): string {
-  const trimmed = value.trim();
-  if (trimmed.length <= maxLength) {
-    return trimmed;
-  }
-
-  return `${trimmed.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
 }
 
 function cleanEmail(value: string | null | undefined): string | null {
@@ -238,16 +231,49 @@ export function buildOwnerBookingNotificationSms(
   return `${orgName}: New ${bookingLabel} scheduled for ${subject} on ${when}.${detailLine}${addressLine}`.trim();
 }
 
+export function buildOwnerLeadReviewInboxUrl(input: {
+  baseUrl: string | null;
+  orgId: string;
+  leadId: string;
+}): string | null {
+  if (!input.baseUrl) return null;
+  try {
+    const base = new URL(input.baseUrl);
+    if (base.protocol !== "https:" && base.protocol !== "http:") return null;
+    if (base.username || base.password) return null;
+    const url = new URL("/app/inbox", base);
+    url.searchParams.set("orgId", input.orgId);
+    url.searchParams.set("leadId", input.leadId);
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function resolveOwnerLeadReviewChannels(input: {
+  configured: OwnerAlertChannels;
+  explicitSmsNumber?: string | null;
+  reason: OwnerLeadReviewReason;
+}): OwnerAlertChannels {
+  const emailTo = input.configured.emailTo;
+  // Lead alerts never assume a call-forwarding number is authorized for texts.
+  // When both channels are enabled, only a human handoff merits an extra text.
+  const smsTo = input.configured.smsTo
+    && input.configured.smsTo === normalizeE164(input.explicitSmsNumber || null)
+    && (!emailTo || input.reason === "Human takeover")
+    ? input.configured.smsTo
+    : null;
+  return { emailTo, smsTo, hasAnyChannel: Boolean(emailTo || smsTo) };
+}
+
 export function buildOwnerLeadReviewNotificationSms(
   input: OwnerLeadReviewMessageInput,
 ): string {
   const orgName = cleanText(input.orgName) || "TieGui";
-  const customer = cleanText(input.customerName) || cleanText(input.phoneE164) || "a customer";
-  const reason = cleanText(input.reason) || "SMS automation paused for review";
-  const inbound = cleanText(input.inboundBody);
-  const snippet = inbound ? ` Latest: "${truncateText(inbound, MAX_OWNER_REVIEW_SNIPPET_LENGTH)}"` : "";
-
-  return `${orgName}: Review needed for ${customer}. ${reason}.${snippet} Open TieGui Inbox to reply.`.trim();
+  const note = input.reason === "Human takeover"
+    ? "A conversation needs your attention."
+    : "A customer is waiting for your reply.";
+  return `${orgName}: ${note} ${input.inboxUrl ? `Open conversation: ${input.inboxUrl}` : "Open the TieGui inbox to reply."}`;
 }
 
 export function selectOrgDispatchNotificationCandidate(input: {

@@ -507,7 +507,7 @@ async function activateHumanTakeover(input: {
     leadId: input.lead.id,
     conversationStateId: input.stateId,
     reason: "Human takeover",
-    inboundBody: input.inboundBody,
+    inboundMessageSid: input.replyToMessageSid,
   });
 }
 
