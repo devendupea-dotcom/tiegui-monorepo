@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   derivePotentialSpamSignals,
@@ -48,7 +49,7 @@ export async function getLeadSpamReviewByLead(input: {
   orgId: string;
   leads: LeadSpamReviewTarget[];
   voiceRiskSince?: Date;
-}): Promise<Map<string, LeadSpamReviewSnapshot>> {
+}, db: Prisma.TransactionClient = prisma): Promise<Map<string, LeadSpamReviewSnapshot>> {
   const targets = input.leads.filter((lead) => lead.leadId);
   const byLead = new Map<string, LeadSpamReviewSnapshot>();
 
@@ -67,7 +68,7 @@ export async function getLeadSpamReviewByLead(input: {
   const [blockedCallers, failedOutboundGroups, voiceRiskEvents] =
     await Promise.all([
       phoneNumbers.length > 0
-        ? prisma.blockedCaller.findMany({
+        ? db.blockedCaller.findMany({
             where: {
               orgId: input.orgId,
               phoneE164: { in: phoneNumbers },
@@ -77,9 +78,10 @@ export async function getLeadSpamReviewByLead(input: {
             },
           })
         : Promise.resolve([]),
-      prisma.message.groupBy({
+      db.message.groupBy({
         by: ["leadId"],
         where: {
+          orgId: input.orgId,
           leadId: { in: leadIds },
           direction: "OUTBOUND",
           status: "FAILED",
@@ -88,21 +90,20 @@ export async function getLeadSpamReviewByLead(input: {
           _all: true,
         },
       }),
-      prisma.communicationEvent.findMany({
-        where: {
-          orgId: input.orgId,
-          leadId: { in: leadIds },
-          channel: "VOICE",
-          occurredAt: { gte: voiceRiskSince },
-        },
-        select: {
-          leadId: true,
-          occurredAt: true,
-          metadataJson: true,
-        },
-        orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
-        take: 2000,
-      }),
+      db.$queryRaw<Array<{ leadId: string; metadataJson: Prisma.JsonValue }>>`
+        SELECT DISTINCT ON ("leadId") "leadId", "metadataJson"
+        FROM "CommunicationEvent"
+        WHERE "orgId" = ${input.orgId}
+          AND "leadId" IN (${Prisma.join(leadIds)})
+          AND "channel" = 'VOICE'
+          AND "occurredAt" >= ${voiceRiskSince}
+          AND (
+            jsonb_typeof("metadataJson"->'riskScore') = 'number'
+            OR (jsonb_typeof("metadataJson"->'riskDisposition') = 'string'
+                AND btrim("metadataJson"->>'riskDisposition') <> '')
+          )
+        ORDER BY "leadId", "occurredAt" DESC, "createdAt" DESC, "id" DESC
+      `,
     ]);
 
   const blockedCallerPhones = new Set(

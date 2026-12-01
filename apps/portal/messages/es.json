@@ -523,6 +523,11 @@
     "resizeEvent": "Redimensionar {value}"
   },
   "jobs": {
+    "searchLabel": "Buscar clientes potenciales",
+    "leadPages": "Páginas de clientes potenciales",
+    "previousPage": "Anterior",
+    "nextPage": "Siguiente",
+    "pageOf": "Página {page} de {pages}",
     "title": "Leads",
     "subtitle": "Pipeline de leads y contexto del cliente para este espacio. Abre Trabajos operativos solo cuando el trabajo ya esté vendido y listo para ejecución.",
     "onboardingEmptyTitle": "Aún no hay leads.",

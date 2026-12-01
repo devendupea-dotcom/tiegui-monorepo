@@ -536,3 +536,5 @@ export function classifyWebsiteLeadReceiptReplay(
   if (receipt.createdLeadId && receipt.createdCustomerId) return "duplicate";
   return "pending";
 }
+
+export const websiteIntakeHeader = "Website inquiry from signed website lead source.";

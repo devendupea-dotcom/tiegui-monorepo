@@ -2,14 +2,10 @@ import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
-import { activeBookingEventStatuses, bookingEventTypes, deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
 import { getRequestTranslator } from "@/lib/i18n";
 import { sanitizeLeadBusinessTypeLabel } from "@/lib/lead-display";
 import { blockLeadAsSpam } from "@/lib/lead-spam";
-import {
-  getLeadSpamReviewByLead,
-  type LeadSpamReviewSnapshot,
-} from "@/lib/lead-spam-review";
 import {
   normalizeLeadCity,
   resolveLeadLocationLabel,
@@ -30,12 +26,11 @@ import {
   resolveContractorWorkflow,
   resolveContractorWorkflowActionTarget,
 } from "@/lib/contractor-workflow";
-import { shouldReviewPipelineLead } from "@/lib/lead-spam-lane";
+import { readLeadQueue, type JobsLane } from "@/lib/lead-queue";
 import { StatusPill } from "../dashboard-ui";
 import {
   getParam,
   requireAppOrgActor,
-  isOpenJobStatus,
   resolveAppScope,
   withOrgQuery,
 } from "../_lib/portal-scope";
@@ -57,8 +52,6 @@ function isLeadPriority(
 ): value is (typeof leadPriorityOptions)[number] {
   return leadPriorityOptions.some((option) => option === value);
 }
-
-type JobsLane = "pipeline" | "spam" | "all";
 
 function isJobsLane(value: string): value is JobsLane {
   return value === "pipeline" || value === "spam" || value === "all";
@@ -177,8 +170,9 @@ export default async function JobsPage(
   const priority = getParam(searchParams?.priority);
   const requestedLane = getParam(searchParams?.lane);
   const lane: JobsLane = isJobsLane(requestedLane) ? requestedLane : "pipeline";
-  const openOnly =
-    getParam(searchParams?.openOnly) || (lane === "spam" ? "0" : "1");
+  const openOnly = getParam(searchParams?.openOnly) === "1" ? "1" : "0";
+  const requestedPage = Number(getParam(searchParams?.page));
+  const search = getParam(searchParams?.q);
   const saved = getParam(searchParams?.saved);
 
   const scope = await resolveAppScope({
@@ -246,136 +240,111 @@ export default async function JobsPage(
       : {}),
   };
 
-  if (isLeadStatus(status) && status !== "BOOKED") {
-    where.status = status;
+  if (search) {
+    const contains = { contains: search, mode: "insensitive" as const };
+    where.AND = [{ OR: [{ contactName: contains }, { businessName: contains }, { phoneE164: contains }, { businessType: contains }] }];
   }
-
   if (isLeadPriority(priority)) {
     where.priority = priority;
   }
 
-  const jobs = await prisma.lead.findMany({
-    where,
-    select: {
-      id: true,
-      status: true,
-      priority: true,
-      notes: true,
-      intakeWorkTypeText: true,
-      invoiceStatus: true,
-      estimateCount: true,
-      latestEstimateId: true,
-      blockedCallerEntries: { select: { id: true }, take: 1 },
-      contactName: true,
-      businessName: true,
-      phoneE164: true,
-      city: true,
-      intakeLocationText: true,
-      businessType: true,
-      nextFollowUpAt: true,
-      updatedAt: true,
-      customer: {
-        select: {
-          addressLine: true,
-        },
-      },
-      events: {
-        where: {
-          type: {
-            in: ["JOB", "ESTIMATE"],
+  const { queue, jobs } = await prisma.$transaction(async tx => {
+    const queue = await readLeadQueue(tx, {
+      orgId: scope.orgId, where, status: isLeadStatus(status) ? status : undefined,
+      openOnly: openOnly === "1", lane, page: requestedPage,
+    });
+    const jobs = await tx.lead.findMany({
+      where: { AND: [where, { id: { in: queue.rows.map(row => row.id) } }] },
+      select: {
+        id: true,
+        status: true,
+        priority: true,
+        contactName: true,
+        businessName: true,
+        phoneE164: true,
+        city: true,
+        intakeLocationText: true,
+        businessType: true,
+        nextFollowUpAt: true,
+        updatedAt: true,
+        customer: {
+          select: {
+            addressLine: true,
           },
         },
-        select: {
-          id: true,
-          jobId: true,
-          type: true,
-          status: true,
-          startAt: true,
-          endAt: true,
-          createdAt: true,
-          updatedAt: true,
-          addressLine: true,
+        events: {
+          where: {
+            type: {
+              in: ["JOB", "ESTIMATE"],
+            },
+          },
+          select: {
+            id: true,
+            jobId: true,
+            type: true,
+            status: true,
+            startAt: true,
+            endAt: true,
+            createdAt: true,
+            updatedAt: true,
+            addressLine: true,
+          },
+          orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
+          take: 12,
         },
-        orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
-        take: 12,
-      },
-      invoices: {
-        select: {
-          id: true,
-          status: true,
-          balanceDue: true,
+        invoices: {
+          select: {
+            id: true,
+            status: true,
+            balanceDue: true,
+          },
+          orderBy: [{ createdAt: "desc" }],
+          take: 3,
         },
-        orderBy: [{ createdAt: "desc" }],
-        take: 3,
-      },
-      estimates: {
-        select: {
-          id: true,
-          status: true,
+        estimates: {
+          select: {
+            id: true,
+            status: true,
+          },
+          where: {
+            archivedAt: null,
+          },
+          orderBy: [{ updatedAt: "desc" }],
+          take: 4,
         },
-        where: {
-          archivedAt: null,
+        messages: {
+          select: {
+            direction: true,
+          },
+          orderBy: [{ createdAt: "desc" }],
+          take: 1,
         },
-        orderBy: [{ updatedAt: "desc" }],
-        take: 4,
-      },
-      messages: {
-        select: {
-          direction: true,
+        jobs: {
+          select: operationalJobCandidateSelect,
+          orderBy: [{ updatedAt: "desc" }],
+          take: 12,
         },
-        orderBy: [{ createdAt: "desc" }],
-        take: 1,
-      },
-      jobs: {
-        select: operationalJobCandidateSelect,
-        orderBy: [{ updatedAt: "desc" }],
-        take: 12,
-      },
-      _count: {
-        select: {
-          events: { where: { type: { in: bookingEventTypes }, status: { in: activeBookingEventStatuses } } },
-          estimates: true,
-          invoices: { where: { status: { in: ["SENT", "PAID", "PARTIAL", "OVERDUE"] } } },
-          leadNotes: true,
-          leadPhotos: true,
-          measurements: true,
+        _count: {
+          select: {
+            leadNotes: true,
+            leadPhotos: true,
+            measurements: true,
+          },
         },
       },
-    },
-    orderBy: [{ updatedAt: "desc" }],
-    take: 500,
-  });
-  const spamReviewByLead =
-    jobs.length > 0
-      ? await getLeadSpamReviewByLead({
-          orgId: scope.orgId,
-          leads: jobs.map((job) => ({
-            leadId: job.id,
-            phoneE164: job.phoneE164,
-          })),
-        })
-      : new Map<string, LeadSpamReviewSnapshot>();
-
-  const inboundRows = await prisma.lead.findMany({
-    where: { orgId: scope.orgId, id: { in: jobs.map(job => job.id) } },
-    select: {
-      id: true,
-      messages: {
-        where: { direction: "INBOUND" },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 1,
-        select: { body: true },
-      },
-    },
-  });
-  const inboundText = new Map(inboundRows.map(row => [row.id, row.messages[0]?.body]));
-  const buildJobsHref = (overrides: Partial<Record<"status" | "priority" | "openOnly" | "lane", string>>) => {
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    });
+    return { queue, jobs };
+  }, { isolationLevel: "RepeatableRead", timeout: 30_000 });
+  const queueById = new Map(queue.rows.map(row => [row.id, row]));
+  const buildJobsHref = (overrides: Partial<Record<"status" | "priority" | "openOnly" | "lane" | "page" | "q", string>>) => {
     const params = new URLSearchParams();
     const nextFilters = {
       status,
       priority,
       openOnly,
       lane,
+      q: search,
       ...overrides,
     };
 
@@ -392,7 +361,7 @@ export default async function JobsPage(
       scope.internalUser,
     );
   };
-  const hydratedJobs = jobs.map((job) => {
+  const visibleJobs = jobs.map((job) => {
     const bookingProjection = deriveLeadBookingProjection({
       leadStatus: job.status,
       events: job.events,
@@ -425,7 +394,7 @@ export default async function JobsPage(
       job.estimates[0] ||
       null;
     const latestInvoice = job.invoices[0] || null;
-    const spamReview = spamReviewByLead.get(job.id);
+    const entry = queueById.get(job.id)!;
     const overviewHref = withOrgQuery(
       `/app/jobs/${job.id}`,
       scope.orgId,
@@ -489,7 +458,7 @@ export default async function JobsPage(
 
     return {
       ...job,
-      status: bookingProjection.derivedLeadStatus,
+      status: entry.status,
       nextFollowUpAt: bookingProjection.hasActiveBooking
         ? null
         : job.nextFollowUpAt,
@@ -500,45 +469,13 @@ export default async function JobsPage(
       workflowAction,
       overviewHref,
       operationalJobHref,
-      inSpamReview: shouldReviewPipelineLead({
-        explicitlyBlocked: job.status === "DNC" && job.blockedCallerEntries.length > 0,
-        status: job._count.events > 0 ? "BOOKED" : job.status,
-        invoiceSent: job.invoiceStatus === "SENT" || job._count.invoices > 0,
-        hasEstimate: Boolean(job.latestEstimateId || job.estimateCount || job._count.estimates),
-        hasNotes: Boolean(job.notes?.trim() || job._count.leadNotes),
-        signals: spamReview?.potentialSpamSignals || [],
-        intakeText: [inboundText.get(job.id) || "", job.intakeWorkTypeText || "", job.businessType || ""],
-      }),
-      failedOutboundCount: spamReview?.failedOutboundCount || 0,
+      inSpamReview: entry.inSpamReview,
+      failedOutboundCount: entry.failedOutboundCount,
     };
   });
 
-  const pipelineCount = hydratedJobs.filter(
-    (job) => !job.inSpamReview,
-  ).length;
-  const spamReviewCount = hydratedJobs.filter((job) =>
-    job.inSpamReview,
-  ).length;
-  const allCount = hydratedJobs.length;
-
-  const visibleJobs = hydratedJobs.filter((job) => {
-    const spamReview = job.inSpamReview;
-    if (isLeadStatus(status) && job.status !== status) {
-      return false;
-    }
-    if (openOnly === "1" && !isOpenJobStatus(job.status)) {
-      return false;
-    }
-    if (lane === "pipeline" && spamReview) {
-      return false;
-    }
-    if (lane === "spam" && !spamReview) {
-      return false;
-    }
-    return true;
-  });
-
-  const hasAnyLeads = hydratedJobs.length > 0;
+  const { pipeline: pipelineCount, spam: spamReviewCount, all: allCount } = queue.counts;
+  const hasAnyLeads = allCount > 0 || Boolean(search || status || priority || openOnly === "1");
 
   const statusLabel = (value: string) =>
     t(`status.${value.toLowerCase()}` as never);
@@ -590,7 +527,6 @@ export default async function JobsPage(
             className={`btn ${lane === "pipeline" ? "primary" : "secondary"}`}
             href={buildJobsHref({
               lane: "pipeline",
-              openOnly: "1",
             })}
             aria-current={lane === "pipeline" ? "page" : undefined}
           >
@@ -600,7 +536,6 @@ export default async function JobsPage(
             className={`btn ${lane === "spam" ? "primary" : "secondary"}`}
             href={buildJobsHref({
               lane: "spam",
-              openOnly: "0",
             })}
             aria-current={lane === "spam" ? "page" : undefined}
           >
@@ -629,6 +564,10 @@ export default async function JobsPage(
             <input type="hidden" name="orgId" value={scope.orgId} />
           ) : null}
           <input type="hidden" name="lane" value={lane} />
+          <label>
+            {t("jobs.searchLabel")}
+            <input name="q" type="search" defaultValue={search} />
+          </label>
           <label>
             {t("jobs.statusLabel")}
             <select name="status" defaultValue={status}>
@@ -670,7 +609,8 @@ export default async function JobsPage(
               status: "",
               priority: "",
               lane: "pipeline",
-              openOnly: "1",
+              openOnly: "0",
+              q: "",
             })}
             scroll={false}
           >
@@ -859,7 +799,7 @@ export default async function JobsPage(
                             <input
                               type="hidden"
                               name="returnPath"
-                              value={buildJobsHref({})}
+                              value={buildJobsHref({ page: String(queue.page) })}
                             />
                             <button
                               className="btn secondary"
@@ -938,7 +878,7 @@ export default async function JobsPage(
                                 <input
                                   type="hidden"
                                   name="returnPath"
-                                  value={buildJobsHref({})}
+                                  value={buildJobsHref({ page: String(queue.page) })}
                                 />
                                 <button
                                   className="btn secondary"
@@ -1072,6 +1012,13 @@ export default async function JobsPage(
               </table>
             </div>
           </>
+        )}
+        {queue.pages > 1 && (
+          <nav className="portal-empty-actions" aria-label={t("jobs.leadPages")}>
+            {queue.page > 1 && <a className="btn secondary" href={buildJobsHref({ page: String(queue.page - 1) })}>{t("jobs.previousPage")}</a>}
+            <span>{t("jobs.pageOf", { page: queue.page, pages: queue.pages })}</span>
+            {queue.page < queue.pages && <a className="btn secondary" href={buildJobsHref({ page: String(queue.page + 1) })}>{t("jobs.nextPage")}</a>}
+          </nav>
         )}
       </section>
     </>

@@ -523,6 +523,11 @@
     "resizeEvent": "Resize {value}"
   },
   "jobs": {
+    "searchLabel": "Search leads",
+    "leadPages": "Lead pages",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "pageOf": "Page {page} of {pages}",
     "title": "Leads",
     "subtitle": "Lead pipeline and customer context for this workspace. Open Operational Jobs only after work is sold and ready for execution.",
     "onboardingEmptyTitle": "No leads yet.",

@@ -15,6 +15,7 @@ import {
   verifyWebsiteLeadSignature,
   type NormalizedWebsiteLeadPayload,
   WEBSITE_LEAD_MAX_BODY_BYTES,
+  websiteIntakeHeader,
 } from "@/lib/public-website-leads";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
 
@@ -74,7 +75,7 @@ function inferSourceChannel(attribution: Record<string, string>): LeadSourceChan
 function buildLeadNote(input: NormalizedPayload) {
   const listing = input.listingContext;
   const lines = [
-    "Website inquiry from signed website lead source.",
+    websiteIntakeHeader,
     input.reason ? `Reason: ${input.reason}` : null,
     input.budgetRange ? `Budget range: ${input.budgetRange}` : null,
     input.financingNeeded ? `Financing: ${input.financingNeeded}` : null,
