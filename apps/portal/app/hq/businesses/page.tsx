@@ -29,7 +29,7 @@ export default async function HqBusinessesPage(props: { searchParams?: Promise<R
     <>
       <section className={styles.panel} data-workspace-no-fade>
         <h1>Companies</h1>
-        <p className={styles.meta}>Choose a company to work its leads or open its portal.</p>
+        <p className={styles.meta}>Select a company name to see its activity and next steps.</p>
         <form method="get" className={styles.form}>
           <label>Company name<input name="q" type="search" defaultValue={search} placeholder="Search by name" maxLength={90} /></label>
           <button type="submit" className="btn primary">Search</button>
@@ -41,7 +41,7 @@ export default async function HqBusinessesPage(props: { searchParams?: Promise<R
         <div className={styles.summaryList}>
           {sorted.length ? sorted.map(org => (
             <article className={`${styles.row} ${styles.company}`} key={org.id}>
-              <span><strong>{org.name}</strong><small>{org._count.leads} total leads · {dueByOrg.get(org.id) ?? 0} follow-ups due</small></span>
+              <span><strong><a className="table-link" href={`/hq/businesses/${encodeURIComponent(org.id)}`}>{org.name}</a></strong><small>{org._count.leads} total leads · {dueByOrg.get(org.id) ?? 0} follow-ups due</small></span>
               <div className={styles.actions}>
                 <a className={styles.action} href={`/hq/inbox?orgId=${encodeURIComponent(org.id)}`}>Leads<span className="sr-only"> for {org.name}</span></a>
                 <a className={styles.action} href={`${org.portalVertical === "HOMEBUILDER" ? "/app/builder" : "/app"}?orgId=${encodeURIComponent(org.id)}`}>{org.portalVertical === "HOMEBUILDER" ? "Back Room" : "Portal"}<span className="sr-only"> for {org.name}</span></a>

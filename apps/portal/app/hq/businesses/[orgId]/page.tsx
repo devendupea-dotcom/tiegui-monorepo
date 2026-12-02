@@ -16,6 +16,8 @@ import {
 } from "@/lib/package-entitlements";
 import LeadMessageThread from "@/app/_components/lead-message-thread";
 import RoundRobinTestCard from "./round-robin-test-card";
+import { followUpsThroughToday } from "../../lead-queues";
+import styles from "../../hq.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -307,8 +309,10 @@ export default async function HqBusinessFolderPage(
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
   }
 ) {
-  const searchParams = await props.searchParams;
   const params = await props.params;
+  await requireInternalUser(`/hq/businesses/${params.orgId}`);
+
+  const searchParams = await props.searchParams;
   const tab = getTab(searchParams?.tab);
   const saved = getParam(searchParams?.saved);
   const error = getParam(searchParams?.error);
@@ -329,7 +333,7 @@ export default async function HqBusinessFolderPage(
     <>
       <section className="card">
         <Link href="/hq/businesses" className="table-link">
-          ← All Client Workspaces
+          ← All Companies
         </Link>
         <h2 style={{ marginTop: 8 }}>{organization.name}</h2>
         <p className="muted">Client workspace • created {formatDateTime(organization.createdAt)}</p>
@@ -375,11 +379,15 @@ async function OverviewTab({ orgId }: { orgId: string }) {
   const now = new Date();
   const start30 = new Date(now);
   start30.setDate(start30.getDate() - 30);
+  const dueFollowUpWhere = { ...followUpsThroughToday(now), orgId };
+  const inboxHref = `/hq/inbox?orgId=${encodeURIComponent(orgId)}`;
 
   const [
     leadsCount,
     bookedCount,
     dueCount,
+    dueFollowUps,
+    recentLeads,
     callsCount,
     messagesCount,
     eventsCount,
@@ -400,7 +408,19 @@ async function OverviewTab({ orgId }: { orgId: string }) {
       distinct: ["leadId"],
       select: { leadId: true },
     }),
-    prisma.lead.count({ where: { orgId, nextFollowUpAt: { lte: now } } }),
+    prisma.lead.count({ where: dueFollowUpWhere }),
+    prisma.lead.findMany({
+      where: dueFollowUpWhere,
+      orderBy: [{ nextFollowUpAt: "asc" }, { id: "asc" }],
+      take: 5,
+      select: { id: true, contactName: true, businessName: true, nextFollowUpAt: true },
+    }),
+    prisma.lead.findMany({
+      where: { orgId, createdAt: { gte: start30 } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 5,
+      select: { id: true, contactName: true, businessName: true, createdAt: true, status: true },
+    }),
     prisma.call.count({ where: { orgId } }),
     prisma.message.count({ where: { orgId } }),
     prisma.event.count({ where: { orgId } }),
@@ -495,6 +515,47 @@ async function OverviewTab({ orgId }: { orgId: string }) {
 
   return (
     <>
+      <div className={styles.split} data-workspace-no-fade>
+        <section className={styles.panel}>
+          <div className={styles.sectionHead}>
+            <h2>Follow-ups due · {dueCount}</h2>
+            <Link className={styles.action} href={`${inboxHref}&due=through_today`}>View queue</Link>
+          </div>
+          <div className={styles.summaryList}>
+            {dueFollowUps.length ? dueFollowUps.map(lead => (
+              <Link key={lead.id} className={styles.row} href={`/hq/leads/${lead.id}`}>
+                <span>
+                  <strong>{lead.contactName || lead.businessName || "Unnamed Lead"}</strong>
+                  <small>{formatDateTime(lead.nextFollowUpAt)}</small>
+                </span>
+                {lead.nextFollowUpAt && lead.nextFollowUpAt < now ? (
+                  <span className="badge status-overdue">Overdue</span>
+                ) : (
+                  <span className="badge status-follow_up">Today</span>
+                )}
+              </Link>
+            )) : <p className={styles.meta}>No open follow-ups due through today.</p>}
+          </div>
+        </section>
+        <section className={styles.panel}>
+          <div className={styles.sectionHead}>
+            <h2>Recent leads</h2>
+            <Link className={styles.action} href={inboxHref}>View all leads</Link>
+          </div>
+          <div className={styles.summaryList}>
+            {recentLeads.length ? recentLeads.map(lead => (
+              <Link key={lead.id} className={styles.row} href={`/hq/leads/${lead.id}`}>
+                <span>
+                  <strong>{lead.contactName || lead.businessName || "Unnamed Lead"}</strong>
+                  <small>{formatDateTime(lead.createdAt)}</small>
+                </span>
+                <span className={`badge status-${lead.status.toLowerCase()}`}>{formatLabel(lead.status)}</span>
+              </Link>
+            )) : <p className={styles.meta}>No new leads in the last 30 days.</p>}
+          </div>
+        </section>
+      </div>
+
       <section className="grid">
         <article className="card kpi-card">
           <h2>Total Leads</h2>
@@ -503,10 +564,6 @@ async function OverviewTab({ orgId }: { orgId: string }) {
         <article className="card kpi-card">
           <h2>Booked (30d)</h2>
           <p className="kpi-value">{bookedCount.length}</p>
-        </article>
-        <article className="card kpi-card">
-          <h2>Follow-ups Due</h2>
-          <p className="kpi-value">{dueCount}</p>
         </article>
         <article className="card kpi-card">
           <h2>Calls</h2>

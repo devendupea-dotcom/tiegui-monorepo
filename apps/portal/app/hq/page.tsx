@@ -24,14 +24,17 @@ export default async function HqDashboardPage() {
   const endeavorId = normalizeEnvValue(process.env.ENDEAVOR_ORG_ID);
   const followUp = followUpsThroughToday(now);
   const fresh = newUncontactedLeads;
-  const [dueCount, newCount, dueLeads, newLeads, endeavor, companyCount] = await Promise.all([
+  const [dueCount, newCount, dueLeads, newLeads, companies] = await Promise.all([
     prisma.lead.count({ where: followUp }),
     prisma.lead.count({ where: fresh }),
     prisma.lead.findMany({ where: followUp, orderBy: [{ nextFollowUpAt: "asc" }, { id: "asc" }], take: 5, select: { ...nextLead, nextFollowUpAt: true } }),
     prisma.lead.findMany({ where: fresh, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 5, select: nextLead }),
-    endeavorId ? prisma.organization.findFirst({ where: { id: endeavorId, portalVertical: "HOMEBUILDER" }, select: { id: true, name: true } }) : null,
-    prisma.organization.count(),
+    prisma.organization.findMany({
+      select: { id: true, name: true, portalVertical: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    }),
   ]);
+  const shortcuts = companies.sort((a, b) => Number(b.id === endeavorId) - Number(a.id === endeavorId));
 
   return (
     <>
@@ -59,17 +62,24 @@ export default async function HqDashboardPage() {
       <section className={styles.panel} data-workspace-no-fade>
         <div className={styles.sectionHead}>
           <div><h2>Companies</h2><p className={styles.meta}>Jump back into a workspace.</p></div>
-          <a className={styles.action} href="/hq/businesses">All companies · {companyCount}</a>
+          <a className={styles.action} href="/hq/businesses">All companies · {companies.length}</a>
         </div>
-        {endeavor ? (
-          <div className={`${styles.row} ${styles.company}`}>
-            <strong>{endeavor.name}</strong>
-            <div className={styles.actions}>
-              <a className={styles.action} href={`/hq/inbox?orgId=${encodeURIComponent(endeavor.id)}`}>Endeavor leads</a>
-              <a className={styles.action} href={`/app/builder?orgId=${encodeURIComponent(endeavor.id)}`}>Open Back Room</a>
-            </div>
-          </div>
-        ) : null}
+        <div className={styles.summaryList}>
+          {shortcuts.map(company => {
+            const orgId = encodeURIComponent(company.id);
+            return (
+              <div key={company.id} className={`${styles.row} ${styles.company}`}>
+                <strong><a className="table-link" href={`/hq/businesses/${orgId}`}>{company.name}</a></strong>
+                <div className={styles.actions}>
+                  <a className={styles.action} href={`/hq/inbox?orgId=${orgId}`}>Leads<span className="sr-only"> for {company.name}</span></a>
+                  {company.id === endeavorId && company.portalVertical === "HOMEBUILDER" ? (
+                    <a className={styles.action} href={`/app/builder?orgId=${orgId}`}>Open Back Room</a>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </section>
       <div className={styles.split} data-workspace-no-fade>
         <section className={styles.panel}>
