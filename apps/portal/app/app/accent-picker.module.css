@@ -52,6 +52,8 @@
   border-radius: 50%;
   flex: none;
 }
+.option[data-accent-swatch="orange"] .swatch { background: #fb974c; }
+.option[data-accent-swatch="red"] .swatch { background: #f98480; }
 .option[data-accent-swatch="gold"] .swatch { background: #f6ad35; }
 .option[data-accent-swatch="ocean"] .swatch { background: #7dc6f4; }
 .option[data-accent-swatch="forest"] .swatch { background: #83d5aa; }

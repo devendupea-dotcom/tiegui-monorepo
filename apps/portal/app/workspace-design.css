@@ -3710,6 +3710,18 @@ html[data-mobile-mode="1"] .workspace-preferences > summary > span {
 
 /* Personal accents live only on the signed-in workspace, never public pages or prints. */
 @media screen {
+  [data-workspace-appearance][data-workspace-accent="orange"] {
+    --personal-accent: #fb974c;
+    --personal-accent-light: #ffc89f;
+    --personal-accent-hover: #eb8135;
+    --personal-accent-link: #974515;
+  }
+  [data-workspace-appearance][data-workspace-accent="red"] {
+    --personal-accent: #f98480;
+    --personal-accent-light: #ffc4c1;
+    --personal-accent-hover: #ef706c;
+    --personal-accent-link: #a82c31;
+  }
   [data-workspace-appearance][data-workspace-accent="ocean"] {
     --personal-accent: #7dc6f4;
     --personal-accent-light: #b4e1ff;

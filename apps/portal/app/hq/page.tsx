@@ -75,12 +75,15 @@ export default async function HqDashboardPage() {
         <section className={styles.panel}>
           <div className={styles.sectionHead}><h2>Follow-ups due</h2><a className={styles.action} href="/hq/inbox?due=through_today">View queue</a></div>
           <div className={styles.summaryList}>
-            {dueLeads.length ? dueLeads.map(row => (
-              <a key={row.id} className={styles.row} href={`/hq/leads/${row.id}`}>
-                <span><strong>{title(row)}</strong><small>{row.org.name}</small></span>
-                <span>{row.nextFollowUpAt && row.nextFollowUpAt < now ? "Overdue" : "Today"} →</span>
-              </a>
-            )) : <p className={styles.meta}>No open follow-ups due through today.</p>}
+            {dueLeads.length ? dueLeads.map(row => {
+              const overdue = row.nextFollowUpAt && row.nextFollowUpAt < now;
+              return (
+                <a key={row.id} className={styles.row} href={`/hq/leads/${row.id}`}>
+                  <span><strong>{title(row)}</strong><small>{row.org.name}</small></span>
+                  <span className={`badge ${overdue ? "status-overdue" : "status-follow_up"}`}>{overdue ? "Overdue" : "Today"}</span>
+                </a>
+              );
+            }) : <p className={styles.meta}>No open follow-ups due through today.</p>}
           </div>
         </section>
         <section className={styles.panel}>

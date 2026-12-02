@@ -738,7 +738,7 @@ button:focus-visible {
   align-items: center;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid var(--badge-border);
+  border: 1px solid var(--border);
   font-family: var(--font-meta);
   font-size: 0.72rem;
   font-weight: 600;
@@ -752,10 +752,11 @@ button:focus-visible {
   color: color-mix(in srgb, var(--text) 74%, var(--text-muted) 26%);
 }
 
-.status-follow_up {
-  background: color-mix(in srgb, var(--brand-gold) 16%, transparent);
-  border-color: color-mix(in srgb, var(--brand-gold) 54%, transparent);
-  color: color-mix(in srgb, var(--text) 58%, var(--brand-gold-hover) 42%);
+.status-follow_up,
+.status-interested {
+  background: var(--tone-follow-up-surface);
+  border-color: var(--tone-follow-up-border);
+  color: var(--tone-follow-up-text);
 }
 
 .status-scheduled,
@@ -768,13 +769,16 @@ button:focus-visible {
 .status-en_route,
 .status-draft,
 .status-sent,
-.status-partial {
-  background: rgba(244, 176, 72, 0.2);
-  border-color: rgba(219, 146, 45, 0.48);
-  color: color-mix(in srgb, var(--text) 62%, #9a4f00 38%);
+.status-partial,
+.status-not_interested,
+.status-dnc,
+.status-canceled,
+.status-cancelled {
+  background: rgba(123, 141, 167, 0.14);
+  border-color: rgba(107, 124, 149, 0.38);
+  color: var(--text);
 }
 
-.status-interested,
 .status-booked,
 .status-demo,
 .status-onboarding,
@@ -783,23 +787,21 @@ button:focus-visible {
 .status-completed,
 .status-paid,
 .status-success {
-  background: rgba(58, 167, 107, 0.22);
-  border-color: rgba(43, 140, 88, 0.54);
-  color: color-mix(in srgb, var(--text) 56%, #177a49 44%);
+  background: var(--tone-success-surface);
+  border-color: var(--tone-success-border);
+  color: var(--tone-success-text);
 }
 
-.status-not_interested,
-.status-dnc,
 .status-missed,
-.status-canceled,
-.status-cancelled,
 .status-no_show,
 .status-failed,
 .status-error,
-.status-overdue {
-  background: rgba(224, 74, 74, 0.18);
-  border-color: rgba(198, 52, 52, 0.52);
-  color: color-mix(in srgb, var(--text) 56%, #a81818 44%);
+.status-overdue,
+.priority-high,
+.priority-urgent {
+  background: var(--tone-danger-surface);
+  border-color: var(--tone-danger-border);
+  color: var(--tone-danger-text);
 }
 
 .status-running {
@@ -808,37 +810,27 @@ button:focus-visible {
   color: color-mix(in srgb, var(--text) 64%, #205a99 36%);
 }
 
-.badge.status-overdue {
-  position: relative;
-  padding-left: 18px;
+.badge:is(.status-overdue, .status-failed, .status-error, .status-missed, .status-no_show, .priority-high, .priority-urgent)::before,
+.overdue-chip::before {
+  content: "!" / "";
+  font-weight: 800;
+  margin-inline-end: 0.45em;
 }
 
-.badge.status-overdue::before {
-  content: "";
-  position: absolute;
-  left: 8px;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
+.badge:is(.status-follow_up, .status-interested)::before {
+  content: "↗" / "";
+  margin-inline-end: 0.45em;
 }
 
-.priority-high {
-  background: rgba(255, 107, 107, 0.2);
-  border-color: rgba(198, 52, 52, 0.52);
-  color: color-mix(in srgb, var(--text) 56%, #a81818 44%);
-}
-
-.priority-urgent {
-  background: rgba(176, 29, 29, 0.18);
-  border-color: rgba(145, 17, 17, 0.54);
-  color: color-mix(in srgb, var(--text) 42%, #7a1010 58%);
+.badge:is(.status-booked, .status-completed, .status-paid, .status-success)::before {
+  content: "✓" / "";
+  margin-inline-end: 0.45em;
 }
 
 .priority-medium {
-  background: rgba(255, 178, 97, 0.2);
-  border-color: rgba(219, 146, 45, 0.48);
-  color: color-mix(in srgb, var(--text) 62%, #9a4f00 38%);
+  background: rgba(123, 141, 167, 0.14);
+  border-color: rgba(107, 124, 149, 0.38);
+  color: var(--text);
 }
 
 .priority-low {
@@ -852,9 +844,9 @@ button:focus-visible {
   width: fit-content;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(224, 74, 74, 0.14);
-  border: 1px solid rgba(198, 52, 52, 0.46);
-  color: color-mix(in srgb, var(--text) 54%, #a81818 46%);
+  background: var(--tone-danger-surface);
+  border: 1px solid var(--tone-danger-border);
+  color: var(--tone-danger-text);
   font-family: var(--font-meta);
   font-size: 0.71rem;
   font-weight: 600;
@@ -920,18 +912,6 @@ button:focus-visible {
   background: rgba(168, 85, 247, 0.16);
   border-color: rgba(147, 51, 234, 0.3);
   color: #7e22ce;
-}
-
-.invoice-status-badge.status-paid {
-  background: rgba(34, 197, 94, 0.16);
-  border-color: rgba(21, 128, 61, 0.3);
-  color: #166534;
-}
-
-.invoice-status-badge.status-overdue {
-  background: rgba(239, 68, 68, 0.14);
-  border-color: rgba(220, 38, 38, 0.28);
-  color: #b91c1c;
 }
 
 .invoice-sent-meta {
@@ -3966,10 +3946,6 @@ button:focus-visible {
   color: var(--table-link);
 }
 
-.command-shell .badge {
-  border-color: var(--badge-border);
-}
-
 .command-shell .form-status {
   color: var(--text-muted);
 }
@@ -4008,10 +3984,6 @@ button:focus-visible {
 
 .command-two-col {
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-}
-
-.status-paid {
-  background: rgba(75, 158, 255, 0.2);
 }
 
 .status-organic {
@@ -4579,10 +4551,6 @@ html[data-mobile-mode="1"] textarea {
 
 .portal-content .table-link {
   color: var(--table-link);
-}
-
-.portal-content .badge {
-  border-color: var(--badge-border);
 }
 
 .portal-content .card.portal-onboarding-reminder {
@@ -8887,4 +8855,27 @@ html[data-mobile-mode="1"] textarea {
 @media print {
   .portal-shell:has(.estimate-print-shell) { display: block; background: #fff; min-height: 0; }
   .portal-shell:has(.estimate-print-shell) .portal-content { display: block; width: 100%; }
+}
+
+:root {
+  --tone-success-text: #166534;
+  --tone-follow-up-text: #9a3f10;
+  --tone-follow-up-border: rgb(194 79 16 / 43%);
+  --tone-follow-up-surface: rgb(234 88 12 / 13%);
+}
+
+:root[data-theme="dark"] {
+  --tone-success-text: #a0ebbd;
+  --tone-follow-up-text: #ffc59a;
+  --tone-follow-up-border: rgb(251 146 60 / 50%);
+  --tone-follow-up-surface: rgb(251 146 60 / 15%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --tone-success-text: #a0ebbd;
+    --tone-follow-up-text: #ffc59a;
+    --tone-follow-up-border: rgb(251 146 60 / 50%);
+    --tone-follow-up-surface: rgb(251 146 60 / 15%);
+  }
 }
