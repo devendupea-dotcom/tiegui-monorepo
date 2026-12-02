@@ -172,3 +172,56 @@
   .stat:nth-child(3) { border-inline-start: 0; padding-inline-start: 0; }
   .stat:nth-child(n + 3) { border-block-start: 1px solid var(--desk-line); padding-block-start: 9px; }
 }
+
+.disclosureSummary {
+  display: list-item;
+  padding: 0.75rem;
+  cursor: pointer;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.disclosureSummary:focus-visible {
+  outline: 2px solid var(--polish-focus, currentColor);
+  outline-offset: 2px;
+}
+
+.projectSectionTitle {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.projectRows {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.projectRow {
+  min-width: 0;
+  border: 1px solid var(--surface-card-border);
+  border-radius: 0.625rem;
+}
+
+.projectName {
+  margin-inline-end: 0.75rem;
+}
+
+.projectStatus,
+.projectSectionTitle > span {
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.projectStatus {
+  display: inline-block;
+}
+
+.projectBody {
+  padding: 0.75rem;
+}
+
+.projectBody :global(.estimate-share-meta-grid) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}

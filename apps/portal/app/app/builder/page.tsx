@@ -25,6 +25,7 @@ import {
 } from "../_lib/portal-scope";
 import { requireAppPageViewer } from "../_lib/portal-viewer";
 import EndeavorDesk from "./endeavor-desk";
+import styles from "./endeavor-desk.module.css";
 import BuyerProjectTrackingLinkButton from "./buyer-project-tracking-link-button";
 
 export const dynamic = "force-dynamic";
@@ -296,6 +297,8 @@ export default async function BuilderPortalPage({
   const showEndeavorDesk = scope.orgId === normalizeEnvValue(process.env.ENDEAVOR_ORG_ID) &&
     (viewer.internalUser || ["OWNER", "ADMIN"].includes(viewer.calendarAccessRole));
 
+  const ProjectRow = showEndeavorDesk ? "details" : "article";
+
   const cards = [
     {
       title: "Buyer Pipeline",
@@ -388,6 +391,11 @@ export default async function BuilderPortalPage({
       </>
       )}
       <article className="card" id="dealer-contracts">
+        {showEndeavorDesk ? (
+          <h2 className={styles.projectSectionTitle}>
+            Active contracts <span className="muted">({formatCount(activeContractProjectsCount)})</span>
+          </h2>
+        ) : (
         <div className="invoice-header-row">
           <div className="stack-cell">
             <strong>Endeavor Contract Projects</strong>
@@ -408,20 +416,29 @@ export default async function BuilderPortalPage({
             Manage Changes
           </Link>
         </div>
+        )}
 
         {activeContractProjects.length > 0 ? (
-          <div className="grid two-col">
+          <div className={showEndeavorDesk ? styles.projectRows : "grid two-col"}>
             {activeContractProjects.map((contract) => (
-              <article key={contract.id} className="estimate-share-panel">
-                <div className="stack-cell">
+              <ProjectRow key={contract.id} className={showEndeavorDesk ? styles.projectRow : "estimate-share-panel"}>
+                {showEndeavorDesk ? (
+                  <summary className={styles.disclosureSummary}>
+                    <span className={styles.projectName}>{contract.buyerProject.projectName}</span>
+                    <span className={styles.projectStatus}>{formatContractProjectStatusLabel(contract.contractStatus)}</span>
+                  </summary>
+                ) : null}
+                <div className={showEndeavorDesk ? `stack-cell ${styles.projectBody}` : "stack-cell"}>
                   <div className="invoice-header-row">
                     <div className="stack-cell">
+                      {!showEndeavorDesk ? (<>
                       <span className="badge status-running">
                         {formatContractProjectStatusLabel(
                           contract.contractStatus,
                         )}
                       </span>
                       <strong>{contract.buyerProject.projectName}</strong>
+                      </>) : null}
                       <span className="muted">
                         {formatBuyerProjectTypeLabel(
                           contract.buyerProject.projectType,
@@ -671,7 +688,7 @@ export default async function BuilderPortalPage({
                     <p className="muted">{contract.internalNextStep}</p>
                   ) : null}
                 </div>
-              </article>
+              </ProjectRow>
             ))}
           </div>
         ) : (
@@ -686,6 +703,11 @@ export default async function BuilderPortalPage({
       </article>
 
       <article className="card" id="buyer-projects">
+        {showEndeavorDesk ? (
+          <h2 className={styles.projectSectionTitle}>
+            Recent buyer projects <span className="muted">({formatCount(buyerProjectsCount)} total)</span>
+          </h2>
+        ) : (
         <div className="invoice-header-row">
           <div className="stack-cell">
             <strong>Endeavor Buyer Projects</strong>
@@ -702,6 +724,7 @@ export default async function BuilderPortalPage({
             Work Pipeline
           </Link>
         </div>
+        )}
 
         <form
           className="lead-search-row"
@@ -725,16 +748,24 @@ export default async function BuilderPortalPage({
           </button>
         </form>
         {recentBuyerProjects.length > 0 ? (
-          <div className="grid two-col">
+          <div className={showEndeavorDesk ? styles.projectRows : "grid two-col"}>
             {recentBuyerProjects.map((project) => (
-              <article key={project.id} className="estimate-share-panel">
-                <div className="stack-cell">
+              <ProjectRow key={project.id} className={showEndeavorDesk ? styles.projectRow : "estimate-share-panel"}>
+                {showEndeavorDesk ? (
+                  <summary className={styles.disclosureSummary}>
+                    <span className={styles.projectName}>{project.projectName}</span>
+                    <span className={styles.projectStatus}>{formatBuyerProjectStageLabel(project.currentStage)}</span>
+                  </summary>
+                ) : null}
+                <div className={showEndeavorDesk ? `stack-cell ${styles.projectBody}` : "stack-cell"}>
                   <div className="invoice-header-row">
                     <div className="stack-cell">
+                      {!showEndeavorDesk ? (<>
                       <span className="badge status-running">
                         {formatBuyerProjectStageLabel(project.currentStage)}
                       </span>
                       <strong>{project.projectName}</strong>
+                      </>) : null}
                       <span className="muted">
                         {formatBuyerProjectTypeLabel(project.projectType)}
                         {project.smsOptIn ? " | SMS opted in" : ""}
@@ -869,7 +900,7 @@ export default async function BuilderPortalPage({
                     </button>
                   </form>
                 </div>
-              </article>
+              </ProjectRow>
             ))}
           </div>
         ) : (

@@ -76,32 +76,14 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
           <div className={styles.heroCopy}>
             <p className={styles.kicker}>{orgName}</p>
             <h1>Dealer Back Room</h1>
-            <p className={styles.intro}>Track buyers, projects, and what’s next.</p>
             <div className={styles.heroActions}>
-              <a className={styles.primary} href={scoped("/app/builder/workboard?view=attention")}>See priorities <span aria-hidden="true">↗</span></a>
+              <a className={styles.primary} href={scoped("/app/jobs?openOnly=1")}>Open buyer inquiries <span aria-hidden="true">↗</span></a>
               <a className={styles.projectLink} href={scoped("/app/builder/workboard")}>All active projects <span aria-hidden="true">→</span></a>
             </div>
           </div>
           <HomeElevation />
         </div>
       </header>
-
-      <section className={styles.scoreboard} aria-labelledby="endeavor-snapshot">
-        <h2 id="endeavor-snapshot">Your pipeline at a glance</h2>
-        <dl className={styles.metrics}>
-          {[
-            { value: activeProjects, title: "Buyer projects", detail: "Active" },
-            { value: activeContracts, title: "Contracts", detail: "Active" },
-            { value: activeBuilds, title: "Builds", detail: "Active" },
-            { value: openEstimates, title: "Estimates", detail: "Draft or sent" },
-          ].map(({ value, title, detail }) => (
-            <div className={styles.stat} key={title}>
-              <dt>{title}<span>{detail}</span></dt>
-              <dd>{label(value)}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
 
       <section className={styles.panel} aria-labelledby="endeavor-priorities">
         <div className={styles.sectionHead}>
@@ -130,10 +112,8 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
         </div>
       </section>
 
-      <section className={styles.panel} aria-labelledby="endeavor-workspaces">
-        <div className={styles.sectionHead}>
-          <h2 id="endeavor-workspaces">Work areas</h2>
-        </div>
+      <details className={styles.scoreboard}>
+        <summary className={styles.disclosureSummary}>Schedule, builds, and other tools</summary>
         <nav className={styles.moduleGrid} aria-label="Dealer work areas">
           {modules.map((item) => (
             <a key={item.href} href={scoped(item.href)} className={styles.module}>
@@ -143,7 +123,24 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
             </a>
           ))}
         </nav>
-      </section>
+      </details>
+
+      <details className={styles.scoreboard}>
+        <summary className={styles.disclosureSummary}>Pipeline counts</summary>
+        <dl className={styles.metrics}>
+          {[
+            { value: activeProjects, title: "Buyer projects", detail: "Active" },
+            { value: activeContracts, title: "Contracts", detail: "Active" },
+            { value: activeBuilds, title: "Builds", detail: "Active" },
+            { value: openEstimates, title: "Estimates", detail: "Draft or sent" },
+          ].map(({ value, title, detail }) => (
+            <div className={styles.stat} key={title}>
+              <dt>{title}<span>{detail}</span></dt>
+              <dd>{label(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </div>
   );
 }
