@@ -1,3 +1,4 @@
+import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
 import Link from "next/link";
@@ -435,6 +436,7 @@ export default async function JobsPage(props: {
       contactName: true,
       businessName: true,
       phoneE164: true,
+      sourceDetail: true,
       city: true,
       intakeLocationText: true,
       businessType: true,
@@ -643,6 +645,7 @@ export default async function JobsPage(props: {
 
     return {
       ...job,
+      displayName: endeavorDemoLeadName(scope.orgId, job),
       status: bookingProjection.derivedLeadStatus,
       nextFollowUpAt: bookingProjection.hasActiveBooking
         ? null
@@ -885,7 +888,7 @@ export default async function JobsPage(props: {
             <ul className="lead-queue-list">
               {visibleJobs.map((job) => (
                 <li key={job.id} className="card">
-                  <Link href={job.overviewHref}>{job.contactName || job.businessName || job.phoneE164}</Link>
+                  <Link href={job.overviewHref}>{job.displayName}</Link>
                   {canRestoreSeed ? (
                     <form action={restoreSeedLeadAction}>
                       <input type="hidden" name="orgId" value={scope.orgId} />
@@ -960,7 +963,7 @@ export default async function JobsPage(props: {
                 return (
                   <LeadQueueCard
                     key={job.id}
-                    name={job.contactName || job.businessName || job.phoneE164}
+                    name={job.displayName}
                     href={job.overviewHref}
                     context={[
                       job.workTypeLabel,
@@ -1089,9 +1092,7 @@ export default async function JobsPage(props: {
                       <tr key={job.id}>
                         <td>
                           <Link className="table-link" href={job.overviewHref} prefetch={false}>
-                            {job.contactName ||
-                              job.businessName ||
-                              job.phoneE164}
+                            {job.displayName}
                           </Link>
                           <div className="muted" style={{ marginTop: 4 }}>
                             {t("jobs.workspaceCrm")}
