@@ -1,3 +1,4 @@
+import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
 import DirectionsLink from "@/app/_components/directions-link";
@@ -1055,7 +1056,7 @@ export default async function ClientJobDetailPage(
           ← Back to Leads
         </Link>
         <div className="job-title-row" style={{ marginTop: 8 }}>
-          <h1>{lead.contactName || lead.businessName || lead.phoneE164}</h1>
+          <h1>{endeavorDemoLeadName(scope.orgId, lead)}</h1>
           <span
             className={`badge job-hero-status status-${primaryStatusValue.toLowerCase()}`}
           >

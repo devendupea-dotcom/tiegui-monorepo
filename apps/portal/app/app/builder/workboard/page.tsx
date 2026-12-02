@@ -1,3 +1,4 @@
+import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
@@ -85,7 +86,7 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
   const rows=await prisma.buyerProject.findMany({
     where,orderBy:[{updatedAt:"desc"},{id:"asc"}],skip:(page-1)*pageSize,take:pageSize,
     select:{
-      id:true,updatedAt:true,buyerName:true,projectName:true,currentStage:true,selectedHomeTitle:true,
+      id:true,updatedAt:true,buyerName:true,projectName:true,sourcePath:true,currentStage:true,selectedHomeTitle:true,
       buildCity:true,buildZip:true,internalNextStep:true,financingStatus:true,landStatus:true,
       journeyCompletedAt:true,
       contractProject:{select:{orgId:true,contractStatus:true,paymentStatus:true}},
@@ -143,7 +144,7 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
           const overdue=contactable&&lead.nextFollowUpAt&&lead.nextFollowUpAt<now;
           return (
             <article className={`card ${styles.record}`} key={row.id} data-workspace-no-fade>
-              <header><h2>{row.projectName}</h2><p className="muted">{row.buyerName} · {formatBuyerProjectStageLabel(row.currentStage)}</p></header>
+              <header><h2>{endeavorDemoProjectName(scope.orgId, row)}</h2><p className="muted">{row.buyerName} · {formatBuyerProjectStageLabel(row.currentStage)}</p></header>
               <div><strong>Internal next step</strong><p className={styles.step}>{row.internalNextStep||"No next step recorded."}</p></div>
               <div className={styles.filters}>
                 <a className="btn secondary" href={withOrgQuery(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "buyer_review" ? "?updates=review#buyer-updates" : ""}`,scope.orgId,scope.internalUser)}>{view === "buyer_review" ? "Review buyer update" : "Open project"}</a>

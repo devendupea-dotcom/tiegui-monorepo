@@ -1,3 +1,4 @@
+import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import BuyerJourneyForm from "@/components/buyer-journey-form";
@@ -87,7 +88,7 @@ export default async function BuilderJourneyPage({
           ← Builder workspace
         </Link>
         <p className="fieldboard-kicker">Buyer project</p>
-        <h1>{project.projectName}</h1>
+        <h1>{endeavorDemoProjectName(scope.orgId, project)}</h1>
         <p className="muted">
           {project.journeyCompletedAt
             ? "Journey complete"

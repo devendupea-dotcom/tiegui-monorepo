@@ -1,3 +1,4 @@
+import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -226,6 +227,7 @@ export default async function BuilderPortalPage({
       select: {
         id: true,
         projectName: true,
+        sourcePath: true,
         buyerName: true,
         projectType: true,
         currentStage: true,
@@ -274,6 +276,7 @@ export default async function BuilderPortalPage({
           select: {
             id: true,
             projectName: true,
+            sourcePath: true,
             buyerName: true,
             projectType: true,
             currentStage: true,
@@ -424,7 +427,7 @@ export default async function BuilderPortalPage({
               <ProjectRow key={contract.id} className={showEndeavorDesk ? styles.projectRow : "estimate-share-panel"}>
                 {showEndeavorDesk ? (
                   <summary className={styles.disclosureSummary}>
-                    <span className={styles.projectName}>{contract.buyerProject.projectName}</span>
+                    <span className={styles.projectName}>{endeavorDemoProjectName(scope.orgId, contract.buyerProject)}</span>
                     <span className={styles.projectStatus}>{formatContractProjectStatusLabel(contract.contractStatus)}</span>
                   </summary>
                 ) : null}
@@ -437,7 +440,7 @@ export default async function BuilderPortalPage({
                           contract.contractStatus,
                         )}
                       </span>
-                      <strong>{contract.buyerProject.projectName}</strong>
+                      <strong>{endeavorDemoProjectName(scope.orgId, contract.buyerProject)}</strong>
                       </>) : null}
                       <span className="muted">
                         {formatBuyerProjectTypeLabel(
@@ -753,7 +756,7 @@ export default async function BuilderPortalPage({
               <ProjectRow key={project.id} className={showEndeavorDesk ? styles.projectRow : "estimate-share-panel"}>
                 {showEndeavorDesk ? (
                   <summary className={styles.disclosureSummary}>
-                    <span className={styles.projectName}>{project.projectName}</span>
+                    <span className={styles.projectName}>{endeavorDemoProjectName(scope.orgId, project)}</span>
                     <span className={styles.projectStatus}>{formatBuyerProjectStageLabel(project.currentStage)}</span>
                   </summary>
                 ) : null}
@@ -764,7 +767,7 @@ export default async function BuilderPortalPage({
                       <span className="badge status-running">
                         {formatBuyerProjectStageLabel(project.currentStage)}
                       </span>
-                      <strong>{project.projectName}</strong>
+                      <strong>{endeavorDemoProjectName(scope.orgId, project)}</strong>
                       </>) : null}
                       <span className="muted">
                         {formatBuyerProjectTypeLabel(project.projectType)}
