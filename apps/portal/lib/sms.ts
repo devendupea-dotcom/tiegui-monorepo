@@ -26,6 +26,7 @@ type SendSmsInput = {
   fromNumberE164?: string | null;
   toNumberE164: string;
   body: string;
+  leadId?: string;
   compliance?: {
     audience?: SmsOutboundAudience;
     useCase?: SmsOutboundUseCase;
@@ -296,6 +297,22 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
 
   let providerResponse: Awaited<ReturnType<typeof sendTwilioMessageWithConfig>>;
   try {
+    const leadId = input.leadId ?? input.compliance?.leadId;
+    if (leadId && !await prisma.lead.findFirst({
+      where: { id: leadId, orgId: input.orgId },
+      select: { id: true },
+    })) {
+      await refundReservedSmsUsage({ orgId: input.orgId, periodStart, smsCostEstimateCents }).catch(() => undefined);
+      return {
+        providerMessageSid: null,
+        status: "FAILED",
+        resolvedFromNumberE164,
+        notice: "The lead is no longer available.",
+        suppressed: true,
+        compliance,
+      };
+    }
+
     providerResponse = await sendTwilioMessageWithConfig({
       config: {
         twilioSubaccountSid: twilioConfig.twilioSubaccountSid,

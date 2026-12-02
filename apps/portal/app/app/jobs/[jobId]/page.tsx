@@ -3,6 +3,10 @@ import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
 import DirectionsLink from "@/app/_components/directions-link";
 import PendingSubmitButton from "@/components/forms/pending-submit-button";
+import { canManageAnyOrgJobs } from "@/lib/app-api-permissions";
+import { getRequestTranslator } from "@/lib/i18n";
+import DeleteLeadDialog from "../delete-lead-dialog";
+import { deleteLeadAction } from "../lead-recovery-actions";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
@@ -1042,6 +1046,7 @@ export default async function ClientJobDetailPage(
       : `Balance due ${formatCurrency(latestInvoice.balanceDue)}`
     : "No invoice yet.";
 
+  const t = await getRequestTranslator();
   const returnPathFor = (tab: TabKey) =>
     withOrgQuery(
       `/app/jobs/${lead.id}?tab=${tab}`,
@@ -1139,6 +1144,14 @@ export default async function ClientJobDetailPage(
             ? "Use this lead workspace for customer history and supporting context. Run day-to-day operations from the operational job."
             : "Use this lead workspace for intake history, customer context, and supporting records."}
         </p>
+        {canManageAnyOrgJobs(viewer) ? (
+          <DeleteLeadDialog
+            action={deleteLeadAction.bind(null, scope.orgId, lead.id)}
+            title={t("leadRecovery.delete")}
+            description={t("leadRecovery.confirm", { lead: lead.contactName || lead.businessName || lead.phoneE164 })}
+            cancel={t("leadRecovery.cancel")}
+          />
+        ) : null}
         <form action={blockSpamLeadAction} style={{ marginTop: 10 }}>
           <input type="hidden" name="leadId" value={lead.id} />
           <input type="hidden" name="orgId" value={lead.orgId} />

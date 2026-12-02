@@ -1,4 +1,22 @@
 {
+  "leadRecovery": {
+    "title": "Deleted Leads",
+    "description": "Restore a lead manually within 30 days of deletion. After that, its recovery window expires.",
+    "delete": "Delete Lead",
+    "confirm": "Remove {lead} from active leads? Queued lead texts will be canceled. You can restore this lead from Deleted Leads for 30 days.",
+    "cancel": "Cancel",
+    "back": "Back to Leads",
+    "deleted": "Lead deleted. You can restore it from Deleted Leads for 30 days.",
+    "restored": "Lead restored to the active workspace.",
+    "unavailable": "This lead is no longer available for that action.",
+    "restore": "Restore",
+    "restoreNamed": "Restore {lead}",
+    "deadline": "Restore before {time} UTC",
+    "empty": "There are no leads within their recovery window.",
+    "previous": "Previous",
+    "next": "Next",
+    "pages": "Deleted Leads pages"
+  },
   "portalLayout": {
     "brandTitle": "TieGui Portal",
     "brandSubtitle": "Client Workspace",

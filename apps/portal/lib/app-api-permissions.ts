@@ -238,7 +238,7 @@ function resolveActorOrgAccess(actor: AppApiActor, orgId: string): AppApiResolve
 }
 
 export function canManageAnyOrgJobs(
-  actor: Pick<AppApiActor, "internalUser" | "calendarAccessRole"> & Record<string, unknown>,
+  actor: Pick<AppApiActor, "internalUser" | "calendarAccessRole">,
 ): boolean {
   if (actor.internalUser) return true;
   return actor.calendarAccessRole === "OWNER" || actor.calendarAccessRole === "ADMIN";

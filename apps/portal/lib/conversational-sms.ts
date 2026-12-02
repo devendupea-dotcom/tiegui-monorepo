@@ -658,6 +658,8 @@ export async function queueConversationalIntroForQuietHours(input: {
     sendAfterAt: input.sendAfterAt,
   });
 
+  if (!queued) return { outcome: "skipped", reason: "lead_missing" };
+
   if (kickoff.delayedPromptBody) {
     await queueConversationReply({
       organization,
@@ -1579,6 +1581,7 @@ export async function processDueConversationalFollowUps(input?: { maxLeads?: num
   const limit = Math.max(1, Math.min(500, input?.maxLeads ?? 150));
   const dueStates = await prisma.leadConversationState.findMany({
     where: {
+      lead: { is: { deletedAt: null } },
       nextFollowUpAt: { lte: now },
       stage: { in: [...ACTIVE_CONVERSATION_FOLLOW_UP_STAGES] },
       stoppedAt: null,

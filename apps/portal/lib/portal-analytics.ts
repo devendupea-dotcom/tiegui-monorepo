@@ -567,6 +567,7 @@ async function getAverageFirstResponseMinutes(input: {
       SELECT "id", "createdAt"
       FROM "Lead"
       WHERE "orgId" = ${input.orgId}
+        AND "deletedAt" IS NULL
         AND "createdAt" >= ${input.start}
         AND "createdAt" < ${input.endExclusive}
     ),

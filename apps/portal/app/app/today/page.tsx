@@ -197,12 +197,22 @@ export default async function AppTodayMobilePage(
 
   const leadWhere: Prisma.LeadWhereInput = {
     orgId: scope.orgId,
+    deletedAt: null,
     ...(workerId ? buildWorkerLeadScope(workerId) : {}),
   };
 
   const eventWhere: Prisma.EventWhereInput = {
     orgId: scope.orgId,
-    ...(workerId ? buildWorkerEventScope(workerId) : {}),
+    AND: [
+      ...(workerId ? [buildWorkerEventScope(workerId)] : []),
+      {
+        OR: [
+          { type: { not: "CALL" } },
+          { leadId: null },
+          { lead: { is: { deletedAt: null } } },
+        ],
+      },
+    ],
   };
 
   const quoteScope: Prisma.EstimateWhereInput = {

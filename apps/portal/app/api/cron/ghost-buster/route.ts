@@ -282,6 +282,7 @@ async function handleGhostBusterCron(req: Request) {
           fromNumberE164: senderNumber,
           toNumberE164: lead.phoneE164,
           body: nudgeBody,
+          leadId: lead.id,
         });
 
         if (providerResult.suppressed) {

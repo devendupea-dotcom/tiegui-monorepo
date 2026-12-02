@@ -56,6 +56,7 @@ export async function GET(req: Request) {
         direction: "OUTBOUND",
         lead: {
           orgId,
+          deletedAt: null,
           ...(workerScoped ? {
             OR: [
               { assignedToUserId: actor.id },

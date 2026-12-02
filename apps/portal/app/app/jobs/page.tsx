@@ -1,6 +1,7 @@
 import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
+import { canManageAnyOrgJobs } from "@/lib/app-api-permissions";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -681,6 +682,13 @@ export default async function JobsPage(props: {
         <p className="fieldboard-kicker">{t("jobs.queueKicker")}</p>
         <h1>{t("jobs.queueTitle")}</h1>
         <p className="muted lead-workspace-intro">{t("jobs.queueIntro")}</p>
+        {canManageAnyOrgJobs(viewer) ? (
+          <Link className="btn secondary" href={`/app/jobs/deleted?${new URLSearchParams({ orgId: scope.orgId })}`}>
+            {t("leadRecovery.title")}
+          </Link>
+        ) : null}
+        {saved === "lead-deleted" ? <p role="status">{t("leadRecovery.deleted")}</p> : null}
+        {saved === "lead-unavailable" ? <p role="alert">{t("leadRecovery.unavailable")}</p> : null}
         {error === "spam-confirmation" ? (
           <p role="alert">{spamBlockMessage}</p>
         ) : null}

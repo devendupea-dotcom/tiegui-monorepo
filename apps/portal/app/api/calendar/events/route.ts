@@ -182,18 +182,21 @@ export async function GET(req: Request) {
       orgId,
       startAt: { lt: rangeEndUtc },
       OR: [{ endAt: null }, { endAt: { gt: rangeStartUtc } }],
-      ...(workerIds.length > 0
-        ? {
-            AND: [
-              {
-                OR: [
-                  { assignedToUserId: { in: workerIds } },
-                  { workerAssignments: { some: { workerUserId: { in: workerIds } } } },
-                ],
-              },
-            ],
-          }
-        : {}),
+      AND: [
+        {
+          OR: [
+            { type: { notIn: ["CALL", "FOLLOW_UP", "TASK"] } },
+            { leadId: null },
+            { lead: { is: { deletedAt: null } } },
+          ],
+        },
+        ...(workerIds.length ? [{
+          OR: [
+            { assignedToUserId: { in: workerIds } },
+            { workerAssignments: { some: { workerUserId: { in: workerIds } } } },
+          ],
+        }] : []),
+      ],
     };
 
     const events = await prisma.event.findMany({

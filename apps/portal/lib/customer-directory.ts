@@ -7,6 +7,7 @@ export type DirectoryScope = { orgId: string; workerId: string | null };
 export function customerLeadScope({ orgId, workerId }: DirectoryScope): Prisma.LeadWhereInput {
   return {
     orgId,
+    deletedAt: null,
     ...(workerId ? { OR: [
       { assignedToUserId: workerId },
       { createdByUserId: workerId },

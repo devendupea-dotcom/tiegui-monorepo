@@ -230,6 +230,7 @@ export async function sendConversationMessage(input: {
     fromNumberE164: input.organization.smsFromNumberE164 || null,
     toNumberE164: input.lead.phoneE164,
     body: text,
+    leadId: input.lead.id,
     compliance: input.replyToMessageSid
       ? { leadId: input.lead.id, replyToMessageSid: input.replyToMessageSid }
       : undefined,
@@ -376,7 +377,7 @@ export async function queueConversationReply(input: {
       new Date(),
       Math.max(1, Math.min(MAX_HUMANIZED_REPLY_DELAY_MINUTES, input.delayMinutes ?? HUMANIZED_REPLY_DELAY_MINUTES)),
     );
-  await queueSmsDispatch({
+  const queued = await queueSmsDispatch({
     orgId: input.organization.id,
     leadId: input.lead.id,
     kind: "AUTOMATION_GENERIC",
@@ -388,6 +389,9 @@ export async function queueConversationReply(input: {
     replyToMessageSid: input.replyToMessageSid,
   });
 
+  if (!queued) {
+    return { ok: false as const, status: "FAILED" as MessageStatus, notice: "The lead is no longer available." };
+  }
   return { ok: true as const, status: "QUEUED" as MessageStatus, sendAfterAt };
 }
 
@@ -495,6 +499,7 @@ export async function claimDueConversationFollowUp(input: {
   const claim = await prisma.leadConversationState.updateMany({
     where: {
       id: input.stateId,
+      lead: { is: { deletedAt: null } },
       stage: input.stage,
       followUpStep: input.followUpStep,
       nextFollowUpAt: input.nextFollowUpAt,
@@ -509,7 +514,7 @@ export async function claimDueConversationFollowUp(input: {
 
 export async function getLiveConversationFollowUpState(stateId: string) {
   return prisma.leadConversationState.findUnique({
-    where: { id: stateId },
+    where: { id: stateId, lead: { is: { deletedAt: null } } },
     select: {
       id: true,
       orgId: true,

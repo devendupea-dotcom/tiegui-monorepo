@@ -1,4 +1,22 @@
 {
+  "leadRecovery": {
+    "title": "Prospectos eliminados",
+    "description": "Puedes restaurar un prospecto manualmente durante los 30 días posteriores a su eliminación. Después vence el plazo de recuperación.",
+    "delete": "Eliminar prospecto",
+    "confirm": "¿Quitar a {lead} de los prospectos activos? Se cancelarán sus mensajes de texto en cola. Puedes restaurar este prospecto desde Prospectos eliminados durante 30 días.",
+    "cancel": "Cancelar",
+    "back": "Volver a Prospectos",
+    "deleted": "Se eliminó el prospecto. Puedes restaurarlo desde Prospectos eliminados durante 30 días.",
+    "restored": "Prospecto restaurado al espacio de trabajo activo.",
+    "unavailable": "Este prospecto ya no está disponible para esa acción.",
+    "restore": "Restaurar",
+    "restoreNamed": "Restaurar a {lead}",
+    "deadline": "Restaura antes de {time} UTC",
+    "empty": "No hay prospectos dentro del plazo de recuperación.",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "pages": "Páginas de Prospectos eliminados"
+  },
   "portalLayout": {
     "brandTitle": "Portal TieGui",
     "brandSubtitle": "Espacio cliente",

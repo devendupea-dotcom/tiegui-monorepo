@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { isValidCronSecret } from "@/lib/cron-auth";
 import { normalizeEnvValue } from "@/lib/env";
+import { lockActiveLead } from "@/lib/lead-recovery";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -203,48 +204,54 @@ async function handleInvoiceAssistCron(req: Request) {
         updateData.invoiceDueAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
       }
 
-      draftsGenerated += 1;
     }
 
     const shouldRefreshReminder =
       !lead.invoiceLastAutoTaskAt || lead.invoiceLastAutoTaskAt < staleReminderThreshold;
 
-    if (shouldRefreshReminder) {
-      const existingReminder = await prisma.event.findFirst({
-        where: {
-          orgId: lead.orgId,
-          leadId: lead.id,
-          type: "TASK",
-          title: REMINDER_EVENT_TITLE,
-          startAt: { gte: staleReminderThreshold },
-        },
-        select: { id: true },
-      });
+    if (!shouldRefreshReminder && !Object.keys(updateData).length) continue;
 
-      if (!existingReminder) {
-        await prisma.event.create({
-          data: {
+    await prisma.$transaction(async (tx) => {
+      if (!await lockActiveLead(tx, lead.orgId, lead.id)) return;
+
+      if (shouldRefreshReminder) {
+        const existingReminder = await tx.event.findFirst({
+          where: {
             orgId: lead.orgId,
             leadId: lead.id,
             type: "TASK",
             title: REMINDER_EVENT_TITLE,
-            description: "Auto-created by invoice assist cron.",
-            startAt: new Date(now.getTime() + 60 * 60 * 1000),
+            startAt: { gte: staleReminderThreshold },
           },
+          select: { id: true },
         });
-        remindersCreated += 1;
+
+        if (!existingReminder) {
+          await tx.event.create({
+            data: {
+              orgId: lead.orgId,
+              leadId: lead.id,
+              type: "TASK",
+              title: REMINDER_EVENT_TITLE,
+              description: "Auto-created by invoice assist cron.",
+              startAt: new Date(now.getTime() + 60 * 60 * 1000),
+            },
+          });
+          remindersCreated += 1;
+        }
+
+        updateData.invoiceLastAutoTaskAt = now;
       }
 
-      updateData.invoiceLastAutoTaskAt = now;
-    }
-
-    if (Object.keys(updateData).length > 0) {
-      await prisma.lead.update({
-        where: { id: lead.id },
-        data: updateData,
-      });
-      leadsTouched += 1;
-    }
+      if (Object.keys(updateData).length > 0) {
+        await tx.lead.update({
+          where: { id: lead.id },
+          data: updateData,
+        });
+        if (!lead.invoiceDraftText) draftsGenerated += 1;
+        leadsTouched += 1;
+      }
+    });
   }
 
   return NextResponse.json({

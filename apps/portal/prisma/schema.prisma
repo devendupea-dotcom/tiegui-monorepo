@@ -400,6 +400,7 @@ model Lead {
   fbClickId                 String?
   fbBrowserId               String?
   createdAt                 DateTime               @default(now())
+  deletedAt                 DateTime?
   updatedAt                 DateTime               @updatedAt
 
   org                  Organization                 @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -428,6 +429,7 @@ model Lead {
   buyerProject         BuyerProject?
   contractProjects     ContractProject[]
 
+  @@index([orgId, deletedAt])
   @@index([orgId, status, createdAt])
   @@index([orgId, nextFollowUpAt])
   @@index([orgId, intakeStage])

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { ensureAutomatedSmsCompliance } from "@/lib/sms-compliance";
 import { getQueuedSmsSkipReason, getRecentHardSmsFailureForAutomation } from "@/lib/sms-automation-guards";
 import { getSmsConsentState } from "@/lib/sms-consent";
+import { lockActiveLead } from "@/lib/lead-recovery";
 import { sendOutboundSms } from "@/lib/sms";
 import { isWithinSmsSendWindow, nextSmsSendWindowStartUtc } from "@/lib/sms-quiet-hours";
 
@@ -105,47 +106,51 @@ async function createOutboundMessageFromDispatch(input: {
   });
 }
 
-export async function queueSmsDispatch(input: QueueDispatchInput): Promise<{ id: string; created: boolean }> {
-  const duplicate = await prisma.smsDispatchQueue.findFirst({
-    where: {
-      orgId: input.orgId,
-      leadId: input.leadId,
-      kind: input.kind,
-      messageType: input.messageType,
-      fromNumberE164: input.fromNumberE164,
-      toNumberE164: input.toNumberE164,
-      body: input.body,
-      replyToMessageSid: input.replyToMessageSid ?? null,
-      status: "QUEUED",
-      sendAfterAt: {
-        lte: addMinutes(input.sendAfterAt, 3),
-        gte: addMinutes(input.sendAfterAt, -3),
+export async function queueSmsDispatch(input: QueueDispatchInput): Promise<{ id: string; created: boolean } | null> {
+  return prisma.$transaction(async (tx) => {
+    if (!await lockActiveLead(tx, input.orgId, input.leadId)) return null;
+
+    const duplicate = await tx.smsDispatchQueue.findFirst({
+      where: {
+        orgId: input.orgId,
+        leadId: input.leadId,
+        kind: input.kind,
+        messageType: input.messageType,
+        fromNumberE164: input.fromNumberE164,
+        toNumberE164: input.toNumberE164,
+        body: input.body,
+        replyToMessageSid: input.replyToMessageSid ?? null,
+        status: "QUEUED",
+        sendAfterAt: {
+          lte: addMinutes(input.sendAfterAt, 3),
+          gte: addMinutes(input.sendAfterAt, -3),
+        },
       },
-    },
-    select: { id: true },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      return { id: duplicate.id, created: false };
+    }
+
+    const queued = await tx.smsDispatchQueue.create({
+      data: {
+        orgId: input.orgId,
+        leadId: input.leadId,
+        kind: input.kind,
+        messageType: input.messageType,
+        fromNumberE164: input.fromNumberE164,
+        toNumberE164: input.toNumberE164,
+        body: input.body,
+        sendAfterAt: input.sendAfterAt,
+        replyToMessageSid: input.replyToMessageSid ?? null,
+        status: "QUEUED",
+      },
+      select: { id: true },
+    });
+
+    return { id: queued.id, created: true };
   });
-
-  if (duplicate) {
-    return { id: duplicate.id, created: false };
-  }
-
-  const queued = await prisma.smsDispatchQueue.create({
-    data: {
-      orgId: input.orgId,
-      leadId: input.leadId,
-      kind: input.kind,
-      messageType: input.messageType,
-      fromNumberE164: input.fromNumberE164,
-      toNumberE164: input.toNumberE164,
-      body: input.body,
-      sendAfterAt: input.sendAfterAt,
-      replyToMessageSid: input.replyToMessageSid ?? null,
-      status: "QUEUED",
-    },
-    select: { id: true },
-  });
-
-  return { id: queued.id, created: true };
 }
 
 export async function processDueSmsDispatchQueue(input?: {
@@ -165,6 +170,7 @@ export async function processDueSmsDispatchQueue(input?: {
     where: {
       status: "QUEUED",
       sendAfterAt: { lte: now },
+      lead: { is: { deletedAt: null } },
     },
     orderBy: [{ sendAfterAt: "asc" }, { createdAt: "asc" }],
     take: maxJobs,
@@ -233,7 +239,7 @@ export async function processDueSmsDispatchQueue(input?: {
     }
 
     const liveJob = await prisma.smsDispatchQueue.findUnique({
-      where: { id: job.id },
+      where: { id: job.id, lead: { is: { deletedAt: null } } },
       select: {
         id: true,
         orgId: true,
@@ -374,6 +380,7 @@ export async function processDueSmsDispatchQueue(input?: {
       fromNumberE164: liveJob.fromNumberE164,
       toNumberE164: liveJob.toNumberE164,
       body: compliantBody,
+      leadId: liveJob.leadId,
       compliance: {
         leadId: liveJob.replyToMessageSid ? liveJob.leadId : undefined,
         replyToMessageSid: liveJob.replyToMessageSid,
