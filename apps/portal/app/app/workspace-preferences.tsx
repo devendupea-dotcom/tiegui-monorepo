@@ -57,7 +57,7 @@ export default function WorkspacePreferences({ accountId }: { accountId?: string
       </summary>
       <div className="workspace-preferences-panel">
         <p>{spanish ? "Apariencia" : "Appearance"}</p>
-        <ThemeToggle />
+        <ThemeToggle accountId={accountId} />
         {accountId && <AccentPicker key={accountId} accountId={accountId} />}
         <p>{spanish ? "Idioma" : "Language"}</p>
         <LocaleToggle />

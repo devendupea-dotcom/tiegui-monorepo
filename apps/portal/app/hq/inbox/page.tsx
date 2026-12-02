@@ -220,11 +220,17 @@ export default async function HqInboxPage(
               <a key={lead.id} className={styles.row} href={hqLeadDetailHref(lead.id, currentHref)}>
                 <span>
                   <strong>{lead.contactName || lead.businessName || "Unnamed lead"}</strong>
-                  <small>{lead.org.name} · {formatLabel(lead.status)} · {formatLabel(lead.priority)} priority</small>
+                  <small>{lead.org.name} · {formatLabel(lead.priority)} priority</small>
+                  <span className={`badge status-${lead.status.toLowerCase()}`}>{formatLabel(lead.status)}</span>
                   <small>{lead.assignedTo?.name || lead.assignedTo?.email || "Unassigned"}{lead.phoneE164 ? ` · ${lead.phoneE164}` : ""}</small>
                 </span>
                 <span className={styles.meta}>
-                  {lead.nextFollowUpAt ? <>{isOverdueFollowUp(lead.nextFollowUpAt) ? "Overdue: " : "Follow-up: "}{formatDateTime(lead.nextFollowUpAt)}</> : <>Added {formatDateTime(lead.createdAt)}</>} →
+                  {lead.nextFollowUpAt && isOverdueFollowUp(lead.nextFollowUpAt)
+                    ? <span className="badge status-overdue">Overdue: {formatDateTime(lead.nextFollowUpAt)}</span>
+                    : lead.nextFollowUpAt
+                      ? <>Follow-up: {formatDateTime(lead.nextFollowUpAt)}</>
+                      : <>Added {formatDateTime(lead.createdAt)}</>}
+                  <span aria-hidden="true"> →</span>
                 </span>
               </a>
             ))}

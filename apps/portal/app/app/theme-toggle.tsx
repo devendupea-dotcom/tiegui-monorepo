@@ -28,15 +28,16 @@ function applyTheme(preference: ThemePreference) {
   root.classList.toggle("dark", resolved === "dark");
 }
 
-export default function ThemeToggle() {
+export default function ThemeToggle({ accountId }: { accountId?: string }) {
   const t = useTranslations("themeToggle");
+  const storageKey = accountId ? `${STORAGE_KEY}:${encodeURIComponent(accountId)}` : STORAGE_KEY;
   const [preference, setPreference] = useState<ThemePreference>("system");
   const preferenceRef = useRef<ThemePreference>("system");
 
   useEffect(() => {
     let stored: string | null = null;
     try {
-      stored = window.localStorage.getItem(STORAGE_KEY);
+      stored = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(STORAGE_KEY);
     } catch {
       /* The current tab can still switch themes when storage is unavailable. */
     }
@@ -60,14 +61,14 @@ export default function ThemeToggle() {
     return () => {
       mediaQuery.removeEventListener("change", handleSystemChange);
     };
-  }, []);
+  }, [storageKey]);
 
   function updatePreference(next: ThemePreference) {
     preferenceRef.current = next;
     setPreference(next);
     applyTheme(next);
     try {
-      window.localStorage.setItem(STORAGE_KEY, next);
+      window.localStorage.setItem(storageKey, next);
     } catch {
       /* Keep the selected theme for this tab. */
     }

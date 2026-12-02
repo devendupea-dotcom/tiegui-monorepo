@@ -79,7 +79,7 @@ export default async function HqLayout({
         </header>
         <div className={styles.content} id="hq-main" tabIndex={-1}>{children}</div>
         {!dbTables ? (
-          <section className="card tone-panel warning">
+          <section className="card tone-panel danger">
             <p className="muted" style={{ margin: 0 }}>
               DB health check failed. Some features may be broken until
               migrations are applied.{" "}
@@ -95,7 +95,7 @@ export default async function HqLayout({
             </p>
           </section>
         ) : missingTables.length > 0 ? (
-          <section className="card tone-panel warning">
+          <section className="card tone-panel danger">
             <p className="muted" style={{ margin: 0 }}>
               DB schema incomplete: missing {missingPreview}
               {missingSuffix}. Run migrations before treating prod as live.{" "}

@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale } from "next-intl";
-import { parseWorkspaceAccent, workspaceAccentStorageKey, workspaceAccents, type WorkspaceAccent } from "@/lib/workspace-accent";
+import { defaultWorkspaceAccent, parseWorkspaceAccent, workspaceAccentStorageKey, workspaceAccents, type WorkspaceAccent } from "@/lib/workspace-accent";
 import styles from "./accent-picker.module.css";
 
 const ACCENT_CHANGE = "tiegui-workspace-accent-change";
 const labels = {
+  orange: ["Orange", "Naranja"],
+  red: ["Red", "Rojo"],
   gold: ["Gold", "Dorado"],
   ocean: ["Ocean", "Océano"],
   forest: ["Forest", "Bosque"],
@@ -14,7 +16,7 @@ const labels = {
 } as const;
 
 function serverAccent(): WorkspaceAccent {
-  return "gold";
+  return defaultWorkspaceAccent;
 }
 
 export default function AccentPicker({ accountId }: { accountId: string }) {
@@ -28,7 +30,7 @@ export default function AccentPicker({ accountId }: { accountId: string }) {
     try {
       return parseWorkspaceAccent(window.localStorage.getItem(storageKey));
     } catch {
-      return "gold";
+      return defaultWorkspaceAccent;
     }
   }, [storageKey]);
   const subscribe = useCallback((onChange: () => void) => {
