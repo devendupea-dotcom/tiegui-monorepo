@@ -792,3 +792,172 @@
     margin: 3px 0 0;
   }
 }
+
+/* Phone workspace: visible controls, shorter toolbars, and no changes to desktop or print. */
+@media screen and (max-width: 600px) {
+  .portal-shell[data-workspace-appearance]:has([data-mobile-quick-add]) .portal-topbar {
+    position: relative;
+    top: auto;
+    min-height: 0;
+  }
+  .portal-shell[data-workspace-appearance] .mobile-action-bar {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .portal-shell[data-workspace-appearance] .mobile-action-btn {
+    min-width: 0;
+    padding-inline: 4px;
+    font-size: clamp(.77rem, 3.25vw, .95rem);
+    line-height: 1.18;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  /* Pair the dark masthead with fixed high-contrast foregrounds in either theme. */
+  .portal-shell[data-workspace-appearance] .today-workspace .today-heading {
+    padding: 14px 15px 2px;
+    border-radius: 14px;
+    background: #192e28;
+    color: #f5f3ef;
+    gap: 0;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading h1 {
+    color: inherit;
+    font-size: clamp(1.68rem, 6.8vw, 2.25rem);
+    line-height: 1.08;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading .today-date {
+    color: #c6d7cc;
+    row-gap: 1px;
+    margin-block-end: 6px;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading :is(.today-date-org, .fieldboard-link) {
+    color: #ffd29b;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-date .today-date-day {
+    border: 0;
+    padding: 0;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading .fieldboard-link:focus-visible {
+    outline-color: currentColor;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero {
+    gap: 10px;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-overview-item {
+    min-height: 62px;
+    padding: 8px 6px 8px 9px;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > span {
+    font-size: .78rem;
+    line-height: 1.16;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > strong {
+    font-size: clamp(1.06rem, 5vw, 1.58rem);
+  }
+  /* A lead Next Move already is the first attention row, including its direct action. */
+  .portal-shell[data-workspace-appearance] .today-workspace:has(.today-attention-row) .today-next-move[data-kind="lead"] {
+    display: none;
+  }
+  .portal-shell[data-workspace-appearance] .today-columns .today-panel {
+    scroll-margin-block-start: calc(64px + env(safe-area-inset-top));
+  }
+  .portal-shell[data-workspace-appearance] .today-panel-header > a,
+  .portal-shell[data-workspace-appearance] .today-attention-action {
+    min-height: 44px;
+  }
+  .portal-shell[data-workspace-appearance] .today-attention-action {
+    max-inline-size: 7.2rem;
+    padding-block: 6px;
+    line-height: 1.2;
+  }
+  .portal-shell[data-workspace-appearance] .today-attention-action .today-arrow {
+    flex-shrink: 0;
+  }
+
+  .portal-shell .lead-workspace .lead-lanes,
+  .portal-shell .estimate-module-shell .estimate-register-views {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .portal-shell .estimate-module-shell .estimate-register-views {
+    display: grid;
+    gap: 5px;
+  }
+  .portal-shell :is(.lead-lanes, .estimate-register-views) > .btn {
+    min-width: 0;
+    padding-inline: 5px;
+    text-align: center;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  .portal-shell .lead-search-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .portal-shell .lead-search-row > :is(input, button),
+  .portal-shell .estimate-register-filters :is(input, select) {
+    min-width: 0;
+    min-height: 44px;
+  }
+  .portal-shell .inbox-card .inbox-filter-controls {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .portal-shell .inbox-card .inbox-filter-controls .btn {
+    padding-inline: 3px;
+    font-size: .78rem;
+    line-height: 1.15;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .portal-shell .inbox-card .inbox-activity-type select {
+    max-inline-size: 100%;
+  }
+  .portal-shell .jobcal-toolbar-controls :is(.jobcal-nav .btn, .jobcal-segment-btn) {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 3px;
+    font-size: .82rem;
+    line-height: 1.15;
+    white-space: normal;
+  }
+}
+
+/* A narrow workspace has one vertical scroll surface outside explicit overlays. */
+@media screen and (max-width: 980px) {
+  .portal-shell .unified-inbox-shell.narrow .unified-inbox-panel {
+    overflow: clip;
+  }
+  .portal-shell .unified-inbox-shell.narrow :is(.unified-inbox-panel-scroll, .unified-thread-scroll),
+  .portal-shell .message-thread-scroll,
+  .portal-shell :is(.contract-template-row, .contract-attachment) .contract-document-text {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .portal-shell .unified-inbox-shell.narrow .thread-header {
+    scroll-margin-block-start: calc(76px + env(safe-area-inset-top));
+  }
+  .portal-shell .unified-inbox-shell.narrow .unified-thread-compose {
+    scroll-margin-block-end: calc(86px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Dock quick actions to the phone's edge. Safe-area space belongs inside the dock. */
+@media screen and (max-width: 980px) {
+  .portal-shell[data-workspace-appearance] .mobile-action-bar {
+    inset-inline: 0;
+    bottom: 0;
+    padding: 6px max(8px, env(safe-area-inset-right))
+      calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: 0 -3px 16px rgb(0 0 0 / 8%);
+    background: var(--polish-panel, var(--surface));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .portal-shell[data-workspace-appearance] .mobile-action-bar[data-keyboard-open="true"] {
+    display: none;
+  }
+}

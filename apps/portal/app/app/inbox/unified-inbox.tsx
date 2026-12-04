@@ -660,6 +660,8 @@ export default function UnifiedInbox({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const conversationScrollRef = useRef<HTMLDivElement | null>(null);
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileThreadHeaderRef = useRef<HTMLElement | null>(null);
+  const threadReplyRef = useRef<HTMLDivElement | null>(null);
   const shouldStickThreadToBottomRef = useRef(true);
   const seenConversationAtRef = useRef<Record<string, string>>({});
   const initialContextRequestRef = useRef(Boolean(initialOpenContextEditor));
@@ -1053,6 +1055,7 @@ export default function UnifiedInbox({
   }, [selectedLeadId, orgId, internalUser]);
 
   useEffect(() => {
+    if (isNarrow) return;
     const element = threadScrollRef.current;
     if (!element) return;
 
@@ -1063,14 +1066,22 @@ export default function UnifiedInbox({
     handleScroll();
     element.addEventListener("scroll", handleScroll);
     return () => element.removeEventListener("scroll", handleScroll);
-  }, []);
+  }, [isNarrow]);
 
   useEffect(() => {
+    if (isNarrow) return;
     const element = threadScrollRef.current;
     if (!element) return;
     if (!shouldStickThreadToBottomRef.current && renderItems.length > 0) return;
     element.scrollTop = element.scrollHeight;
-  }, [renderItems.length, selectedLeadId]);
+  }, [isNarrow, renderItems.length, selectedLeadId]);
+
+  useEffect(() => {
+    if (!isNarrow || view !== "thread" || !selectedLeadId) return;
+    // Opening a new thread may replace a list scrolled far down the page.
+    // Polling must not take the reader away from an older message.
+    mobileThreadHeaderRef.current?.scrollIntoView({ block: "start" });
+  }, [isNarrow, view, selectedLeadId]);
 
   useEffect(() => {
     if (!isNarrow || !showContextDrawer) return;
@@ -1709,7 +1720,7 @@ export default function UnifiedInbox({
 
           {(!isNarrow || view === "thread") && (
             <section className="unified-inbox-panel unified-inbox-thread">
-              <header className="unified-inbox-panel-header thread-header">
+              <header className="unified-inbox-panel-header thread-header" ref={mobileThreadHeaderRef}>
                 {isNarrow ? (
                   <button
                     className="btn secondary inbox-back"
@@ -1728,6 +1739,19 @@ export default function UnifiedInbox({
                 </div>
 
                 <div className="thread-header-actions">
+                  {isNarrow && renderItems.length > 0 ? (
+                    <button
+                      className="btn secondary"
+                      type="button"
+                      onClick={() => {
+                        const reply = threadReplyRef.current;
+                        reply?.focus({ preventScroll: true });
+                        reply?.scrollIntoView({ block: "end" });
+                      }}
+                    >
+                      {es ? "Ir a lo más reciente" : "Jump to latest"}
+                    </button>
+                  ) : null}
                   {canManage && selectedFollowUp?.throughAt && (
                     <button type="button" className="btn secondary" disabled={updatingFollowUp} onClick={updateFollowUp}>
                       {updatingFollowUp ? "…" : selectedFollowUp.status === "handled"
@@ -1834,7 +1858,7 @@ export default function UnifiedInbox({
                 )}
               </div>
 
-              <div className="unified-thread-compose">
+              <div className="unified-thread-compose" ref={threadReplyRef} tabIndex={-1}>
                 <div className="template-pills">
                   <button
                     type="button"
