@@ -1,3 +1,4 @@
+import { leadQueueOrder } from "@/lib/lead-queue-order";
 import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
@@ -348,9 +349,7 @@ export default async function JobsPage(props: {
       status: { notIn: ["DNC", "NOT_INTERESTED"] },
     });
   }
-  const queueSort: Prisma.LeadOrderByWithRelationInput[] = dueOnly
-    ? [{ nextFollowUpAt: "asc" }, { id: "asc" }]
-    : [{ updatedAt: "desc" }, { id: "desc" }];
+  const queueSort = leadQueueOrder(dueOnly);
   if (query) {
     const contains = { contains: query, mode: "insensitive" as const };
     const digits = /^[+()\d\s.-]+$/.test(query) ? query.replace(/\D/g, "") : "";
