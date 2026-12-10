@@ -1,0 +1,36 @@
+.panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.form,
+.fields > label {
+  min-width: 0;
+}
+
+.form :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  font-size: max(1rem, 16px);
+}
+
+.form button {
+  justify-self: start;
+}
+
+.editor > summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 12px;
+}
+
+.editor > summary:focus-visible {
+  outline: 2px solid var(--polish-focus, currentColor);
+  outline-offset: 2px;
+}

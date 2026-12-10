@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { useDatabaseJourneyVideo } from "@/lib/buyer-journey-video";
 import { requireAppOrgActor, withOrgQuery } from "../../../_lib/portal-scope";
 import BuyerProjectTrackingLinkButton from "../../buyer-project-tracking-link-button";
+import BuyerProjectControls from "../../project-controls";
 import {
   buyerUpdatePageSize,
   getBuyerUpdatePage,
@@ -32,7 +33,7 @@ export default async function BuilderJourneyPage({
     select: { orgId: true, org: { select: { portalVertical: true } } },
   });
   if (!scope || scope.org.portalVertical !== "HOMEBUILDER") notFound();
-  const path = `/app/builder/projects/${projectId}`;
+  const path = `/app/builder/projects/${encodeURIComponent(projectId)}`;
   const actor = await requireAppOrgActor(path, scope.orgId);
   if (
     !actor.internalUser &&
@@ -42,12 +43,17 @@ export default async function BuilderJourneyPage({
   const project = await prisma.buyerProject.findFirst({
     where: { id: projectId, orgId: scope.orgId },
     include: {
-      lead: { select: { orgId: true, notes: true, intakeLocationText: true } },
+      lead: { select: { id: true, orgId: true, deletedAt: true, notes: true, intakeLocationText: true } },
       customer: { select: { orgId: true, email: true, phoneE164: true } },
+      contractProject: { select: {
+        id: true, orgId: true, contractStatus: true, changeOrderStatus: true,
+        paymentStatus: true, contractDocumentUrl: true, contractDocumentLabel: true,
+        depositDueCents: true,
+      } },
     },
   });
   if (!project) notFound();
-  const lead = project.lead?.orgId === project.orgId ? project.lead : null;
+  const lead = project.lead?.orgId === project.orgId && !project.lead.deletedAt ? project.lead : null;
   const customer = project.customer?.orgId === project.orgId ? project.customer : null;
   const updatesView = getBuyerUpdateView(query?.updates);
   const reviewWhere = getBuyerUpdateWhere(project.id, "review");
@@ -94,7 +100,14 @@ export default async function BuilderJourneyPage({
             ? "Journey complete"
             : formatBuyerProjectStageLabel(project.currentStage)}
         </p>
-        <BuyerProjectTrackingLinkButton buyerProjectId={project.id} />
+        <div className="portal-empty-actions">
+          <BuyerProjectTrackingLinkButton buyerProjectId={project.id} />
+          {lead ? (
+            <Link className="btn secondary" href={withOrgQuery(`/app/jobs/${encodeURIComponent(lead.id)}`, project.orgId, actor.internalUser)}>
+              Open buyer inquiry
+            </Link>
+          ) : null}
+        </div>
       </header>
 
       <section className="card">
@@ -125,6 +138,23 @@ export default async function BuilderJourneyPage({
           </p>
         )}
       </section>
+
+      <section className="card">
+        <h2>Home and planning</h2>
+        <dl className="journey-contact">
+          {Object.entries({
+            "Selected home": project.selectedHomeTitle,
+            Budget: project.budgetRange,
+            Financing: project.financingStatus,
+            "Land status": project.landStatus,
+            Timeline: project.timeline,
+          }).map(([label, value]) => (
+            <div key={label}><dt>{label}</dt><dd>{value || "Not recorded"}</dd></div>
+          ))}
+        </dl>
+      </section>
+
+      <BuyerProjectControls project={project} saved={query?.saved} error={query?.error} />
 
       <section className="card">
         <h2>Six-step journey</h2>

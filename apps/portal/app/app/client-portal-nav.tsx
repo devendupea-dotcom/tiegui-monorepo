@@ -129,7 +129,7 @@ export default function ClientPortalNav({
   const workerScoped =
     calendarAccessRole === "WORKER" || calendarAccessRole === "READ_ONLY";
   const builderWorkspace = isBuilderWorkspace({ internalUser, portalVertical });
-  const sections = resolvePortalNavSections({ internalUser, portalVertical });
+  const sections = resolvePortalNavSections({ internalUser, portalVertical, calendarAccessRole });
 
   const primarySections = sections.filter(
     (section) => section.id === "command",
