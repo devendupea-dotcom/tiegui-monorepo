@@ -21,7 +21,7 @@ export async function findRecentWebsiteIntakeLead(
     where: { orgId: input.orgId, phoneE164: input.phoneE164, createdAt: { gte: cutoff } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
-      id: true, customerId: true, contactName: true, businessName: true,
+      id: true, customerId: true, status: true, contactName: true, businessName: true,
       businessType: true, sourceDetail: true, notes: true,
     },
   });

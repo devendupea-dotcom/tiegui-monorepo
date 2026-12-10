@@ -1,4 +1,5 @@
 import type enMessages from "@/messages/en.json";
+import type { CalendarAccessRole } from "@prisma/client";
 
 export type AppNavMessageKey = keyof typeof enMessages.appNav;
 
@@ -153,14 +154,17 @@ export function isBuilderWorkspace(input: {
 export function resolvePortalNavSections(input: {
   internalUser: boolean;
   portalVertical?: string | null;
+  calendarAccessRole: CalendarAccessRole;
 }): PortalNavSection[] {
   const builderWorkspace = isBuilderWorkspace(input);
+  const canOpenBuilder = builderWorkspace &&
+    (input.calendarAccessRole === "OWNER" || input.calendarAccessRole === "ADMIN");
 
   return portalNavSections
     .filter((section) => !section.internalOnly || input.internalUser)
     .map((section) => ({
       ...section,
-      links: section.links.filter((link) => builderWorkspace || !link.builderOnly),
+      links: section.links.filter((link) => canOpenBuilder || !link.builderOnly),
     }))
     .filter((section) => section.links.length > 0);
 }

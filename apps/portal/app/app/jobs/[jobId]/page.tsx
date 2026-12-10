@@ -610,6 +610,7 @@ export default async function ClientJobDetailPage(
         select: {
           id: true,
           name: true,
+          portalVertical: true,
           smsFromNumberE164: true,
           twilioConfig: {
             select: {
@@ -632,6 +633,9 @@ export default async function ClientJobDetailPage(
           orgId: true,
         },
       },
+      buyerProject: canManageAnyOrgJobs(viewer)
+        ? { select: { id: true, orgId: true } }
+        : false,
       calls: {
         select: {
           id: true,
@@ -783,6 +787,16 @@ export default async function ClientJobDetailPage(
 
     notFound();
   }
+
+  const buyerProjectHref = canManageAnyOrgJobs(viewer) &&
+    lead.org.portalVertical === "HOMEBUILDER" &&
+    lead.buyerProject?.orgId === scope.orgId
+      ? withOrgQuery(
+          `/app/builder/projects/${encodeURIComponent(lead.buyerProject.id)}`,
+          scope.orgId,
+          scope.internalUser,
+        )
+      : null;
 
   const threadWhere = { orgId: scope.orgId, leadId: lead.id };
   const messageCount = currentTab === "messages" ? await prisma.message.count({ where: threadWhere }) : 0;
@@ -1108,6 +1122,11 @@ export default async function ClientJobDetailPage(
         ) : null}
 
         <div className="job-detail-action-row">
+          {buyerProjectHref ? (
+            <Link className="btn primary job-primary-action" href={buyerProjectHref}>
+              Open Buyer Project
+            </Link>
+          ) : null}
           {operationalJobHref ? (
             <Link
               className="btn primary job-primary-action"
