@@ -1,7 +1,7 @@
 import process from "node:process";
 import withSerwistInit from "@serwist/next";
 import createNextIntlPlugin from "next-intl/plugin";
-import { buildSecurityHeaders } from "../../packages/security-headers/index.mjs";
+import { buildSecurityHeaders } from "@repo/security-headers";
 
 const withSerwist = withSerwistInit({
   swSrc: "app/sw.ts",

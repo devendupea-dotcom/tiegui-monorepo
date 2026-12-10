@@ -1,5 +1,5 @@
 import process from "node:process";
-import { buildSecurityHeaders } from "../../packages/security-headers/index.mjs";
+import { buildSecurityHeaders } from "@repo/security-headers";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

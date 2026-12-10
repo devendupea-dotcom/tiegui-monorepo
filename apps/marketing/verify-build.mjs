@@ -1,0 +1,13 @@
+import process from "node:process";
+import { spawnSync } from 'node:child_process';
+import { readFileSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+const cwd=fileURLToPath(new URL('.',import.meta.url));
+for(const name of ['BUILD_ID','routes-manifest.json']) rmSync(join(cwd,'.next',name),{force:true});
+const result=spawnSync('npm',['run','build'],{cwd,stdio:'inherit'});
+if(result.error||result.status!==0) process.exit(result.status||1);
+const id=readFileSync(join(cwd,'.next','BUILD_ID'),'utf8').trim();
+const manifest=JSON.parse(readFileSync(join(cwd,'.next','routes-manifest.json'),'utf8'));
+if(!id||!Number.isInteger(manifest.version)||!Array.isArray(manifest.staticRoutes)||!Array.isArray(manifest.dynamicRoutes)) throw new Error('Invalid Next.js output');
+console.log('Verified fresh Next.js build artifacts');
