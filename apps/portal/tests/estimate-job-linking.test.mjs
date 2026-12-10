@@ -1,11 +1,32 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import {
   analyzeEstimateJobLinkIntegrity,
   buildEstimateConversionJobLinkData,
   getOperationalJobPrimaryEstimateId,
   jobReferencesEstimate,
 } from "../lib/estimate-job-linking.ts";
+
+test("estimate browser helpers initialize without a database or any server imports", () => {
+  const source = readFileSync(new URL("../lib/estimate-job-linking.ts", import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  runInNewContext(outputText, {
+    exports,
+    require(specifier) {
+      throw new Error(`Browser-safe estimate helpers loaded a runtime dependency: ${specifier}`);
+    },
+  });
+  assert.equal(exports.getOperationalJobPrimaryEstimateId({
+    linkedEstimateId: "estimate-browser",
+    sourceEstimateId: null,
+  }), "estimate-browser");
+});
 
 function jobRecord(overrides = {}) {
   return {

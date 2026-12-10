@@ -11,7 +11,7 @@ const envFile = getArgValue("--env-file");
 loadPrismaEnv(envFile || undefined);
 
 const { getEstimateJobLinkIntegrityDiagnostics, repairConservativeEstimateJobLinks } = await import(
-  new URL("../lib/estimate-job-linking.ts", import.meta.url).href
+  new URL("../lib/estimate-job-linking-db.ts", import.meta.url).href
 );
 
 const APPLY = process.argv.includes("--apply");
