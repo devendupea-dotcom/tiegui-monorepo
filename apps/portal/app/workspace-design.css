@@ -3760,6 +3760,7 @@ html[data-mobile-mode="1"] .workspace-preferences > summary > span {
   .portal-shell[data-workspace-accent]:not([data-workspace-accent="gold"]) .btn.primary {
     background: var(--personal-accent);
     border-color: var(--personal-accent);
+    color: var(--workspace-on-accent, #111111);
   }
   .portal-shell[data-workspace-accent]:not([data-workspace-accent="gold"]) .portal-sidebar .app-nav-link.active {
     background: linear-gradient(

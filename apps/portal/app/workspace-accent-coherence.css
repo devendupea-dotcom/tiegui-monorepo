@@ -1,5 +1,9 @@
 /* One named palette across the signed-in canvas and accents. Ocean is unchanged. */
 @media screen {
+  /* Accent fills use dark ink in both themes; link colors are for unfilled surfaces. */
+  .portal-shell[data-workspace-appearance] {
+    --workspace-on-accent: #111111;
+  }
   [data-workspace-accent="gold"], [data-accent-swatch="gold"] {
     --selected-accent: #f2aa2d;
     --selected-accent-light: #ffd17f;
@@ -68,11 +72,28 @@
   .portal-shell[data-workspace-appearance][data-workspace-accent="gold"]
     :is(.btn.primary, .mobile-action-btn.primary):not(.danger, [aria-current], [aria-pressed], [role="tab"], [aria-disabled="true"], :disabled) {
     background-color: var(--selected-accent);
+    color: var(--workspace-on-accent);
   }
 
   .portal-shell[data-workspace-appearance][data-workspace-accent="gold"] .portal-sidebar .app-nav-link.active {
     background: linear-gradient(110deg, var(--gold-dim), transparent);
     color: var(--gold-light);
     border-color: var(--gold-border);
+  }
+}
+
+@media screen and (max-width: 980px) {
+  /* Row actions are filled primary controls, not tinted inline links. */
+  .portal-shell[data-workspace-appearance] .lead-queue-card .lead-queue-actions .btn.primary {
+    background: var(--brand-gold);
+    color: var(--workspace-on-accent);
+    padding-inline: 10px;
+    border-radius: 8px;
+    box-shadow: inset 0 1px 0 #ffffff75;
+  }
+
+  .portal-shell[data-workspace-appearance] .lead-queue-card .lead-queue-actions .btn.primary:active {
+    background: var(--brand-gold-hover);
+    color: var(--workspace-on-accent);
   }
 }
