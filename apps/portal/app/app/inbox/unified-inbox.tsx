@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLocale } from "next-intl";
 import {
   formatDateTimeForDisplay,
@@ -10,6 +11,8 @@ import {
 import { formatLabel } from "@/lib/hq";
 import { normalizeInboxListQuery } from "@/lib/inbox-conversation-page";
 import "./inbox-pagination.css";
+import InboxConversationRow, { inboxRowSignal } from "./inbox-conversation-row";
+import "./inbox-glass.css";
 import {
   buildInboxHistoryUrl,
   mergeInboxTimelineEvents,
@@ -449,13 +452,6 @@ function matchesInboxLane(row: ConversationRow, lane: InboxLane): boolean {
   return true;
 }
 
-function sourceBadgeClass(sourceType: string): string {
-  const normalized = sourceType.toLowerCase();
-  if (normalized === "paid") return "status-paid";
-  if (normalized === "organic") return "status-organic";
-  return "status-unknown";
-}
-
 function callRowLabel(event: TimelineEvent): string {
   const meta = event.meta || {};
   const label = typeof meta.label === "string" ? meta.label : "Call";
@@ -600,6 +596,12 @@ export default function UnifiedInbox({
   }
 
   const isNarrow = useIsNarrow();
+  const mobileControlsId = useId();
+  const [mobileInboxPanel, setMobileInboxPanel] = useState<"search" | "filters" | null>(null);
+  const mobileSearchButton = useRef<HTMLButtonElement>(null);
+  const mobileFilterButton = useRef<HTMLButtonElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const replyFocusLeadRef = useRef<string | null>(null);
   const [view, setView] = useState<"list" | "thread">(
     initialLeadId ? "thread" : "list",
   );
@@ -769,6 +771,10 @@ export default function UnifiedInbox({
   }, [appliedPageKey, listKey, lane]);
 
   function selectLane(nextLane: InboxLane) {
+    if (isNarrow) {
+      setMobileInboxPanel(null);
+      mobileFilterButton.current?.focus();
+    }
     if (nextLane === lane) return;
     setPageBoundaries([]);
     setLane(nextLane);
@@ -1279,7 +1285,8 @@ export default function UnifiedInbox({
   }
 
   const handleSelectLead = useCallback(
-    (nextLeadId: string) => {
+    (nextLeadId: string, focusReply = false) => {
+      replyFocusLeadRef.current = focusReply ? nextLeadId : null;
       shouldStickThreadToBottomRef.current = true;
       setShowContextDrawer(false);
       const existingRow = conversations.find(
@@ -1306,7 +1313,21 @@ export default function UnifiedInbox({
     [conversations, isNarrow, markConversationSeen],
   );
 
+  function mobileRowAction(row: ConversationRow) {
+    if (!isNarrow || ["DNC", "NOT_INTERESTED"].includes(row.status) ||
+        shouldRouteLeadToSpamReview({ potentialSpam: row.potentialSpam, failedOutboundCount: row.failedOutboundCount })) return undefined;
+
+    if (row.followUp?.status === "needs_callback" && /^\+[1-9]\d{6,14}$/.test(row.phoneE164)) {
+      return { label: es ? "Llamar" : "Call", href: `tel:${row.phoneE164}` };
+    }
+    if (row.followUp?.status === "waiting_reply" && canManage && canComposeMessages && !smsDisabledForWorkspace) {
+      return { label: es ? "Responder" : "Reply", onClick: () => handleSelectLead(row.leadId, true) };
+    }
+    return undefined;
+  }
+
   function handleBackToInboxList() {
+    replyFocusLeadRef.current = null;
     closeContextDrawer();
     if (
       isNarrow &&
@@ -1322,6 +1343,21 @@ export default function UnifiedInbox({
     setSelectedLeadId(null);
     replaceInboxHistoryUrl(null);
   }
+
+  useEffect(() => {
+    if (isNarrow && view === "list" && mobileInboxPanel === "search") {
+      searchInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [isNarrow, mobileInboxPanel, view]);
+
+  useEffect(() => {
+    if (!isNarrow || view !== "thread" || replyFocusLeadRef.current !== selectedLeadId ||
+        !selectedLeadId || !leadContext || !composerRef.current || composerRef.current.disabled) return;
+    replyFocusLeadRef.current = null;
+    const composer = composerRef.current;
+    composer.focus({ preventScroll: true });
+    composer.scrollIntoView({ block: "center" });
+  }, [isNarrow, view, selectedLeadId, leadContext]);
 
   function handleLeadContextSaved(nextLead: InboxLeadContext) {
     setLeadContext(nextLead);
@@ -1372,9 +1408,123 @@ export default function UnifiedInbox({
       )
     : withOrgQuery("/app/calendar?quickAction=schedule");
 
+  const emptyInbox = (
+    <div className="portal-empty-state" style={{ marginTop: 12 }}>
+      <strong>{copy.emptyTitle}</strong>
+      <ul className="portal-empty-list">
+        <li>{copy.emptyBulletOne}</li>
+        <li>{copy.emptyBulletTwo}</li>
+        <li>{copy.emptyBulletThree}</li>
+      </ul>
+      <div className="portal-empty-actions">
+        <Link
+          className="btn primary"
+          href={withOrgQuery("/app?quickAdd=1")}
+        >
+          {copy.addLead}
+        </Link>
+        {!onboardingComplete ? (
+          <Link
+            className="btn secondary"
+            href={withOrgQuery("/app/onboarding?step=1")}
+          >
+            {copy.finishOnboarding}
+          </Link>
+        ) : null}
+      </div>
+    </div>
+  );
+  const inboxSearchInput = (
+    <input
+      ref={searchInputRef}
+      type="search"
+      onKeyDown={(event) => {
+        if (isNarrow && (event.key === "Escape" || (event.key === "Enter" && !event.nativeEvent.isComposing))) {
+          event.preventDefault();
+          setMobileInboxPanel(null);
+          mobileSearchButton.current?.focus();
+        }
+      }}
+      inputMode="search"
+      autoComplete="off"
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+      enterKeyHint="search"
+      className="unified-inbox-search"
+      value={search}
+      onChange={(event) => setSearch(event.target.value)}
+      maxLength={80}
+      placeholder={sentLane ? (es ? "Buscar mensajes enviados" : "Search sent texts") : copy.searchPlaceholder}
+      aria-label={copy.searchAria}
+    />
+  );
+  const inboxFilters = (
+    <>
+      {lane !== "sent" && (
+        <label className="muted inbox-activity-type">
+          <select
+            aria-label={locale.startsWith("es") ? "Tipo de actividad" : "Activity type"}
+            value={activityChannel}
+            onChange={(event) => {
+              setPageBoundaries([]);
+              setActivityChannel(event.target.value as "all" | "call" | "sms");
+            }}
+          >
+            <option value="all">{locale.startsWith("es") ? "Llamadas y mensajes" : "Calls & texts"}</option>
+            <option value="call">{locale.startsWith("es") ? "Llamadas" : "Calls"}</option>
+            <option value="sms">{locale.startsWith("es") ? "Mensajes" : "Texts"}</option>
+          </select>
+        </label>
+      )}
+      <div
+        className="inbox-filter-controls"
+        role="group"
+        aria-label={locale.startsWith("es") ? "Filtrar conversaciones" : "Filter conversations"}
+      >
+        <button
+          className={`btn ${lane === "all" ? "primary" : "secondary"}`}
+          type="button"
+          aria-pressed={lane === "all"}
+          onClick={() => selectLane("all")}
+        >
+          {copy.laneAll}
+        </button>
+        <button
+          className={`btn ${lane === "attention" ? "primary" : "secondary"}`}
+          type="button"
+          aria-pressed={lane === "attention"}
+          onClick={() => selectLane("attention")}
+        >
+          {copy.laneAttention}
+        </button>
+        <button
+          className={`btn ${lane === "sent" ? "primary" : "secondary"}`}
+          type="button"
+          aria-pressed={lane === "sent"}
+          onClick={() => selectLane("sent")}
+        >
+          {copy.laneSent}
+        </button>
+        <button
+          className={`btn ${lane === "spam" ? "primary" : "secondary"}`}
+          type="button"
+          aria-pressed={lane === "spam"}
+          onClick={() => selectLane("spam")}
+        >
+          {copy.laneSpam}
+        </button>
+      </div>
+    </>
+  );
+  const laneLabel = { all: copy.laneAll, attention: copy.laneAttention, sent: copy.laneSent, spam: copy.laneSpam }[lane];
+  const channelLabel = activityChannel === "call" ? (es ? "Llamadas" : "Calls") : (es ? "Mensajes" : "Texts");
+  const activeFilters = [lane !== "all" ? laneLabel : null, !sentLane && activityChannel !== "all" ? channelLabel : null].filter(Boolean).join(" · ");
+  const searchLabel = es ? "Buscar" : "Search";
+  const filterLabel = es ? "Filtrar" : "Filter";
   return (
-    <section className="card inbox-card" data-workspace-no-fade>
-      <div className="inbox-card-head">
+    <section className="card inbox-card inbox-glass" data-workspace-no-fade>
+      {!isNarrow ? <div className="inbox-card-head">
         <div className="stack-cell">
           <h1>{copy.title}</h1>
           <p className="muted inbox-intro">{copy.subtitle}</p>
@@ -1382,130 +1532,84 @@ export default function UnifiedInbox({
             <p className="form-status inbox-workspace-notice">{workspaceMessagingNotice}</p>
           ) : null}
         </div>
-        {!isNarrow ? (
-          <Link className="btn secondary" href={jobHref}>
-            {copy.openJobFolder}
-          </Link>
-        ) : null}
-      </div>
+        <Link className="btn secondary" href={jobHref}>
+          {copy.openJobFolder}
+        </Link>
+      </div> : null}
 
-      {loadingList ? (
+      {loadingList && !isNarrow ? (
         <p className="muted" style={{ marginTop: 12 }}>
           {copy.loadingInbox}
         </p>
-      ) : emptyState ? (
-        <div className="portal-empty-state" style={{ marginTop: 12 }}>
-          <strong>{copy.emptyTitle}</strong>
-          <ul className="portal-empty-list">
-            <li>{copy.emptyBulletOne}</li>
-            <li>{copy.emptyBulletTwo}</li>
-            <li>{copy.emptyBulletThree}</li>
-          </ul>
-          <div className="portal-empty-actions">
-            <Link
-              className="btn primary"
-              href={withOrgQuery("/app?quickAdd=1")}
-            >
-              {copy.addLead}
-            </Link>
-            {!onboardingComplete ? (
-              <Link
-                className="btn secondary"
-                href={withOrgQuery("/app/onboarding?step=1")}
-              >
-                {copy.finishOnboarding}
-              </Link>
-            ) : null}
-          </div>
-        </div>
+      ) : emptyState && !isNarrow ? (
+        emptyInbox
       ) : (
         <div className={`unified-inbox-shell ${isNarrow ? "narrow" : ""}`}>
           {(!isNarrow || view === "list") && (
             <section className="unified-inbox-panel unified-inbox-list">
               <header className="unified-inbox-panel-header">
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  inputMode="search"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  enterKeyHint="search"
-                  className="unified-inbox-search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  maxLength={80}
-                  placeholder={sentLane ? (es ? "Buscar mensajes enviados" : "Search sent texts") : copy.searchPlaceholder}
-                  aria-label={copy.searchAria}
-                />
-                <div className="stack-cell" style={{ gap: 8 }}>
-                  <div className="unified-inbox-panel-title">
-                    <strong>{copy.conversations}</strong>
-                    <span className="muted" aria-live="polite">
-                      {!listPending && !listError ? (sentLane ? filteredOutboundMessages.length : filteredConversations.length) : "…"}
-                      {!listPending && !listError && (es ? " en esta página" : " on this page")}
-                    </span>
-                  </div>
-                  {lane !== "sent" && (
-                    <label className="muted inbox-activity-type">
-                      <select
-                        aria-label={locale.startsWith("es") ? "Tipo de actividad" : "Activity type"}
-                        value={activityChannel}
-                        onChange={(event) => {
-                          setPageBoundaries([]);
-                          setActivityChannel(event.target.value as "all" | "call" | "sms");
-                        }}
-                      >
-                        <option value="all">{locale.startsWith("es") ? "Llamadas y mensajes" : "Calls & texts"}</option>
-                        <option value="call">{locale.startsWith("es") ? "Llamadas" : "Calls"}</option>
-                        <option value="sms">{locale.startsWith("es") ? "Mensajes" : "Texts"}</option>
-                      </select>
-                    </label>
-                  )}
-                  <div
-                    className="inbox-filter-controls"
-                    role="group"
-                    aria-label={locale.startsWith("es") ? "Filtrar conversaciones" : "Filter conversations"}
-                  >
-                    <button
-                      className={`btn ${lane === "all" ? "primary" : "secondary"}`}
-                      type="button"
-                      aria-pressed={lane === "all"}
-                      onClick={() => selectLane("all")}
-                    >
-                      {copy.laneAll}
-                    </button>
-                    <button
-                      className={`btn ${lane === "attention" ? "primary" : "secondary"}`}
-                      type="button"
-                      aria-pressed={lane === "attention"}
-                      onClick={() => selectLane("attention")}
-                    >
-                      {copy.laneAttention}
-                    </button>
-                    <button
-                      className={`btn ${lane === "sent" ? "primary" : "secondary"}`}
-                      type="button"
-                      aria-pressed={lane === "sent"}
-                      onClick={() => selectLane("sent")}
-                    >
-                      {copy.laneSent}
-                    </button>
-                    <button
-                      className={`btn ${lane === "spam" ? "primary" : "secondary"}`}
-                      type="button"
-                      aria-pressed={lane === "spam"}
-                      onClick={() => selectLane("spam")}
-                    >
-                      {copy.laneSpam}
-                    </button>
-                  </div>
-                </div>
+                {isNarrow ? (
+                  <>
+                    <div className="inbox-mobile-toolbar">
+                      <h1>{copy.title}</h1>
+                      <button type="button" className="inbox-toolbar-action" ref={mobileSearchButton}
+                        aria-expanded={mobileInboxPanel === "search"} aria-controls={`${mobileControlsId}-search`}
+                        aria-label={search.trim() ? `${searchLabel}: ${search.trim()}` : searchLabel}
+                        onClick={() => {
+                          if (mobileInboxPanel === "search") {
+                            setMobileInboxPanel(null);
+                          } else {
+                            // Focus within the tap, so iOS can open its native keyboard.
+                            flushSync(() => setMobileInboxPanel("search"));
+                            searchInputRef.current?.focus({ preventScroll: true });
+                          }
+                        }}>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg>
+                        <span>{searchLabel}</span>
+                        {search.trim() ? <i className="inbox-toolbar-dot" aria-hidden="true" /> : null}
+                      </button>
+                      <button type="button" className="inbox-toolbar-action" ref={mobileFilterButton}
+                        aria-expanded={mobileInboxPanel === "filters"} aria-controls={`${mobileControlsId}-filters`}
+                        aria-label={activeFilters ? `${filterLabel}: ${activeFilters}` : filterLabel}
+                        onClick={() => setMobileInboxPanel((current) => current === "filters" ? null : "filters")}>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h18"/><path d="M7 4v6m9-1v6m-6-1v6" strokeWidth="3.1"/></svg>
+                        <span>{activeFilters || filterLabel}</span>
+                        {activeFilters ? <i className="inbox-toolbar-dot" aria-hidden="true" /> : null}
+                      </button>
+                    </div>
+                    <div className="inbox-mobile-disclosure" id={`${mobileControlsId}-search`} hidden={mobileInboxPanel !== "search"}>
+                      {mobileInboxPanel === "search" ? (
+                        <>
+                          {inboxSearchInput}
+                          {search ? <button className="inbox-toolbar-action" type="button" onClick={() => { setSearch(""); searchInputRef.current?.focus(); }}>{es ? "Borrar" : "Clear"}</button> : null}
+                        </>
+                      ) : null}
+                    </div>
+                    <div className="inbox-mobile-disclosure" id={`${mobileControlsId}-filters`} hidden={mobileInboxPanel !== "filters"}
+                      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setMobileInboxPanel(null); mobileFilterButton.current?.focus(); } }}>
+                      {mobileInboxPanel === "filters" ? <div className="inbox-glass-controls">{inboxFilters}</div> : null}
+                    </div>
+                    {workspaceMessagingNotice ? <p className="form-status inbox-workspace-notice">{workspaceMessagingNotice}</p> : null}
+                  </>
+                ) : (
+                  <>
+                    {inboxSearchInput}
+                    <div className="inbox-glass-controls">
+                      <div className="unified-inbox-panel-title">
+                        <strong>{copy.conversations}</strong>
+                        <span className="muted" aria-live="polite">
+                          {!listPending && !listError ? (sentLane ? filteredOutboundMessages.length : filteredConversations.length) : "…"}
+                          {!listPending && !listError && (es ? " en esta página" : " on this page")}
+                        </span>
+                      </div>
+                      {inboxFilters}
+                    </div>
+                  </>
+                )}
               </header>
 
               <div className="unified-inbox-panel-scroll" ref={conversationScrollRef} aria-busy={listPending}>
-                {listPending ? (
+                {emptyState ? emptyInbox : listPending ? (
                   <p className="inbox-page-notice muted" role="status">{search.trim() ? (es ? "Buscando…" : "Searching…") : copy.loadingInbox}</p>
                 ) : listError ? (
                   <div className="portal-empty-state" role="status">
@@ -1537,6 +1641,7 @@ export default function UnifiedInbox({
                           setSearch("");
                           setPageBoundaries([]);
                           setLane("all");
+                          if (isNarrow) setMobileInboxPanel("search");
                           searchInputRef.current?.focus();
                         }}
                       >
@@ -1545,160 +1650,54 @@ export default function UnifiedInbox({
                     </div>
                   </div>
                 ) : lane === "sent" ? (
-                  <ul className="thread-list inbox-thread-list">
+                  <ul className="inbox-glass-rows">
                     {filteredOutboundMessages.map((message) => (
-                      <li
+                      <InboxConversationRow
                         key={message.id}
-                        className={`thread-item inbox-thread-item ${message.leadId === selectedLeadId ? "active" : ""}`}
-                      >
-                        <button
-                          type="button"
-                          className="thread-link inbox-thread-button"
-                          onClick={() => handleSelectLead(message.leadId)}
-                        >
-                          <div className="thread-top">
-                            <div className="inbox-thread-title">
-                              <strong>{message.contactName}</strong>
-                            </div>
-                            <span className="muted">
-                              {formatRelativeTimestamp(
-                                message.createdAt,
-                                locale,
-                                copy,
-                              )}
-                            </span>
-                          </div>
-
-                          <div className="inbox-thread-badges">
-                            <span className="badge status-active">
-                              {formatLabel(message.type)}
-                            </span>
-                            {message.status ? (
-                              <span
-                                className={`badge ${
-                                  message.status === "FAILED"
-                                    ? "status-overdue"
-                                    : message.status === "DELIVERED" ? "status-success" : "status-active"
-                                }`}
-                              >
-                                {formatSmsStatus(message.status.toLowerCase() as NonNullable<TimelineEvent["status"]>, locale)}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          <p className="inbox-thread-snippet">
-                            {message.bodyPreview || message.body}
-                          </p>
-
-                          <div className="inbox-thread-channels">
-                            <span className="inbox-channel-chip">SMS</span>
-                            <span className="inbox-channel-chip">
-                              {message.toNumberE164}
-                            </span>
-                          </div>
-                        </button>
-                      </li>
+                        name={message.contactName}
+                        dateLabel={formatRelativeTimestamp(message.createdAt, locale, copy)}
+                        dateTime={message.createdAt}
+                        snippet={message.bodyPreview || message.body}
+                        meta={`${formatLabel(message.type)} · SMS · ${message.toNumberE164}`}
+                        signal={message.status ? {
+                          label: formatSmsStatus(message.status.toLowerCase() as NonNullable<TimelineEvent["status"]>, locale),
+                          tone: message.status === "FAILED" ? "warning" : "quiet",
+                        } : null}
+                        active={message.leadId === selectedLeadId}
+                        onOpen={() => handleSelectLead(message.leadId)}
+                      />
                     ))}
                   </ul>
                 ) : (
-                  <ul className="thread-list inbox-thread-list">
-                    {filteredConversations.map((row) => {
-                      const active = row.leadId === selectedLeadId;
-                      const overdueFollowUp = isOverdue(row.nextFollowUpAt);
-                      const sourceClass = sourceBadgeClass(row.sourceType);
-
-                      return (
-                        <li
-                          key={row.leadId}
-                          className={`thread-item inbox-thread-item ${active ? "active" : ""} ${row.unreadCount ? "unread" : ""}`}
-                        >
-                          <button
-                            type="button"
-                            className="thread-link inbox-thread-button"
-                            onClick={() => handleSelectLead(row.leadId)}
-                          >
-                            <div className="thread-top">
-                              <div className="inbox-thread-title">
-                                <strong>{row.contactName}</strong>
-                                {row.unreadCount ? (
-                                  <span className="inbox-unread-badge">
-                                    {row.unreadCount}
-                                  </span>
-                                ) : null}
-                              </div>
-                              <span className="muted">
-                                {formatRelativeTimestamp(
-                                  row.lastEventAt,
-                                  locale,
-                                  copy,
-                                )}
-                              </span>
-                            </div>
-
-                            <div className="inbox-thread-badges">
-                              {row.followUp && row.followUp.status !== "no_action" && (
-                                <span className={`badge ${["needs_callback", "waiting_reply"].includes(row.followUp.status) ? "status-overdue" : "status-success"}`}>
-                                  {followUpLabel(row.followUp.status)}
-                                </span>
-                              )}
-                              <span
-                                className={`badge status-${row.status.toLowerCase()}`}
-                              >
-                                {formatLabel(row.status)}
-                              </span>
-                              <span
-                                className={`badge priority-${row.priority.toLowerCase()}`}
-                              >
-                                {formatLabel(row.priority)}
-                              </span>
-                              <span className={`badge ${sourceClass}`}>
-                                {formatLabel(row.sourceType)}
-                              </span>
-                              {overdueFollowUp ? (
-                                <span className="badge status-overdue">
-                                  {copy.overdue}
-                                </span>
-                              ) : null}
-                              {row.atRisk ? (
-                                <span className="badge status-overdue">
-                                  {copy.atRisk}
-                                </span>
-                              ) : null}
-                              {row.potentialSpam ? (
-                                <span className="badge status-overdue">
-                                  {copy.potentialSpam}
-                                </span>
-                              ) : null}
-                              {row.failedOutboundCount > 0 ? (
-                                <span className="badge status-overdue">
-                                  {copy.failedSms}: {row.failedOutboundCount}
-                                </span>
-                              ) : null}
-                            </div>
-
-                            <p
-                              className={`inbox-thread-snippet ${row.unreadCount ? "" : "muted"}`}
-                            >
-                              {row.lastSnippet || copy.noMessagesYet}
-                            </p>
-
-                            <div className="inbox-thread-channels">
-                              {row.channels.sms ? (
-                                <span className="inbox-channel-chip">SMS</span>
-                              ) : null}
-                              {row.channels.call ? (
-                                <span className="inbox-channel-chip">
-                                  {copy.call}
-                                </span>
-                              ) : null}
-                              {row.channels.meta ? (
-                                <span className="inbox-channel-chip">Meta</span>
-                              ) : null}
-                            </div>
-                          </button>
-                        </li>
-                      );
-                    })}
+                  <ul className="inbox-glass-rows">
+                    {filteredConversations.map((row) => (
+                      <InboxConversationRow
+                        key={row.leadId}
+                        name={row.contactName}
+                        dateLabel={formatRelativeTimestamp(row.lastEventAt, locale, copy)}
+                        dateTime={row.lastEventAt}
+                        snippet={row.lastSnippet || copy.noMessagesYet}
+                        unreadLabel={row.unreadCount > 0 ? (es ? `${row.unreadCount} sin leer` : `${row.unreadCount} unread`) : undefined}
+                        signal={inboxRowSignal({
+                          lane,
+                          followUp: row.followUp?.status,
+                          overdue: isOverdue(row.nextFollowUpAt),
+                          atRisk: row.atRisk,
+                          potentialSpam: row.potentialSpam,
+                          failedOutboundCount: row.failedOutboundCount,
+                        }, {
+                          callback: followUpLabel("needs_callback"),
+                          waiting: followUpLabel("waiting_reply"),
+                          overdue: copy.overdue,
+                          atRisk: copy.atRisk,
+                          potentialSpam: copy.potentialSpam,
+                          failedSms: copy.failedSms,
+                        })}
+                        action={mobileRowAction(row)}
+                        active={row.leadId === selectedLeadId}
+                        onOpen={() => handleSelectLead(row.leadId)}
+                      />
+                    ))}
                   </ul>
                 )}
               </div>
@@ -1909,6 +1908,7 @@ export default function UnifiedInbox({
                 ) : null}
 
                 <textarea
+                  ref={composerRef}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   placeholder={copy.typeMessage}
