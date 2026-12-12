@@ -4310,13 +4310,13 @@ html[data-mobile-mode="1"] body {
   overflow-x: hidden;
 }
 
-html[data-mobile-mode="1"] .portal-shell {
-  grid-template-columns: 1fr;
-  min-height: 100dvh;
-}
-
-html[data-mobile-mode="1"] .portal-sidebar {
-  display: none;
+/* The preview option changes content density, never removes access to navigation.
+   Narrow devices already get their drawer and dock from their viewport rules. */
+@media (max-width: 980px) {
+  html[data-mobile-mode="1"] .portal-shell {
+    grid-template-columns: 1fr;
+    min-height: 100dvh;
+  }
 }
 
 html[data-mobile-mode="1"] .portal-content {
@@ -4407,10 +4407,6 @@ html[data-mobile-mode="1"] .desktop-table-only {
 html[data-mobile-mode="1"] .mobile-list-cards {
   display: grid;
   gap: 10px;
-}
-
-html[data-mobile-mode="1"] .mobile-action-bar {
-  display: none !important;
 }
 
 html[data-mobile-mode="1"] .filters {

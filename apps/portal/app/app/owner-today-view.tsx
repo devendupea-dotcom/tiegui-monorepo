@@ -130,7 +130,7 @@ export default function OwnerTodayView({
   return (
     <div className="today-workspace">
       <div className="fieldboard-hero">
-        <header className="today-heading" data-workspace-no-fade>
+        <header className="today-heading workspace-glass-heading" data-workspace-no-fade>
           <svg className="today-site-sketch" viewBox="0 0 250 140" fill="none" aria-hidden="true">
             <g stroke="currentColor" strokeWidth="1">
               <path d="M8 111 85 65l59 32 97-49M8 122l77-46 59 32 97-49M49 134l36-22 59 32" opacity=".4"/>
@@ -162,36 +162,9 @@ export default function OwnerTodayView({
             )}
           </div>
         </header>
-        <nav className="today-overview" aria-label={copy.title}>
-          <a
-            href="#today-attention"
-            className={
-              counts.attention
-                ? "today-overview-item has-attention"
-                : "today-overview-item"
-            }
-          >
-            <span>{copy.attention}</span>
-            <strong>{counts.attention}</strong>
-            <small>{copy.attentionHint}</small>
-            <Arrow />
-          </a>
-          <a href="#today-schedule" className="today-overview-item">
-            <span>{copy.schedule}</span>
-            <strong>{counts.jobs}</strong>
-            <small>{copy.scheduleHint}</small>
-            <Arrow />
-          </a>
-          <a href="#today-payments" className="today-overview-item">
-            <span>{copy.overdue}</span>
-            <strong>{counts.overdue}</strong>
-            <small>{copy.overdueHint}</small>
-            <Arrow />
-          </a>
-        </nav>
       </div>
 
-      <section className="today-next-move" data-kind={focus.kind} aria-labelledby="today-next-move-label" data-workspace-no-fade>
+      <section className="today-next-move workspace-glass-feature" data-kind={focus.kind} aria-labelledby="today-next-move-label" data-workspace-no-fade>
         <span className="today-move-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65">
             {focus.kind === "visit" ? <path d="m4 11 16-7-7 16-2-7-7-2Z" /> : <path d="M4 6h8m-8 6h16M4 18h8m4-12 4 0m-4 12 4 0" />}
@@ -214,6 +187,34 @@ export default function OwnerTodayView({
           {focus.kind === "visit" && <DirectionsLink address={focus.directionAddress} />}
         </div>
       </section>
+
+      <nav className="today-overview" aria-label={copy.title}>
+        <a
+          href="#today-attention"
+          className={
+            counts.attention
+              ? "today-overview-item has-attention"
+              : "today-overview-item"
+          }
+        >
+          <span>{copy.attention}</span>
+          <strong>{counts.attention}</strong>
+          <small>{copy.attentionHint}</small>
+          <Arrow />
+        </a>
+        <a href="#today-schedule" className="today-overview-item">
+          <span>{copy.schedule}</span>
+          <strong>{counts.jobs}</strong>
+          <small>{copy.scheduleHint}</small>
+          <Arrow />
+        </a>
+        <a href="#today-payments" className="today-overview-item">
+          <span>{copy.overdue}</span>
+          <strong>{counts.overdue}</strong>
+          <small>{copy.overdueHint}</small>
+          <Arrow />
+        </a>
+      </nav>
 
       <div className="today-columns">
         <div className="today-main">

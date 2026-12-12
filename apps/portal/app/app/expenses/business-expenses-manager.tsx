@@ -887,7 +887,7 @@ export default function BusinessExpensesManager({
 
   return (
     <div className="job-records-shell workspace-ledger">
-      <section className="card">
+      <section className="card workspace-glass-heading">
         <div className="invoice-header-row">
           <div className="stack-cell">
             <h1>{copy.title}</h1>

@@ -1,3 +1,4 @@
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { leadQueueOrder } from "@/lib/lead-queue-order";
 import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
@@ -241,6 +242,7 @@ export default async function JobsPage(props: {
   const searchParams = await props.searchParams;
   const t = await getRequestTranslator();
   const requestedOrgId = getParam(searchParams?.orgId);
+  const mobileMode = getParam(searchParams?.mobile) === "1";
   const status = getParam(searchParams?.status);
   const priority = getParam(searchParams?.priority);
   const query = getParam(searchParams?.q)?.trim().slice(0, 100) || "";
@@ -257,6 +259,10 @@ export default async function JobsPage(props: {
     nextPath: "/app/jobs",
     requestedOrgId,
   });
+  const scopedHref = (path: string) => buildWorkspaceHref(path, {
+    orgId: scope.orgId,
+    mobile: getParam(searchParams?.mobile) === "1",
+  });
   if (!scope.onboardingComplete) {
     return (
       <section className="card">
@@ -267,21 +273,13 @@ export default async function JobsPage(props: {
           <div className="portal-empty-actions">
             <Link
               className="btn primary"
-              href={withOrgQuery(
-                "/app?quickAdd=1",
-                scope.orgId,
-                scope.internalUser,
-              )}
+              href={scopedHref("/app?quickAdd=1")}
             >
               {t("buttons.addLead")}
             </Link>
             <Link
               className="btn secondary"
-              href={withOrgQuery(
-                "/app/onboarding?step=1",
-                scope.orgId,
-                scope.internalUser,
-              )}
+              href={scopedHref("/app/onboarding?step=1")}
             >
               {t("buttons.finishOnboarding")}
             </Link>
@@ -539,11 +537,7 @@ export default async function JobsPage(props: {
     }
 
     const queryString = params.toString();
-    return withOrgQuery(
-      `/app/jobs${queryString ? `?${queryString}` : ""}`,
-      scope.orgId,
-      scope.internalUser,
-    );
+    return scopedHref(`/app/jobs${queryString ? `?${queryString}` : ""}`);
   };
   const hydratedJobs = jobs.map((job) => {
     const activeEvent = activeEventsByLead.get(job.id);
@@ -582,17 +576,9 @@ export default async function JobsPage(props: {
       null;
     const latestInvoice = job.invoices[0] || null;
     const spamReview = spamReviewByLead.get(job.id);
-    const overviewHref = withOrgQuery(
-      `/app/jobs/${job.id}`,
-      scope.orgId,
-      scope.internalUser,
-    );
+    const overviewHref = scopedHref(`/app/jobs/${job.id}`);
     const operationalJobHref = operationalJob?.id
-      ? withOrgQuery(
-          `/app/jobs/records/${operationalJob.id}`,
-          scope.orgId,
-          scope.internalUser,
-        )
+      ? scopedHref(`/app/jobs/records/${operationalJob.id}`)
       : null;
     const workflow = resolveContractorWorkflow({
       hasMessagingWorkspace: job.messages.length > 0,
@@ -611,35 +597,15 @@ export default async function JobsPage(props: {
     });
     const workflowAction = resolveContractorWorkflowActionTarget({
       action: workflow.nextAction,
-      messagesHref: withOrgQuery(
-        `/app/jobs/${job.id}?tab=messages`,
-        scope.orgId,
-        scope.internalUser,
-      ),
+      messagesHref: scopedHref(`/app/jobs/${job.id}?tab=messages`),
       phoneHref: job.phoneE164 ? `tel:${job.phoneE164}` : null,
-      createEstimateHref: withOrgQuery(
-        `/app/estimates?create=1&leadId=${encodeURIComponent(job.id)}`,
-        scope.orgId,
-        scope.internalUser,
-      ),
+      createEstimateHref: scopedHref(`/app/estimates?create=1&leadId=${encodeURIComponent(job.id)}`),
       latestEstimateHref: latestEstimate
-        ? withOrgQuery(
-            `/app/estimates/${latestEstimate.id}`,
-            scope.orgId,
-            scope.internalUser,
-          )
+        ? scopedHref(`/app/estimates/${latestEstimate.id}`)
         : null,
-      scheduleCalendarHref: withOrgQuery(
-        `/app/calendar?quickAction=schedule&leadId=${encodeURIComponent(job.id)}`,
-        scope.orgId,
-        scope.internalUser,
-      ),
+      scheduleCalendarHref: scopedHref(`/app/calendar?quickAction=schedule&leadId=${encodeURIComponent(job.id)}`),
       operationalJobHref,
-      invoiceHref: withOrgQuery(
-        `/app/jobs/${job.id}?tab=invoice`,
-        scope.orgId,
-        scope.internalUser,
-      ),
+      invoiceHref: scopedHref(`/app/jobs/${job.id}?tab=invoice`),
       overviewHref,
     });
 
@@ -677,12 +643,12 @@ export default async function JobsPage(props: {
 
   return (
     <div className="lead-workspace" data-workspace-no-fade>
-      <header className="lead-workspace-head">
+      <header className="lead-workspace-head workspace-glass-heading">
         <p className="fieldboard-kicker">{t("jobs.queueKicker")}</p>
         <h1>{t("jobs.queueTitle")}</h1>
         <p className="muted lead-workspace-intro">{t("jobs.queueIntro")}</p>
         {canManageAnyOrgJobs(viewer) ? (
-          <Link className="btn secondary" href={`/app/jobs/deleted?${new URLSearchParams({ orgId: scope.orgId })}`}>
+          <Link className="btn secondary" href={scopedHref("/app/jobs/deleted")}>
             {t("leadRecovery.title")}
           </Link>
         ) : null}
@@ -697,36 +663,11 @@ export default async function JobsPage(props: {
           <p className="form-status">{t("jobs.spamBlocked")}</p>
         ) : null}
       </header>
-      <details className="lead-workspace-tools lead-job-tools">
-        <summary>{t("jobs.jobTools")}</summary>
-        <div className="quick-links">
-          <Link
-            className="btn secondary"
-            href={withOrgQuery(
-              "/app/jobs/records",
-              scope.orgId,
-              scope.internalUser,
-            )}
-          >
-            {t("jobs.openStructuredRecords")}
-          </Link>
-          <Link
-            className="btn secondary"
-            href={withOrgQuery(
-              "/app/jobs/records/costing",
-              scope.orgId,
-              scope.internalUser,
-            )}
-          >
-            {t("jobs.openJobCosting")}
-          </Link>
-        </div>
-      </details>
       <section
         className="lead-workspace-controls"
         aria-label={t("jobs.queueTitle")}
       >
-        <nav className="lead-lanes" aria-label={t("jobs.laneLabel")}>
+        <nav className="lead-lanes workspace-glass-tabs" aria-label={t("jobs.laneLabel")}>
           <Link
             className={`btn ${lane === "pipeline" ? "primary" : "secondary"}`}
             href={buildJobsHref({
@@ -782,12 +723,11 @@ export default async function JobsPage(props: {
           method="get"
           action="/app/jobs"
         >
-          {scope.internalUser ? (
-            <input type="hidden" name="orgId" value={scope.orgId} />
-          ) : null}
+          <input type="hidden" name="orgId" value={scope.orgId} />
+          {mobileMode ? <input type="hidden" name="mobile" value="1" /> : null}
           <input type="hidden" name="lane" value={lane} />
           {dueOnly && <input type="hidden" name="due" value="1" />}
-          <div className="lead-search-row">
+          <div className="lead-search-row workspace-glass-search">
             <input
               aria-label={t("jobs.searchLabel")}
               type="search"
@@ -934,21 +874,13 @@ export default async function JobsPage(props: {
             <div className="portal-empty-actions">
               <Link
                 className="btn primary"
-                href={withOrgQuery(
-                  "/app?quickAdd=1",
-                  scope.orgId,
-                  scope.internalUser,
-                )}
+                href={scopedHref("/app?quickAdd=1")}
               >
                 {t("buttons.addLead")}
               </Link>
               <Link
                 className="btn secondary"
-                href={withOrgQuery(
-                  "/app/inbox",
-                  scope.orgId,
-                  scope.internalUser,
-                )}
+                href={scopedHref("/app/inbox")}
               >
                 {t("jobs.openInbox")}
               </Link>
@@ -962,11 +894,7 @@ export default async function JobsPage(props: {
                   job.nextFollowUpAt && isOverdueFollowUp(job.nextFollowUpAt),
                 );
                 const spam = isSpam(job.id);
-                const conversationHref = spam ? withOrgQuery(
-                  `/app/inbox?leadId=${encodeURIComponent(job.id)}`,
-                  scope.orgId,
-                  scope.internalUser,
-                ) : null;
+                const conversationHref = spam ? scopedHref(`/app/inbox?leadId=${encodeURIComponent(job.id)}`) : null;
                 return (
                   <LeadQueueCard
                     key={job.id}
@@ -1111,11 +1039,7 @@ export default async function JobsPage(props: {
                             >
                               <Link
                                 className="btn secondary"
-                                href={withOrgQuery(
-                                  `/app/inbox?leadId=${encodeURIComponent(job.id)}`,
-                                  scope.orgId,
-                                  scope.internalUser,
-                                )}
+                                href={scopedHref(`/app/inbox?leadId=${encodeURIComponent(job.id)}`)}
                               >
                                 {t("jobs.openConversation")}
                               </Link>
@@ -1282,6 +1206,23 @@ export default async function JobsPage(props: {
           </>
         )}
       </section>
+      <details className="lead-workspace-tools lead-job-tools">
+        <summary>{t("jobs.jobTools")}</summary>
+        <div className="quick-links">
+          <Link
+            className="btn secondary"
+            href={scopedHref("/app/jobs/records")}
+          >
+            {t("jobs.openStructuredRecords")}
+          </Link>
+          <Link
+            className="btn secondary"
+            href={scopedHref("/app/jobs/records/costing")}
+          >
+            {t("jobs.openJobCosting")}
+          </Link>
+        </div>
+      </details>
     </div>
   );
 }

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildWorkspaceHref,
+  isWorkspaceNavActive,
+  workspaceNavigationContext,
   matchesWorkspaceTool,
 } from "../lib/workspace-tools.ts";
 import { validateImageUpload } from "../lib/image-upload-validation.ts";
@@ -86,4 +88,24 @@ test("job photos accept iPhone formats with the server's separate size limit", (
     validateImageUpload({ type: "image/svg+xml", size: 100 }, "job-photo"),
     "type",
   );
+});
+
+test("workspace links retain only the selected workspace and mobile mode", () => {
+  const params = new URLSearchParams("orgId=selected&mobile=1&quickAdd=1&q=discard");
+  const context = workspaceNavigationContext(params, "default");
+  assert.deepEqual(context, {orgId: "selected", mobile: true});
+  assert.equal(buildWorkspaceHref("/app/settings", context), "/app/settings?orgId=selected&mobile=1");
+  assert.equal(buildWorkspaceHref("/app/calendar?quickAction=block", context), "/app/calendar?quickAction=block&orgId=selected&mobile=1");
+  assert.deepEqual(workspaceNavigationContext(new URLSearchParams("orgId=+&mobile=0"), "default"), {orgId: "default", mobile: false});
+  assert.deepEqual(workspaceNavigationContext(new URLSearchParams()), {orgId: null, mobile: false});
+});
+
+test("Today and Leads aliases point to the right active navigation without stealing job records", () => {
+  assert.equal(isWorkspaceNavActive("/app", "/app/today"), true);
+  assert.equal(isWorkspaceNavActive("/app", "/app/customers"), false);
+  assert.equal(isWorkspaceNavActive("/app/jobs", "/app/leads/demo-lead"), true);
+  assert.equal(isWorkspaceNavActive("/app/jobs", "/app/jobs/deleted"), true);
+  assert.equal(isWorkspaceNavActive("/app/jobs", "/app/jobs/records/demo-job"), false);
+  assert.equal(isWorkspaceNavActive("/app/jobs/records", "/app/jobs/records/demo-job"), true);
+  assert.equal(isWorkspaceNavActive("/app/jobs/records", "/app/jobs"), false);
 });

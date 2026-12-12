@@ -855,10 +855,6 @@
   .portal-shell[data-workspace-appearance] .today-overview-item > strong {
     font-size: clamp(1.06rem, 5vw, 1.58rem);
   }
-  /* A lead Next Move already is the first attention row, including its direct action. */
-  .portal-shell[data-workspace-appearance] .today-workspace:has(.today-attention-row) .today-next-move[data-kind="lead"] {
-    display: none;
-  }
   .portal-shell[data-workspace-appearance] .today-columns .today-panel {
     scroll-margin-block-start: calc(64px + env(safe-area-inset-top));
   }

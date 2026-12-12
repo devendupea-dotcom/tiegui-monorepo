@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
 import type { CalendarAccessRole } from "@prisma/client";
 import { useTranslations } from "next-intl";
+import { buildWorkspaceHref, isWorkspaceNavActive, workspaceNavigationContext } from "@/lib/workspace-tools";
 import {
   isBuilderWorkspace,
   resolvePortalNavSections,
@@ -89,25 +90,6 @@ const navIcons: Record<PortalNavLinkId, ReactNode> = {
   ),
 };
 
-function withPortalQuery(
-  path: string,
-  orgId: string | null,
-  mobileMode: boolean,
-): string {
-  if (!orgId && !mobileMode) {
-    return path;
-  }
-  const target = new URL(path, "https://app.tieguisolutions.com");
-  if (orgId) {
-    target.searchParams.set("orgId", orgId);
-  }
-  if (mobileMode) {
-    target.searchParams.set("mobile", "1");
-  }
-  const query = target.searchParams.toString();
-  return query ? `${target.pathname}?${query}` : target.pathname;
-}
-
 type ClientPortalNavProps = {
   calendarAccessRole: CalendarAccessRole;
   defaultOrgId?: string | null;
@@ -124,8 +106,7 @@ export default function ClientPortalNav({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const t = useTranslations("appNav");
-  const orgId = searchParams.get("orgId") || defaultOrgId || null;
-  const mobileMode = searchParams.get("mobile") === "1";
+  const context = workspaceNavigationContext(searchParams, defaultOrgId);
   const workerScoped =
     calendarAccessRole === "WORKER" || calendarAccessRole === "READ_ONLY";
   const builderWorkspace = isBuilderWorkspace({ internalUser, portalVertical });
@@ -137,7 +118,7 @@ export default function ClientPortalNav({
   const moreSections = sections.filter((section) => section.id !== "command");
   const moreActive = moreSections.some((section) =>
     section.links.some(
-      (link) => pathname === link.href || pathname.startsWith(`${link.href}/`),
+      (link) => isWorkspaceNavActive(link.href, pathname),
     ),
   );
   const moreId = useId();
@@ -158,15 +139,7 @@ export default function ClientPortalNav({
       </p>
       <div className="app-nav-section-links">
         {section.links.map((link) => {
-          const active =
-            link.href === "/app"
-              ? pathname === "/app"
-              : link.href === "/app/jobs"
-                ? pathname === "/app/jobs" ||
-                  (pathname.startsWith("/app/jobs/") &&
-                    !pathname.startsWith("/app/jobs/records"))
-                : pathname === link.href ||
-                  pathname.startsWith(`${link.href}/`);
+          const active = isWorkspaceNavActive(link.href, pathname);
 
           const labelKey =
             builderWorkspace && link.builderLabelKey
@@ -176,7 +149,7 @@ export default function ClientPortalNav({
           return (
             <Link
               key={link.href}
-              href={withPortalQuery(link.href, orgId, mobileMode)}
+              href={buildWorkspaceHref(link.href, context)}
               prefetch={false}
               className={`app-nav-link ${active ? "active" : ""}`}
               aria-current={active ? "page" : undefined}

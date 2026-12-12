@@ -23,34 +23,32 @@ export default async function CustomersPage(props: { searchParams?: Promise<Reco
   function pageHref(n: number) { return customerPath(path, ctx, { ...(query ? { q: query } : {}), page: String(n) }); }
 
   return (
-    <div className="dashboard-shell">
-      <section className="card">
+    <div className="dashboard-shell workspace-customer-directory">
+      <section className="card workspace-glass-heading">
         <h1>Customers</h1>
         <p className="muted">Find saved contacts and open their lead history.</p>
-        <form action={path} className="portal-empty-actions" role="search">
+        <form action={path} className="workspace-glass-search customer-directory-search" role="search">
           <input type="hidden" name="orgId" value={scope.orgId} />
           {ctx.mobile ? <input type="hidden" name="mobile" value="1" /> : null}
-          <label>Search customers <input name="q" defaultValue={query} maxLength={100} placeholder="Name, phone, or email" /></label>
+          <input type="search" aria-label="Search customers" name="q" defaultValue={query} maxLength={100} placeholder="Name, phone, or email" />
           <button type="submit" className="btn primary">Search</button>
           {query ? <Link href={customerPath(path, ctx)} className="btn secondary">Clear</Link> : null}
         </form>
       </section>
-      <section className="card">
+      <section className="card workspace-customer-results" aria-label="Customer results">
         {customers.length ? (
           <>
             <p className="muted">Showing {skip + 1}–{skip + customers.length} of {total} customers</p>
             <ul className="dashboard-list">
               {customers.map((customer) => (
                 <li key={customer.id} className="dashboard-list-row">
-                  <div className="dashboard-list-primary">
-                    <Link className="dashboard-list-link" prefetch={false} href={customerPath(`${path}/${encodeURIComponent(customer.id)}`, ctx)}>
-                      {customer.name || "Unnamed customer"}
-                    </Link>
+                  <Link className="dashboard-list-primary customer-directory-link" prefetch={false} href={customerPath(`${path}/${encodeURIComponent(customer.id)}`, ctx)}>
+                    <span className="dashboard-list-link">{customer.name || "Unnamed customer"}</span>
                     <div className="dashboard-list-meta">
                       {customer.phoneE164 ? <span>{customer.phoneE164}</span> : null}
                       {customer.email ? <span>{customer.email}</span> : null}
                     </div>
-                  </div>
+                  </Link>
                 </li>
               ))}
             </ul>

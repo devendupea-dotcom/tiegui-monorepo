@@ -1041,7 +1041,7 @@ export default async function InvoicesPage(props: {
 
   return (
     <div className="invoice-register">
-      <section className="field-work-hero invoice-register-hero">
+      <section className="field-work-hero invoice-register-hero workspace-glass-heading">
         <p className="fieldboard-kicker">{t("invoices.billingKicker")}</p>
         <h1>{t("invoices.title")}</h1>
         <p className="muted">{t("invoices.subtitle")}</p>

@@ -31,7 +31,7 @@ export default async function AppHomePage(
     });
 
     if (viewer.calendarAccessRole === "OWNER" || viewer.calendarAccessRole === "ADMIN") {
-      return <OwnerCommandCenter scope={scope} />;
+      return <OwnerCommandCenter scope={scope} mobile={getParam(searchParams?.mobile) === "1"} />;
     }
 
     return <WorkerOpsDashboard scope={scope} viewer={viewer} />;

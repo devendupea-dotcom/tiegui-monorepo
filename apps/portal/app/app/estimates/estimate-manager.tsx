@@ -1,5 +1,7 @@
 "use client";
 
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
+
 import Link from "next/link";
 import {
   useCallback,
@@ -49,7 +51,6 @@ import type enMessages from "@/messages/en.json";
 type EstimateManagerProps = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
   canManage: boolean;
   initialEstimateId: string | null;
   initialCreate: boolean;
@@ -1082,14 +1083,11 @@ function buildEstimatePayload(form: EstimateFormState) {
 function buildPath(input: {
   estimateId: string | null;
   orgId: string;
-  internalUser: boolean;
   mobileMode: boolean;
   focus?: "editor" | "pricing" | null;
 }) {
   const params = new URLSearchParams();
-  if (input.internalUser) {
-    params.set("orgId", input.orgId);
-  }
+  params.set("orgId", input.orgId);
   if (input.mobileMode) {
     params.set("mobile", "1");
   }
@@ -1108,7 +1106,6 @@ function buildDispatchPath(input: {
   date: string;
   jobId: string | null;
   orgId: string;
-  internalUser: boolean;
   mobileMode: boolean;
 }) {
   const params = new URLSearchParams();
@@ -1116,9 +1113,7 @@ function buildDispatchPath(input: {
   if (input.jobId) {
     params.set("jobId", input.jobId);
   }
-  if (input.internalUser) {
-    params.set("orgId", input.orgId);
-  }
+  params.set("orgId", input.orgId);
   if (input.mobileMode) {
     params.set("mobile", "1");
   }
@@ -1128,13 +1123,10 @@ function buildDispatchPath(input: {
 function buildInvoicePath(input: {
   invoiceId: string;
   orgId: string;
-  internalUser: boolean;
   mobileMode: boolean;
 }) {
   const params = new URLSearchParams();
-  if (input.internalUser) {
-    params.set("orgId", input.orgId);
-  }
+  params.set("orgId", input.orgId);
   if (input.mobileMode) {
     params.set("mobile", "1");
   }
@@ -1245,7 +1237,6 @@ function describeEstimateActivityTypeLocalized(
 export default function EstimateManager({
   orgId,
   orgName,
-  internalUser,
   canManage,
   initialEstimateId,
   initialCreate,
@@ -1359,9 +1350,7 @@ export default function EstimateManager({
       setLoadingList(true);
       try {
         const params = new URLSearchParams({ page: String(page) });
-        if (internalUser) {
-          params.set("orgId", orgId);
-        }
+        params.set("orgId", orgId);
         if (deferredSearch.trim()) {
           params.set("q", deferredSearch.trim());
         }
@@ -1413,7 +1402,6 @@ export default function EstimateManager({
   }, [
     copy,
     deferredSearch,
-    internalUser,
     orgId,
     refreshToken,
     statusFilter,
@@ -1545,14 +1533,13 @@ export default function EstimateManager({
         buildPath({
           estimateId: nextEstimateId,
           orgId,
-          internalUser,
           mobileMode,
           focus: focus || null,
         }),
         { scroll: false },
       );
     },
-    [internalUser, mobileMode, orgId, router],
+    [mobileMode, orgId, router],
   );
 
   const closeWorkspace = useCallback(() => {
@@ -1604,7 +1591,7 @@ export default function EstimateManager({
         },
         body: JSON.stringify(
           {
-            ...(internalUser ? { orgId } : {}),
+            orgId,
             leadId: initialLeadId || undefined,
             title: startTitle,
             customerName: startCustomer || undefined,
@@ -1692,7 +1679,7 @@ export default function EstimateManager({
           "content-type": "application/json",
         },
         body: JSON.stringify(
-          internalUser ? { orgId, siteAddress } : { siteAddress },
+          { orgId, siteAddress },
         ),
       });
       const payload = (await response
@@ -1976,7 +1963,6 @@ export default function EstimateManager({
           buildInvoicePath({
             invoiceId: payload.invoiceId,
             orgId,
-            internalUser,
             mobileMode,
           }),
         );
@@ -1988,7 +1974,6 @@ export default function EstimateManager({
             date: payload.dispatchDate,
             jobId: payload.jobId,
             orgId,
-            internalUser,
             mobileMode,
           }),
         );
@@ -2373,7 +2358,7 @@ export default function EstimateManager({
 
   return (
     <div className="estimate-module-shell">
-      <section className="field-work-hero estimate-workspace-heading" data-workspace-no-fade>
+      <section className="field-work-hero estimate-workspace-heading workspace-glass-heading" data-workspace-no-fade>
         <p className="fieldboard-kicker">
           {locale.startsWith("es")
             ? "Alcance y precios de obra"
@@ -2406,7 +2391,7 @@ export default function EstimateManager({
             {canManage ? (
               <Link
                 className="fieldboard-link"
-                href={`/app/field-notes${internalUser ? `?orgId=${encodeURIComponent(orgId)}` : ""}`}
+                href={buildWorkspaceHref("/app/field-notes", { orgId, mobile: mobileMode })}
               >
                 {locale.startsWith("es")
                   ? "Crear desde una foto"
@@ -2451,7 +2436,7 @@ export default function EstimateManager({
             </div>
           </div>
 
-          <div className="portal-empty-actions estimate-register-views">
+          <div className="portal-empty-actions estimate-register-views workspace-glass-tabs">
             <button className={`btn ${blankDraftsOnly ? "secondary" : "primary"}`} type="button"
               aria-pressed={!blankDraftsOnly} onClick={() => { setBlankDraftsOnly(false); setPage(1); }}>
               {locale.startsWith("es") ? "Estimados activos" : "Active estimates"}
@@ -2647,7 +2632,6 @@ export default function EstimateManager({
                     href={buildPath({
                       estimateId: selectedEstimate.id,
                       orgId,
-                      internalUser,
                       mobileMode,
                       focus: "editor",
                     })}

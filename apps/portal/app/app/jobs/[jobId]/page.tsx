@@ -1,3 +1,4 @@
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
@@ -569,6 +570,10 @@ export default async function ClientJobDetailPage(
     nextPath: `/app/jobs/${params.jobId}`,
     requestedOrgId,
   });
+  const scopedHref = (path: string) => buildWorkspaceHref(path, {
+    orgId: scope.orgId,
+    mobile: getParam(searchParams?.mobile) === "1",
+  });
   const viewer = await requireAppPageViewer({
     nextPath: `/app/jobs/${params.jobId}`,
     orgId: scope.orgId,
@@ -800,11 +805,7 @@ export default async function ClientJobDetailPage(
       take: messagePageSize,
     })
     : [];
-  const messagePageHref = (page: number) => withOrgQuery(
-    `/app/jobs/${lead.id}?tab=messages${page > 1 ? `&messagePage=${page}` : ""}`,
-    scope.orgId,
-    scope.internalUser,
-  );
+  const messagePageHref = (page: number) => scopedHref(`/app/jobs/${lead.id}?tab=messages${page > 1 ? `&messagePage=${page}` : ""}`);
 
   const resolvedLeadPhotos =
     currentTab === "photos" ? await resolveLeadPhotoUrls(lead.leadPhotos) : [];
@@ -927,61 +928,21 @@ export default async function ClientJobDetailPage(
         ? formatCurrency(latestInvoice.total)
         : "TBD";
 
-  const backHref = withOrgQuery("/app/jobs", scope.orgId, scope.internalUser);
+  const backHref = scopedHref("/app/jobs");
   const operationalJobHref = operationalJob
-    ? withOrgQuery(
-        `/app/jobs/records/${operationalJob.id}`,
-        scope.orgId,
-        scope.internalUser,
-      )
+    ? scopedHref(`/app/jobs/records/${operationalJob.id}`)
     : null;
-  const overviewHref = withOrgQuery(
-    `/app/jobs/${lead.id}?tab=overview`,
-    scope.orgId,
-    scope.internalUser,
-  );
-  const messagesHref = withOrgQuery(
-    `/app/jobs/${lead.id}?tab=messages`,
-    scope.orgId,
-    scope.internalUser,
-  );
-  const notesHref = withOrgQuery(
-    `/app/jobs/${lead.id}?tab=notes`,
-    scope.orgId,
-    scope.internalUser,
-  );
-  const photosHref = withOrgQuery(
-    `/app/jobs/${lead.id}?tab=photos`,
-    scope.orgId,
-    scope.internalUser,
-  );
-  const measurementsHref = withOrgQuery(
-    `/app/jobs/${lead.id}?tab=measurements`,
-    scope.orgId,
-    scope.internalUser,
-  );
-  const invoiceHref = withOrgQuery(
-    `/app/jobs/${lead.id}?tab=invoice`,
-    scope.orgId,
-    scope.internalUser,
-  );
-  const createEstimateHref = withOrgQuery(
-    `/app/estimates?create=1&leadId=${encodeURIComponent(lead.id)}`,
-    scope.orgId,
-    scope.internalUser,
-  );
+  const overviewHref = scopedHref(`/app/jobs/${lead.id}?tab=overview`);
+  const messagesHref = scopedHref(`/app/jobs/${lead.id}?tab=messages`);
+  const notesHref = scopedHref(`/app/jobs/${lead.id}?tab=notes`);
+  const photosHref = scopedHref(`/app/jobs/${lead.id}?tab=photos`);
+  const measurementsHref = scopedHref(`/app/jobs/${lead.id}?tab=measurements`);
+  const invoiceHref = scopedHref(`/app/jobs/${lead.id}?tab=invoice`);
+  const createEstimateHref = scopedHref(`/app/estimates?create=1&leadId=${encodeURIComponent(lead.id)}`);
   const latestEstimateHref = latestEstimate
-    ? withOrgQuery(
-        `/app/estimates/${latestEstimate.id}`,
-        scope.orgId,
-        scope.internalUser,
-      )
+    ? scopedHref(`/app/estimates/${latestEstimate.id}`)
     : null;
-  const scheduleCalendarHref = withOrgQuery(
-    `/app/calendar?quickAction=schedule&leadId=${encodeURIComponent(lead.id)}`,
-    scope.orgId,
-    scope.internalUser,
-  );
+  const scheduleCalendarHref = scopedHref(`/app/calendar?quickAction=schedule&leadId=${encodeURIComponent(lead.id)}`);
   const directionsAddress = resolveDirectionsAddress(
     scheduledJobEvent?.orgId === lead.orgId ? scheduledJobEvent.addressLine : null,
     lead.customer?.orgId === lead.orgId ? lead.customer.addressLine : null,
@@ -1048,11 +1009,7 @@ export default async function ClientJobDetailPage(
 
   const t = await getRequestTranslator();
   const returnPathFor = (tab: TabKey) =>
-    withOrgQuery(
-      `/app/jobs/${lead.id}?tab=${tab}`,
-      scope.orgId,
-      scope.internalUser,
-    );
+    scopedHref(`/app/jobs/${lead.id}?tab=${tab}`);
 
   return (
     <div className="job-detail-shell">
@@ -1158,11 +1115,7 @@ export default async function ClientJobDetailPage(
           <input
             type="hidden"
             name="returnPath"
-            value={withOrgQuery(
-              `/app/jobs/${lead.id}?tab=${currentTab}`,
-              lead.orgId,
-              scope.internalUser,
-            )}
+            value={scopedHref(`/app/jobs/${lead.id}?tab=${currentTab}`)}
           />
           <ConfirmSpamSubmit message="Block this caller? Future automatic texts and forwarding will stay suppressed."
             style={{ borderColor: "#b91c1c", color: "#b91c1c" }}
@@ -1176,11 +1129,7 @@ export default async function ClientJobDetailPage(
           <input
             type="hidden"
             name="returnPath"
-            value={withOrgQuery(
-              `/app/jobs/${lead.id}?tab=${currentTab}`,
-              lead.orgId,
-              scope.internalUser,
-            )}
+            value={scopedHref(`/app/jobs/${lead.id}?tab=${currentTab}`)}
           />
           <ConfirmSpamSubmit message="Block this caller and delete this lead if it has no linked records?"
             style={{ borderColor: "#7f1d1d", color: "#7f1d1d" }}
@@ -1801,11 +1750,7 @@ export default async function ClientJobDetailPage(
                 </thead>
                 <tbody>
                   {lead.invoices.map((invoice) => {
-                    const detailPath = withOrgQuery(
-                      `/app/invoices/${invoice.id}`,
-                      scope.orgId,
-                      scope.internalUser,
-                    );
+                    const detailPath = scopedHref(`/app/invoices/${invoice.id}`);
                     const downloadablePdfPath = `/api/invoices/${invoice.id}/pdf`;
                     const settled = isInvoiceSettled(invoice);
                     const statusClass = getInvoiceStatusClass(invoice.status);

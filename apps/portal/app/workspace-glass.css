@@ -1,0 +1,249 @@
+/*
+ * TieGui Glass for the signed-in workspace. Leave the chosen canvas alone;
+ * put depth on controls and one next action, not on every data row.
+ */
+@media screen {
+  .portal-shell[data-workspace-appearance] {
+    --work-glass-paper: var(--polish-panel, var(--surface));
+    --work-glass-inset: var(--polish-inset, var(--surface-2));
+    --work-glass-hairline: var(--polish-hairline, var(--surface-input-border));
+    --work-glass-copy: var(--polish-copy, var(--text-muted));
+    --work-glass-highlight: color-mix(in srgb, var(--work-glass-paper) 94%, var(--brand-gold));
+    --work-glass-control: linear-gradient(150deg, var(--work-glass-paper), var(--work-glass-highlight));
+    --work-glass-sheen: inset 0 1px 0 color-mix(in srgb, white 38%, transparent);
+  }
+  :root[data-theme="dark"] .portal-shell[data-workspace-appearance] {
+    --work-glass-sheen: inset 0 1px 0 color-mix(in srgb, white 12%, transparent);
+  }
+  .portal-shell[data-workspace-appearance] .workspace-glass-heading h1 {
+    color: var(--foreground);
+    letter-spacing: -.045em;
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+  }
+  .portal-shell[data-workspace-appearance] .workspace-glass-feature.today-next-move {
+    background: var(--work-glass-control);
+    border: 1px solid var(--work-glass-hairline);
+    border-inline-start: 3px solid var(--polish-focus);
+    border-radius: 15px;
+    box-shadow: var(--work-glass-sheen), 0 7px 17px -13px #15233570;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace > .today-overview {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    border-block: 1px solid var(--work-glass-hairline);
+    background: var(--work-glass-paper);
+    border-radius: 10px;
+    overflow: clip;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item {
+    min-inline-size: 0;
+    background: transparent;
+    color: var(--foreground);
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item.has-attention {
+    background: var(--work-glass-highlight);
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > strong {
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item:focus-visible {
+    outline-offset: -3px;
+  }
+  .portal-shell[data-workspace-appearance] .workspace-glass-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .portal-shell[data-workspace-appearance] .workspace-glass-search input[type="search"] {
+    min-height: 44px;
+    width: 100%;
+    min-width: 0;
+    background: var(--work-glass-inset);
+    border: 1px solid var(--work-glass-hairline);
+    color: var(--foreground);
+    border-radius: 11px;
+    font-size: 1rem;
+  }
+  .portal-shell[data-workspace-appearance] .workspace-glass-search .btn { min-height: 44px; }
+  .portal-shell[data-workspace-appearance] .workspace-glass-tabs {
+    padding: 3px;
+    gap: 3px;
+    border: 1px solid var(--work-glass-hairline);
+    border-radius: 13px;
+    background: var(--work-glass-inset);
+  }
+  .portal-shell[data-workspace-appearance] .workspace-glass-tabs > .btn {
+    min-height: 44px;
+    padding: 6px 9px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--work-glass-copy);
+    box-shadow: none;
+    transform: none;
+    line-height: 1.15;
+    text-wrap: pretty;
+  }
+  .portal-shell[data-workspace-appearance] .workspace-glass-tabs > .btn:is([aria-current="page"], [aria-pressed="true"]) {
+    border-color: color-mix(in srgb, var(--brand-gold) 38%, var(--work-glass-hairline));
+    background: var(--work-glass-control);
+    color: var(--foreground);
+    box-shadow: var(--work-glass-sheen), 0 2px 5px -3px #10263260;
+  }
+  .portal-shell[data-workspace-appearance] .workspace-glass-tabs > .btn:focus-visible {
+    outline: 2px solid var(--polish-focus, currentColor);
+    outline-offset: -2px;
+  }
+  .portal-shell[data-workspace-appearance] .workspace-customer-results .dashboard-list-row { padding: 0; }
+  .portal-shell[data-workspace-appearance] .customer-directory-link {
+    display: grid;
+    min-height: 55px;
+    width: 100%;
+    min-width: 0;
+    align-content: center;
+    gap: 4px;
+    padding: 8px 2px;
+    color: var(--foreground);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .portal-shell[data-workspace-appearance] .customer-directory-link:focus-visible {
+    outline-offset: -2px;
+  }
+  .portal-shell[data-workspace-appearance] .customer-directory-search a.btn { justify-self: start; }
+  .lead-queue-mark { display: none; }
+}
+
+@media screen and (max-width: 980px) {
+  .portal-shell[data-workspace-appearance] :is(.workspace-customer-directory, .today-workspace, .lead-workspace) { gap: 12px; }
+  .portal-shell[data-workspace-appearance] .workspace-glass-heading h1 {
+    font-size: clamp(1.8rem, 7vw, 2.5rem);
+    margin-block: 0;
+  }
+  .portal-shell[data-workspace-appearance] :is(.today-heading, .estimate-workspace-heading, .invoice-register-hero, .workspace-customer-directory > .workspace-glass-heading) {
+    padding: 0 0 4px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading.workspace-glass-heading {
+    color: var(--foreground);
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading.workspace-glass-heading h1 {
+    color: var(--foreground);
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading.workspace-glass-heading :is(.today-date-org, .today-date-day) {
+    color: var(--work-glass-copy);
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading.workspace-glass-heading .fieldboard-link {
+    color: var(--table-link);
+  }
+  .portal-shell[data-workspace-appearance] .today-heading .today-site-sketch { display: none; }
+  .portal-shell[data-workspace-appearance] .today-workspace > .today-overview .today-overview-item {
+    padding-inline: 7px;
+    min-height: 60px;
+    border-block-start: 0;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace > .today-overview .today-arrow {
+    display: none;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > span {
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > strong { line-height: 1.15; }
+  .portal-shell[data-workspace-appearance] .today-attention-row:first-child {
+    background: var(--work-glass-highlight);
+    border-inline-start-color: var(--polish-focus);
+  }
+  .portal-shell[data-workspace-appearance] .today-panel-header > a,
+  .portal-shell[data-workspace-appearance] .today-attention-action {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .portal-shell[data-workspace-appearance] .lead-workspace .lead-workspace-head { padding-block: 0 3px; }
+  .portal-shell[data-workspace-appearance] .lead-workspace-head > .fieldboard-kicker,
+  .portal-shell[data-workspace-appearance] .lead-workspace-intro { display: none; }
+  .portal-shell[data-workspace-appearance] .lead-queue-card .lead-queue-actions .btn.primary:not(:disabled, [aria-disabled="true"]) {
+    background: var(--work-glass-control);
+    color: var(--foreground);
+    border: 1px solid var(--work-glass-hairline);
+    box-shadow: var(--work-glass-sheen);
+    border-radius: 10px;
+    min-height: 44px;
+  }
+  .portal-shell[data-workspace-appearance] .lead-queue-card .lead-queue-actions .btn.primary:active {
+    background: var(--work-glass-highlight);
+    color: var(--foreground);
+  }
+  .portal-shell[data-workspace-appearance] .lead-queue-filters > summary {
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--work-glass-hairline);
+    border-radius: 10px;
+    background: var(--work-glass-control);
+    color: var(--foreground);
+    box-shadow: var(--work-glass-sheen);
+    cursor: pointer;
+  }
+  .portal-shell[data-workspace-appearance] .lead-queue-filters[open] > summary { margin-block-end: 6px; }
+  .portal-shell[data-workspace-appearance] .workspace-customer-results {
+    padding: 5px 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+}
+
+@media screen and (max-width: 600px) {
+  .portal-shell[data-workspace-appearance] .lead-queue-card-head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .portal-shell[data-workspace-appearance] .lead-queue-mark {
+    display: grid;
+    place-items: center;
+    width: 29px;
+    height: 29px;
+    border-radius: 50%;
+    background: var(--work-glass-control);
+    color: var(--work-glass-copy);
+    border: 1px solid var(--work-glass-hairline);
+    font-size: .77rem;
+    font-weight: 730;
+  }
+  .portal-shell[data-workspace-appearance] .lead-queue-card-head .status-pill {
+    background: transparent;
+    border-radius: 0;
+    padding-inline: 0;
+    color: var(--work-glass-copy);
+  }
+  .portal-shell[data-workspace-appearance] .lead-queue-card-head .status-pill.warn {
+    color: var(--tone-warn-text, var(--foreground));
+  }
+  .portal-shell[data-workspace-appearance] .lead-queue-list .lead-queue-card {
+    padding-block: 9px 6px;
+    border-color: var(--work-glass-hairline);
+  }
+  .portal-shell[data-workspace-appearance] .lead-queue-name { padding-block: 5px; }
+  .portal-shell[data-workspace-appearance] .lead-queue-card-head .muted { margin-block-start: 0; }
+  .portal-shell[data-workspace-appearance] .lead-queue-filters,
+  .portal-shell[data-workspace-appearance] .lead-search-refine { min-width: 0; }
+  .portal-shell[data-workspace-appearance] .lead-workspace .lead-queue-shortcuts { flex-wrap: wrap; }
+  .portal-shell[data-workspace-appearance] .workspace-glass-tabs > .btn {
+    padding-inline: 4px;
+    font-size: clamp(.75rem, 3vw, .88rem);
+  }
+}
+
+@media (forced-colors: active) {
+  .portal-shell[data-workspace-appearance] .workspace-glass-tabs > .btn:is([aria-current="page"], [aria-pressed="true"]) {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}

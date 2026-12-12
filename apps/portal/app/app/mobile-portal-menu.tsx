@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
 import ClientPortalNav from "./client-portal-nav";
 import LogoutButton from "./logout-button";
+import WorkspaceLink from "./_components/workspace-link";
 
 type MobilePortalMenuProps = {
   calendarAccessRole: CalendarAccessRole;
@@ -79,9 +80,9 @@ export default function MobilePortalMenu({
           <span />
           <span />
         </button>
-        <Link className="mobile-portal-brand-link" href="/app" prefetch={false}>
+        <WorkspaceLink className="mobile-portal-brand-link" href="/app" defaultOrgId={defaultOrgId} prefetch={false}>
           <TieGuiBrand compact />
-        </Link>
+        </WorkspaceLink>
       </header>
 
       {open ? (
@@ -120,14 +121,15 @@ export default function MobilePortalMenu({
           <aside className="mobile-portal-drawer-card">
             <div className="mobile-portal-drawer-head">
               <div className="portal-brand">
-                <Link
+                <WorkspaceLink
                   className="portal-brand-link"
                   href="/app"
+                  defaultOrgId={defaultOrgId}
                   prefetch={false}
                   onClick={() => setOpen(false)}
                 >
                   <TieGuiBrand subtitle={brandSubtitle} />
-                </Link>
+                </WorkspaceLink>
                 <p className="portal-brand-sub">{brandDescription}</p>
               </div>
               <button
@@ -180,14 +182,15 @@ export default function MobilePortalMenu({
             ) : null}
 
             <section className="portal-profile">
-              <Link
+              <WorkspaceLink
                 className="portal-side-link"
                 href="/app/settings"
+                defaultOrgId={defaultOrgId}
                 prefetch={false}
                 onClick={() => setOpen(false)}
               >
                 {workspaceSettingsLabel}
-              </Link>
+              </WorkspaceLink>
               <LogoutButton />
             </section>
           </aside>

@@ -46,3 +46,24 @@ export function buildWorkspaceHref(
   if (context.mobile) target.searchParams.set("mobile", "1");
   return `${target.pathname}${target.search}${target.hash}`;
 }
+
+
+/** Keep workspace scope and forced phone layout without carrying transient action parameters. */
+export function workspaceNavigationContext(
+  params: Pick<URLSearchParams, "get">,
+  defaultOrgId?: string | null,
+): { orgId: string | null; mobile: boolean } {
+  return {
+    orgId: params.get("orgId")?.trim() || defaultOrgId?.trim() || null,
+    mobile: params.get("mobile") === "1",
+  };
+}
+
+export function isWorkspaceNavActive(href: string, pathname: string): boolean {
+  if (href === "/app") return pathname === "/app" || pathname === "/app/today";
+  if (href === "/app/jobs") {
+    if (pathname === "/app/jobs/records" || pathname.startsWith("/app/jobs/records/")) return false;
+    return pathname === href || pathname.startsWith(`${href}/`) || pathname.startsWith("/app/leads/");
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
+}

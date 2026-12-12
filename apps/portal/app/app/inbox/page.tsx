@@ -50,6 +50,7 @@ export default async function ClientInboxPage(
       key={scope.orgId}
       orgId={scope.orgId}
       internalUser={viewer.internalUser}
+      mobileMode={getParam(searchParams?.mobile) === "1"}
       onboardingComplete={scope.onboardingComplete}
       canManage={canManage}
       messagingReadinessCode={messagingReadiness.code}

@@ -27,6 +27,7 @@ export default function LeadQueueCard({
   return (
     <li className={`lead-queue-card${overdue ? " lead-queue-overdue" : ""}`}>
       <div className="lead-queue-card-head">
+        <span className="lead-queue-mark" aria-hidden="true">{Array.from(name.trim())[0]?.toLocaleUpperCase() || "·"}</span>
         <div className="lead-queue-identity">
           <Link className="lead-queue-name" href={href} prefetch={false}>
             {name}

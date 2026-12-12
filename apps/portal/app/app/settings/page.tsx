@@ -1967,7 +1967,7 @@ export default async function ClientSettingsPage(
 
   return (
     <>
-      <section className="card workspace-settings-head">
+      <section className="card workspace-settings-head workspace-glass-heading">
         <h1>{t("settings.title")}</h1>
         <p className="muted">
           {t("settings.subtitle", { organizationName: organization.name })}

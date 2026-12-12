@@ -1423,7 +1423,7 @@ export default function DispatchManager({
 
   const toolbar = (
     <section className="card">
-      <div className="dispatch-header">
+      <div className="dispatch-header workspace-glass-heading">
         <div>
           <h1>{copy.title}</h1>
           <p className="muted">{copy.subtitle(orgName)}</p>

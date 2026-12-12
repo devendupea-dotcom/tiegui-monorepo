@@ -5,21 +5,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale } from "next-intl";
 import { QUICK_ADD_LEAD_EVENT } from "@/lib/workspace-quick-add";
-
-function withPortalQuery(path: string, orgId: string | null, mobileMode: boolean): string {
-  if (!orgId && !mobileMode) {
-    return path;
-  }
-  const target = new URL(path, "https://app.tieguisolutions.com");
-  if (orgId) {
-    target.searchParams.set("orgId", orgId);
-  }
-  if (mobileMode) {
-    target.searchParams.set("mobile", "1");
-  }
-  const query = target.searchParams.toString();
-  return query ? `${target.pathname}?${query}` : target.pathname;
-}
+import { buildWorkspaceHref, workspaceNavigationContext } from "@/lib/workspace-tools";
 
 function isEditingText(element: Element | null): boolean {
   if (!(element instanceof HTMLElement)) return false;
@@ -90,15 +76,13 @@ function useSoftwareKeyboardOpen() {
   return open;
 }
 
-export default function MobileActionBar() {
+export default function MobileActionBar({ defaultOrgId }: { defaultOrgId?: string | null }) {
   const spanish = useLocale().startsWith("es");
   const keyboardOpen = useSoftwareKeyboardOpen();
   const searchParams = useSearchParams();
-  const orgId = searchParams.get("orgId");
-  const mobileMode = searchParams.get("mobile") === "1";
-
-  const scheduleHref = withPortalQuery("/app/calendar?quickAction=schedule", orgId, mobileMode);
-  const blockHref = withPortalQuery("/app/calendar?quickAction=block", orgId, mobileMode);
+  const context = workspaceNavigationContext(searchParams, defaultOrgId);
+  const scheduleHref = buildWorkspaceHref("/app/calendar?quickAction=schedule", context);
+  const blockHref = buildWorkspaceHref("/app/calendar?quickAction=block", context);
 
   return (
     <nav className="mobile-action-bar" data-keyboard-open={keyboardOpen ? "true" : undefined} aria-label={spanish ? "Acciones rápidas" : "Quick actions"}>

@@ -1415,7 +1415,7 @@ export default function PremiumJobCalendar({
 
   return (
     <section className="jobcal-shell card">
-      <header className="jobcal-toolbar" data-workspace-no-fade>
+      <header className="jobcal-toolbar workspace-glass-heading" data-workspace-no-fade>
         <div className="jobcal-toolbar-primary">
           <p className="jobcal-kicker">{orgName}</p>
           <h1>{t("jobCalendar")}</h1>

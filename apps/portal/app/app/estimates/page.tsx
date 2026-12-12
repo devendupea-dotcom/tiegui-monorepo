@@ -35,7 +35,6 @@ export default async function EstimatesPage(
     <EstimateManager
       orgId={scope.orgId}
       orgName={scope.orgName}
-      internalUser={viewer.internalUser}
       canManage={canManage}
       initialEstimateId={null}
       initialCreate={initialCreate}

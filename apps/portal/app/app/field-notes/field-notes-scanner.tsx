@@ -675,7 +675,7 @@ export default function FieldNotesScanner({
 
   return (
     <div className={styles.page} data-photo-notes>
-      <header className={styles.heading}>
+      <header className={`${styles.heading} workspace-glass-heading`}>
         <div className={styles.eyebrow}>
           <span className={styles.dot} aria-hidden="true" />
           {spanish ? "HERRAMIENTAS DE OBRA" : "FIELD TOOLS"}

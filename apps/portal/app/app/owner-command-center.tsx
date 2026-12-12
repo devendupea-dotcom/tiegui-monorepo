@@ -13,14 +13,16 @@ import { translateStatusLabel } from "@/lib/i18n-labels";
 import { formatCurrency, formatInvoiceNumber } from "@/lib/invoices";
 import { prisma } from "@/lib/prisma";
 import type { AppScope } from "./_lib/portal-scope";
-import { withOrgQuery } from "./_lib/portal-scope";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import OwnerTodayView, { type OwnerTodayProps } from "./owner-today-view";
 import "./today.css";
 
 export default async function OwnerCommandCenter({
   scope,
+  mobile,
 }: {
   scope: AppScope;
+  mobile: boolean;
 }) {
   const [t, locale, config] = await Promise.all([
     getRequestTranslator(),
@@ -123,7 +125,7 @@ export default async function OwnerCommandCenter({
       : [];
   });
   const href = (path: string) =>
-    withOrgQuery(path, scope.orgId, scope.internalUser);
+    buildWorkspaceHref(path, { orgId: scope.orgId, mobile });
   const label = (key: Parameters<typeof t>[0]) => t(key);
   const jobHref = (job: { jobId: string | null; leadId: string | null }) => job.jobId
     ? href(`/app/jobs/records/${job.jobId}`)

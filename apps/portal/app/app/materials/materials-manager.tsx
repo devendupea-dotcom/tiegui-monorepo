@@ -500,7 +500,7 @@ export default function MaterialsManager({
 
   return (
     <>
-      <section className="card workspace-catalog-head">
+      <section className="card workspace-catalog-head workspace-glass-heading">
         <div className="invoice-header-row">
           <div className="stack-cell">
             <h1>{copy.title}</h1>

@@ -13,6 +13,7 @@ import {
 import {
   buildWorkspaceHref,
   matchesWorkspaceTool,
+  workspaceNavigationContext,
 } from "@/lib/workspace-tools";
 
 type Props = {
@@ -61,8 +62,7 @@ export default function WorkspaceToolSearch(props: Props) {
   const worker =
     props.calendarAccessRole === "WORKER" ||
     props.calendarAccessRole === "READ_ONLY";
-  const orgId = params.get("orgId") || props.defaultOrgId;
-  const mobile = params.get("mobile") === "1";
+  const context = workspaceNavigationContext(params, props.defaultOrgId);
   const tools = resolvePortalNavSections(props).flatMap((section) =>
     section.links.map((link) => ({
       ...link,
@@ -74,7 +74,7 @@ export default function WorkspaceToolSearch(props: Props) {
           ? "recordsSection"
           : section.labelKey,
       ),
-      href: buildWorkspaceHref(link.href, { orgId, mobile }),
+      href: buildWorkspaceHref(link.href, context),
     })),
   );
   const results = tools.filter((tool) => matchesWorkspaceTool(tool, query));

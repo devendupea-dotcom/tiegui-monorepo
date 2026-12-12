@@ -1,6 +1,7 @@
 "use client";
 
 import { QUICK_ADD_LEAD_EVENT } from "@/lib/workspace-quick-add";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -611,14 +612,15 @@ export default function QuickAddLeadButton({
       }
 
       const route = `/app/jobs/${encodeURIComponent(result.lead.id)}`;
-      const nextParams = new URLSearchParams();
-      if (internalUser && resolvedOrgId) nextParams.set("orgId", resolvedOrgId);
-      if (pendingPhotos.length) nextParams.set("tab", "photos");
+      const nextPath = pendingPhotos.length ? `${route}?tab=photos` : route;
       const bookedAt =
         finalSchedule && scheduledStartAt ? new Date(scheduledStartAt) : null;
       const lead: SavedQuickLead = {
         id: result.lead.id,
-        href: nextParams.size ? `${route}?${nextParams}` : route,
+        href: buildWorkspaceHref(nextPath, {
+          orgId: resolvedOrgId,
+          mobile: searchParams.get("mobile") === "1",
+        }),
         bookedLabel: !finalSchedule
           ? null
           : bookedAt && !Number.isNaN(bookedAt.getTime())

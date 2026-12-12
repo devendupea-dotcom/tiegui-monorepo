@@ -18,6 +18,7 @@ import MobilePortalMenu from "./mobile-portal-menu";
 import WorkspacePreferences from "./workspace-preferences";
 import MobileModeFlag from "./mobile-mode-flag";
 import WorkspaceToolSearch from "./workspace-tool-search";
+import WorkspaceLink from "./_components/workspace-link";
 import PortalActionFeedback from "../_components/portal-action-feedback";
 import WorkspaceScrollFade from "../_components/workspace-scroll-fade";
 
@@ -126,14 +127,15 @@ export default async function ClientPortalLayout({
       <main className="portal-shell" data-workspace-appearance>
         <aside className="portal-sidebar">
           <div className="portal-brand">
-            <Link
+            <WorkspaceLink
               className="portal-brand-link"
               href="/app"
+              defaultOrgId={defaultOrgId}
               prefetch={false}
               aria-label={brandTitle}
             >
               <TieGuiBrand subtitle={brandSubtitle} />
-            </Link>
+            </WorkspaceLink>
             <p className="portal-brand-sub">{brandDescription}</p>
           </div>
 
@@ -164,13 +166,14 @@ export default async function ClientPortalLayout({
           ) : null}
 
           <section className="portal-profile">
-            <Link
+            <WorkspaceLink
               className="portal-side-link"
               href="/app/settings"
+              defaultOrgId={defaultOrgId}
               prefetch={false}
             >
               {workspaceSettingsLabel}
-            </Link>
+            </WorkspaceLink>
             <LogoutButton />
           </section>
         </aside>
@@ -230,7 +233,7 @@ export default async function ClientPortalLayout({
             {children}
           </div>
           <WorkspaceScrollFade rootId="workspace-content" />
-          {canUseQuickActions ? <MobileActionBar /> : null}
+          {canUseQuickActions ? <MobileActionBar defaultOrgId={defaultOrgId} /> : null}
         </section>
       </main>
     </NextIntlClientProvider>

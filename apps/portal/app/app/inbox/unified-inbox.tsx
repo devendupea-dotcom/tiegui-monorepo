@@ -1,5 +1,7 @@
 "use client";
 
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
+
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -86,6 +88,7 @@ type OutboundMessageRow = {
 type UnifiedInboxProps = {
   orgId: string;
   internalUser: boolean;
+  mobileMode?: boolean;
   onboardingComplete: boolean;
   canManage: boolean;
   messagingReadinessCode: TwilioMessagingReadinessCode;
@@ -572,6 +575,7 @@ function isNearThreadBottom(element: HTMLDivElement | null): boolean {
 export default function UnifiedInbox({
   orgId,
   internalUser,
+  mobileMode = false,
   onboardingComplete,
   canManage,
   messagingReadinessCode,
@@ -590,9 +594,7 @@ export default function UnifiedInbox({
     messagingReadinessCode,
   );
   function withOrgQuery(path: string) {
-    if (!internalUser) return path;
-    const joiner = path.includes("?") ? "&" : "?";
-    return `${path}${joiner}orgId=${encodeURIComponent(orgId)}`;
+    return buildWorkspaceHref(path, { orgId, mobile: mobileMode });
   }
 
   const isNarrow = useIsNarrow();
@@ -862,7 +864,7 @@ export default function UnifiedInbox({
   async function fetchConversations(signal?: AbortSignal) {
     const params = new URLSearchParams({ channel: activityChannel });
     if (lane === "attention") params.set("lane", "attention");
-    if (internalUser) params.set("orgId", orgId);
+    params.set("orgId", orgId);
     if (appliedSearch) params.set("q", appliedSearch);
     if (boundary) params.set("before", boundary);
     const query = `?${params.toString()}`;
@@ -886,7 +888,7 @@ export default function UnifiedInbox({
 
   async function fetchOutboundMessages(signal?: AbortSignal) {
     const params = new URLSearchParams();
-    if (internalUser) params.set("orgId", orgId);
+    params.set("orgId", orgId);
     if (appliedSearch) params.set("q", appliedSearch);
     if (boundary) params.set("before", boundary);
     const response = await fetch(`/api/inbox/outbound?${params.toString()}`, {
@@ -912,7 +914,7 @@ export default function UnifiedInbox({
   }
 
   async function fetchThread(leadId: string, signal?: AbortSignal) {
-    const query = internalUser ? `?orgId=${encodeURIComponent(orgId)}` : "";
+    const query = `?orgId=${encodeURIComponent(orgId)}`;
     const response = await fetch(
       `/api/inbox/conversations/${encodeURIComponent(leadId)}/events${query}`,
       {
@@ -1058,7 +1060,7 @@ export default function UnifiedInbox({
       stopPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedLeadId, orgId, internalUser]);
+  }, [selectedLeadId, orgId]);
 
   useEffect(() => {
     if (isNarrow) return;
