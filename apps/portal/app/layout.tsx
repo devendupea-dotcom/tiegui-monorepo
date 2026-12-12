@@ -5,6 +5,8 @@ import "./globals.css";
 import "./workspace-design.css";
 import "./workspace-polish.css";
 import "./regular-workspace.css";
+import "./original-button-polish.css";
+import "./workspace-accent-coherence.css";
 import Providers from "./providers";
 import PreserveSamePathScroll from "./_components/preserve-same-path-scroll";
 

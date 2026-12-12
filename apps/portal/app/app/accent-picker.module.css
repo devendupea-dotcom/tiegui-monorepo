@@ -52,12 +52,12 @@
   border-radius: 50%;
   flex: none;
 }
-.option[data-accent-swatch="orange"] .swatch { background: #fb974c; }
-.option[data-accent-swatch="red"] .swatch { background: #f98480; }
-.option[data-accent-swatch="gold"] .swatch { background: #f6ad35; }
+.option[data-accent-swatch="orange"] .swatch { background: var(--selected-accent, #fb974c); }
+.option[data-accent-swatch="red"] .swatch { background: var(--selected-accent, #f98480); }
+.option[data-accent-swatch="gold"] .swatch { background: var(--selected-accent, #f6ad35); }
 .option[data-accent-swatch="ocean"] .swatch { background: #7dc6f4; }
-.option[data-accent-swatch="forest"] .swatch { background: #83d5aa; }
-.option[data-accent-swatch="iris"] .swatch { background: #c6a6f2; }
+.option[data-accent-swatch="forest"] .swatch { background: var(--selected-accent, #83d5aa); }
+.option[data-accent-swatch="iris"] .swatch { background: var(--selected-accent, #c6a6f2); }
 .help {
   margin: 6px 0 0;
   color: var(--text-muted);
