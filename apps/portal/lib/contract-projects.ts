@@ -1,6 +1,7 @@
 import "server-only";
 
 import type {
+  BuyerProjectStage,
   ChangeOrderStatus,
   ContractProjectStatus,
   PaymentMilestoneStatus,
@@ -146,6 +147,15 @@ function statusHasDeposit(status: ContractProjectStatus, paymentStatus: PaymentM
   );
 }
 
+const buyerStageOrder: BuyerProjectStage[] = [
+  "COMPARE_HOMES", "FINANCING_BUDGET", "LAND_FEASIBILITY",
+  "ORDER_DELIVERY", "SETUP_FINISH", "MOVE_IN",
+];
+
+function stagesBefore(stage: BuyerProjectStage): BuyerProjectStage[] {
+  return buyerStageOrder.slice(0, buyerStageOrder.indexOf(stage));
+}
+
 function buildContractInternalNextStep(input: {
   contractStatus: ContractProjectStatus;
   paymentStatus: PaymentMilestoneStatus;
@@ -216,7 +226,7 @@ export async function createContractProjectFromBuyerProject(input: {
 
   const result = await prisma.$transaction(async (tx) => {
     const contractProject = await tx.contractProject.upsert({
-      where: { buyerProjectId: buyerProject.id },
+      where: { buyerProjectId: buyerProject.id, orgId: input.orgId },
       update: {
         customerId: buyerProject.customerId,
         leadId: buyerProject.leadId,
@@ -235,8 +245,14 @@ export async function createContractProjectFromBuyerProject(input: {
       select: { id: true },
     });
 
-    await tx.buyerProject.update({
-      where: { id: buyerProject.id },
+    // A repeated start must preserve later progress and saved customer instructions.
+    await tx.buyerProject.updateMany({
+      where: {
+        id: buyerProject.id,
+        orgId: input.orgId,
+        journeyCompletedAt: null,
+        currentStage: { in: stagesBefore("ORDER_DELIVERY") },
+      },
       data: {
         currentStage: "ORDER_DELIVERY",
         buyerNextStep: buyerProject.selectedHomeTitle
@@ -281,6 +297,7 @@ export async function updateContractProject(input: {
     },
     select: {
       id: true,
+      contractStatus: true,
       contractSignedAt: true,
       depositPaidAt: true,
       activeStartedAt: true,
@@ -312,7 +329,7 @@ export async function updateContractProject(input: {
 
   const updated = await prisma.$transaction(async (tx) => {
     const contractProject = await tx.contractProject.update({
-      where: { id: existing.id },
+      where: { id: existing.id, orgId: input.orgId },
       data: {
         contractStatus,
         changeOrderStatus,
@@ -334,12 +351,20 @@ export async function updateContractProject(input: {
       select: { id: true },
     });
 
-    await tx.buyerProject.update({
-      where: { id: existing.buyerProjectId },
-      data: {
-        currentStage: buyerStage,
-      },
-    });
+    // Document/payment edits do not change the buyer journey. A real contract
+    // transition can advance it, but cannot regress a later or completed stage.
+    // Keep the stage condition in the write so a concurrent journey update wins.
+    if (contractStatus !== existing.contractStatus) {
+      await tx.buyerProject.updateMany({
+        where: {
+          id: existing.buyerProjectId,
+          orgId: input.orgId,
+          journeyCompletedAt: null,
+          currentStage: { in: stagesBefore(buyerStage) },
+        },
+        data: { currentStage: buyerStage },
+      });
+    }
 
     return contractProject;
   });

@@ -1,7 +1,7 @@
 import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import Link from "next/link";
-import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
+import { AppApiError } from "@/lib/app-api-permissions";
 import {
   formatBuyerProjectStageLabel,
   formatBuyerProjectTypeLabel,
@@ -9,22 +9,24 @@ import {
 import {
   changeOrderStatusOptions,
   contractProjectStatusOptions,
-  createContractProjectFromBuyerProject,
   formatChangeOrderStatusLabel,
   formatContractProjectStatusLabel,
   formatPaymentMilestoneStatusLabel,
   paymentMilestoneStatusOptions,
-  updateContractProject,
 } from "@/lib/contract-projects";
 import { prisma } from "@/lib/prisma";
 import { normalizeEnvValue } from "@/lib/env";
 import {
   getParam,
-  requireAppOrgActor,
   resolveAppScope,
   withOrgQuery,
 } from "../_lib/portal-scope";
-import { requireAppPageViewer } from "../_lib/portal-viewer";
+import { requireBuilderManager } from "./builder-manager";
+import {
+  saveBuyerProjectCustomerUpdate,
+  saveContractProject,
+  startContractProject,
+} from "./actions";
 import EndeavorDesk from "./endeavor-desk";
 import styles from "./endeavor-desk.module.css";
 import BuyerProjectTrackingLinkButton from "./buyer-project-tracking-link-button";
@@ -50,90 +52,6 @@ function formatCurrencyFromCents(value: number | null): string {
   }).format(value / 100);
 }
 
-async function startContractProject(formData: FormData) {
-  "use server";
-
-  const orgId = String(formData.get("orgId") || "").trim();
-  const buyerProjectId = String(formData.get("buyerProjectId") || "").trim();
-  const actor = await requireAppOrgActor("/app/builder", orgId);
-
-  if (!actor.internalUser && actor.calendarAccessRole === "READ_ONLY") {
-    throw new Error("Read-only users cannot start contract projects.");
-  }
-
-  await createContractProjectFromBuyerProject({
-    orgId,
-    buyerProjectId,
-    actorId: actor.id,
-  });
-
-  revalidatePath("/app/builder");
-}
-
-async function saveContractProject(formData: FormData) {
-  "use server";
-
-  const orgId = String(formData.get("orgId") || "").trim();
-  const contractProjectId = String(
-    formData.get("contractProjectId") || "",
-  ).trim();
-  const actor = await requireAppOrgActor("/app/builder", orgId);
-
-  if (!actor.internalUser && actor.calendarAccessRole === "READ_ONLY") {
-    throw new Error("Read-only users cannot update contract projects.");
-  }
-
-  await updateContractProject({
-    orgId,
-    contractProjectId,
-    contractStatus: String(formData.get("contractStatus") || ""),
-    changeOrderStatus: String(formData.get("changeOrderStatus") || ""),
-    paymentStatus: String(formData.get("paymentStatus") || ""),
-    contractDocumentUrl: String(formData.get("contractDocumentUrl") || ""),
-    contractDocumentLabel: String(formData.get("contractDocumentLabel") || ""),
-    depositDueDollars: String(formData.get("depositDueDollars") || ""),
-  });
-
-  revalidatePath("/app/builder");
-}
-
-async function saveBuyerProjectCustomerUpdate(formData: FormData) {
-  "use server";
-
-  const orgId = String(formData.get("orgId") || "").trim();
-  const buyerProjectId = String(formData.get("buyerProjectId") || "").trim();
-  const buyerNextStep = String(formData.get("buyerNextStep") || "")
-    .trim()
-    .slice(0, 700);
-  const publicNotes = String(formData.get("publicNotes") || "")
-    .trim()
-    .slice(0, 1200);
-  const actor = await requireAppOrgActor("/app/builder", orgId);
-
-  if (!actor.internalUser && actor.calendarAccessRole === "READ_ONLY") {
-    throw new Error(
-      "Read-only users cannot update customer-facing project notes.",
-    );
-  }
-
-  const updated = await prisma.buyerProject.updateMany({
-    where: {
-      id: buyerProjectId,
-      orgId,
-    },
-    data: {
-      buyerNextStep: buyerNextStep || null,
-      publicNotes: publicNotes || null,
-    },
-  });
-
-  if (updated.count === 0) {
-    throw new Error("Buyer project not found.");
-  }
-
-  revalidatePath("/app/builder");
-}
-
 export default async function BuilderPortalPage({
   searchParams,
 }: BuilderPageProps) {
@@ -144,30 +62,15 @@ export default async function BuilderPortalPage({
     nextPath: "/app/builder",
     requestedOrgId,
   });
-  const viewer = await requireAppPageViewer({
-    nextPath: "/app/builder",
-    orgId: scope.orgId,
+  const { actor: viewer, organization } = await requireBuilderManager(
+    "/app/builder",
+    scope.orgId,
+  ).catch((error: unknown) => {
+    if (error instanceof AppApiError && (error.status === 403 || error.status === 404)) {
+      notFound();
+    }
+    throw error;
   });
-
-  const organization = await prisma.organization.findUnique({
-    where: { id: scope.orgId },
-    select: {
-      id: true,
-      name: true,
-      portalVertical: true,
-      website: true,
-      phone: true,
-      email: true,
-    },
-  });
-
-  if (!organization) {
-    redirect("/app");
-  }
-
-  if (organization.portalVertical !== "HOMEBUILDER") {
-    redirect(withOrgQuery("/app", scope.orgId, scope.internalUser));
-  }
 
   const [
     activeBuildsCount,
@@ -452,6 +355,16 @@ export default async function BuilderPortalPage({
                       </span>
                     </div>
                     <div className="portal-empty-actions">
+                      <Link
+                        className="btn primary"
+                        href={withOrgQuery(
+                          `/app/builder/projects/${encodeURIComponent(contract.buyerProject.id)}`,
+                          scope.orgId,
+                          scope.internalUser,
+                        )}
+                      >
+                        Open project
+                      </Link>
                       <BuyerProjectTrackingLinkButton
                         buyerProjectId={contract.buyerProject.id}
                       />
@@ -707,9 +620,17 @@ export default async function BuilderPortalPage({
 
       <article className="card" id="buyer-projects">
         {showEndeavorDesk ? (
-          <h2 className={styles.projectSectionTitle}>
-            Recent buyer projects <span className="muted">({formatCount(buyerProjectsCount)} total)</span>
-          </h2>
+          <div className="invoice-header-row">
+            <h2 className={styles.projectSectionTitle}>
+              Recent buyer projects <span className="muted">({formatCount(buyerProjectsCount)} total)</span>
+            </h2>
+            <Link
+              className="btn secondary"
+              href={withOrgQuery("/app/builder/workboard?view=any", scope.orgId, scope.internalUser)}
+            >
+              All projects
+            </Link>
+          </div>
         ) : (
         <div className="invoice-header-row">
           <div className="stack-cell">
@@ -778,12 +699,12 @@ export default async function BuilderPortalPage({
                       <Link
                         className="btn primary"
                         href={withOrgQuery(
-                          `/app/builder/projects/${project.id}`,
+                          `/app/builder/projects/${encodeURIComponent(project.id)}`,
                           scope.orgId,
                           scope.internalUser,
                         )}
                       >
-                        Open project journey
+                        Open project
                       </Link>
                       <BuyerProjectTrackingLinkButton
                         buyerProjectId={project.id}

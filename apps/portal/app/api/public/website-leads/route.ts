@@ -451,17 +451,48 @@ async function createLeadForSubmission(input: {
         });
       }
 
-      const buyerProject =
-        !repeat && input.source.portalVertical === "HOMEBUILDER"
-          ? await createBuyerProjectForWebsiteLead({
-              tx,
-              orgId: input.source.orgId,
-              customerId: customer.id,
-              leadId: lead.id,
-              payload: input.payload,
-              publicBaseUrl: input.publicBaseUrl,
+      let buyerProject: {
+        buyerProjectId: string;
+        projectTrackingUrl?: string;
+      } | null = null;
+      const canLinkBuyerProject = !repeat || (
+        repeat.sameNamedContact && !repeat.conflict && !repeat.incomingIsSeed
+      );
+      if (input.source.portalVertical === "HOMEBUILDER" && canLinkBuyerProject) {
+        // A website inquiry can match a recent SMS/manual lead that has no
+        // project yet. Preserve an existing project's progress and share links;
+        // the creation helper intentionally resets them when used as an upsert.
+        const existingProject = repeat
+          ? await tx.buyerProject.findUnique({
+              where: { leadId: lead.id },
+              select: { id: true, orgId: true, customerId: true },
             })
           : null;
+        if (existingProject) {
+          if (existingProject.orgId !== input.source.orgId || (
+            existingProject.customerId && existingProject.customerId !== customer.id
+          )) {
+            throw new WebsiteLeadRouteError(
+              "Buyer project could not be linked. Please contact support.",
+              409,
+            );
+          }
+          buyerProject = { buyerProjectId: existingProject.id };
+        } else if (!repeat || repeat.lead.status !== "DNC") {
+          // Retain blocked/DNC inquiries as notes without opening a new project
+          // or generating a private tracking token. Existing projects stay intact.
+          // The surrounding org/phone lock serializes website submissions, so
+          // safe repeats cannot create two projects for the same lead.
+          buyerProject = await createBuyerProjectForWebsiteLead({
+            tx,
+            orgId: input.source.orgId,
+            customerId: customer.id,
+            leadId: lead.id,
+            payload: input.payload,
+            publicBaseUrl: input.publicBaseUrl,
+          });
+        }
+      }
 
       await tx.websiteLeadSubmissionReceipt.update({
         where: { id: receipt.id },

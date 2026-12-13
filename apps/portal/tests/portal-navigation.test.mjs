@@ -15,6 +15,7 @@ test("contractor client navigation keeps shared operational modules visible", ()
   const hrefs = hrefsFor({
     internalUser: false,
     portalVertical: "CONTRACTOR",
+    calendarAccessRole: "OWNER",
   });
 
   assert.ok(hrefs.includes("/app/dispatch"));
@@ -28,6 +29,7 @@ test("homebuilder clients get builder workspace without losing shared modules", 
   const hrefs = hrefsFor({
     internalUser: false,
     portalVertical: "HOMEBUILDER",
+    calendarAccessRole: "OWNER",
   });
 
   assert.equal(isBuilderWorkspace({ internalUser: false, portalVertical: "HOMEBUILDER" }), true);
@@ -41,9 +43,20 @@ test("internal preview does not turn on builder-only navigation globally", () =>
   const hrefs = hrefsFor({
     internalUser: true,
     portalVertical: "CONTRACTOR",
+    calendarAccessRole: "OWNER",
   });
 
   assert.equal(isBuilderWorkspace({ internalUser: true, portalVertical: "HOMEBUILDER" }), false);
   assert.equal(hrefs.includes("/app/builder"), false);
   assert.ok(hrefs.includes("/app/dispatch"));
+});
+
+test("builder management navigation is available only to owner/admin roles", () => {
+  for (const role of ["OWNER", "ADMIN", "WORKER", "READ_ONLY"]) {
+    const hrefs = hrefsFor({
+      internalUser: false, portalVertical: "HOMEBUILDER", calendarAccessRole: role,
+    });
+    assert.equal(hrefs.includes("/app/builder"), role === "OWNER" || role === "ADMIN", role);
+    assert.ok(hrefs.includes("/app/jobs/records"), `${role} keeps permitted field tools`);
+  }
 });
