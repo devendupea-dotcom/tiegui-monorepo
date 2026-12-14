@@ -21,7 +21,7 @@ export default async function AppHomePage(
     const requestedOrgId = getParam(searchParams?.orgId);
     const scope = await resolveAppScope({ nextPath: "/app", requestedOrgId });
 
-    if (scope.internalUser) {
+    if (scope.internalUser && !requestedOrgId) {
       redirect(withOrgQuery("/app/calendar", scope.orgId, true));
     }
 
