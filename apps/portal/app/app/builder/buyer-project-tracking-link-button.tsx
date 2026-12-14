@@ -13,9 +13,12 @@ type TrackingLinkResponse = {
 
 export default function BuyerProjectTrackingLinkButton({
   buyerProjectId,
+  locale = "en",
 }: {
   buyerProjectId: string;
+  locale?: "en" | "es";
 }) {
+  const tr = (en: string, es: string) => locale === "es" ? es : en;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,18 +39,18 @@ export default function BuyerProjectTrackingLinkButton({
       const url = payload?.tracking?.url || "";
       const smsDraft = payload?.tracking?.smsDraft || url;
       if (!response.ok || !payload?.ok || !url) {
-        throw new Error(payload?.error || "Failed to create tracking link.");
+        throw new Error(locale === "es" ? "No se pudo crear el enlace privado." : payload?.error || "Failed to create tracking link.");
       }
 
       setTrackingUrl(url);
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(smsDraft);
-        setNotice("Tracking text copied.");
+        await navigator.clipboard.writeText(locale === "es" ? `Aquí tienes el enlace privado de tu proyecto con Endeavor Homes NW: ${url}` : smsDraft);
+        setNotice(tr("Tracking text copied.", "Se copió el mensaje con el enlace."));
       } else {
-        setNotice("Tracking link generated below.");
+        setNotice(tr("Tracking link generated below.", "El enlace privado aparece a continuación."));
       }
     } catch (copyError) {
-      setError(copyError instanceof Error ? copyError.message : "Failed to copy tracking text.");
+      setError(locale === "es" ? "No se pudo copiar el mensaje. Si aparece el enlace, cópialo directamente." : copyError instanceof Error ? copyError.message : "Failed to copy tracking text.");
     } finally {
       setBusy(false);
     }
@@ -61,13 +64,13 @@ export default function BuyerProjectTrackingLinkButton({
         disabled={busy}
         onClick={() => void handleCopyTrackingText()}
       >
-        {busy ? "Preparing..." : "Copy Tracking Text"}
+        {busy ? tr("Preparing…", "Preparando…") : tr("Copy private project link", "Copiar enlace privado")}
       </button>
-      {notice ? <span className="form-status">{notice}</span> : null}
-      {error ? <span className="form-status error">{error}</span> : null}
+      {notice ? <span role="status" className="form-status">{notice}</span> : null}
+      {error ? <span role="alert" className="form-status error">{error}</span> : null}
       {trackingUrl ? (
         <input
-          aria-label="Generated buyer project tracking link"
+          aria-label={tr("Generated private project link", "Enlace privado del proyecto")}
           readOnly
           value={trackingUrl}
         />

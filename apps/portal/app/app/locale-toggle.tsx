@@ -20,7 +20,7 @@ function setLocalePersistence(locale: PortalLocale): boolean {
   return cookieSaved;
 }
 
-export default function LocaleToggle() {
+export default function LocaleToggle({ fullNames = false }: { fullNames?: boolean }) {
   const router = useRouter();
   const locale = useLocale() as PortalLocale;
   const t = useTranslations("localeToggle");
@@ -50,17 +50,19 @@ export default function LocaleToggle() {
         type="button"
         className={`locale-toggle-btn ${locale === "en" ? "active" : ""}`}
         aria-pressed={locale === "en"}
+        lang={fullNames ? "en" : undefined}
         onClick={() => applyLocale("en")}
       >
-        {t("englishShort")}
+        {fullNames ? "English" : t("englishShort")}
       </button>
       <button
         type="button"
         className={`locale-toggle-btn ${locale === "es" ? "active" : ""}`}
         aria-pressed={locale === "es"}
+        lang={fullNames ? "es" : undefined}
         onClick={() => applyLocale("es")}
       >
-        {t("spanishShort")}
+        {fullNames ? "Español" : t("spanishShort")}
       </button>
     </div>
     {notice ? <p className="workspace-locale-notice" role="status">{notice}</p> : null}

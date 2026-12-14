@@ -153,8 +153,20 @@ export function isBuilderWorkspace(input: {
 export function resolvePortalNavSections(input: {
   internalUser: boolean;
   portalVertical?: string | null;
+  endeavorWorkspace?: boolean;
 }): PortalNavSection[] {
   const builderWorkspace = isBuilderWorkspace(input);
+  if (builderWorkspace && input.endeavorWorkspace) {
+    return [{
+      id: "command",
+      labelKey: "workspaceSection",
+      links: [
+        { id: "builder", href: "/app/builder", labelKey: "endeavorProjects" },
+        { id: "jobs", href: "/app/jobs", labelKey: "endeavorInquiries" },
+        { id: "calendar", href: "/app/calendar", labelKey: "endeavorSchedule" },
+      ],
+    }];
+  }
 
   return portalNavSections
     .filter((section) => !section.internalOnly || input.internalUser)

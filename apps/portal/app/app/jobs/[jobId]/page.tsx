@@ -8,6 +8,7 @@ import { canManageAnyOrgJobs } from "@/lib/app-api-permissions";
 import { getRequestTranslator } from "@/lib/i18n";
 import DeleteLeadDialog from "../delete-lead-dialog";
 import { deleteLeadAction } from "../lead-recovery-actions";
+import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
@@ -574,6 +575,7 @@ export default async function ClientJobDetailPage(
     orgId: scope.orgId,
     mobile: getParam(searchParams?.mobile) === "1",
   });
+  const endeavorInquiry = !scope.internalUser && isEndeavorPortal(scope.orgId);
   const viewer = await requireAppPageViewer({
     nextPath: `/app/jobs/${params.jobId}`,
     orgId: scope.orgId,
@@ -611,6 +613,7 @@ export default async function ClientJobDetailPage(
       orgId: scope.orgId,
     },
     include: {
+      buyerProject: { select: { id: true, orgId: true } },
       org: {
         select: {
           id: true,
@@ -939,7 +942,7 @@ export default async function ClientJobDetailPage(
   const measurementsHref = scopedHref(`/app/jobs/${lead.id}?tab=measurements`);
   const invoiceHref = scopedHref(`/app/jobs/${lead.id}?tab=invoice`);
   const createEstimateHref = scopedHref(`/app/estimates?create=1&leadId=${encodeURIComponent(lead.id)}`);
-  const latestEstimateHref = latestEstimate
+  const latestEstimateHref = !endeavorInquiry && latestEstimate
     ? scopedHref(`/app/estimates/${latestEstimate.id}`)
     : null;
   const scheduleCalendarHref = scopedHref(`/app/calendar?quickAction=schedule&leadId=${encodeURIComponent(lead.id)}`);
@@ -949,6 +952,7 @@ export default async function ClientJobDetailPage(
     lead.intakeLocationText,
   );
   const workflow = resolveContractorWorkflow({
+    buyerInquiry: endeavorInquiry,
     now,
     hasMessagingWorkspace,
     latestMessageDirection: latestMessage?.direction || null,
@@ -973,7 +977,12 @@ export default async function ClientJobDetailPage(
     invoiceHref,
     overviewHref,
   });
-  const nextAction: WorkflowAction = {
+  const inquiryProjectHref = lead.buyerProject?.orgId === scope.orgId
+    ? scopedHref(`/app/builder/projects/${lead.buyerProject.id}`)
+    : messagesHref;
+  const nextAction: WorkflowAction = endeavorInquiry && workflow.nextAction.kind === "open_lead"
+    ? { label: lead.buyerProject?.orgId === scope.orgId ? "Open home project" : "Open follow-up", href: inquiryProjectHref }
+    : {
     label: workflow.nextAction.label,
     href: nextActionTarget.href,
     external: nextActionTarget.external,
@@ -1015,7 +1024,7 @@ export default async function ClientJobDetailPage(
     <div className="job-detail-shell">
       <section className="card job-detail-header">
         <Link href={backHref} className="table-link">
-          ← Back to Leads
+          {endeavorInquiry ? "← Back to inquiries" : "← Back to Leads"}
         </Link>
         <div className="job-title-row" style={{ marginTop: 8 }}>
           <h1>{endeavorDemoLeadName(scope.orgId, lead)}</h1>
@@ -1291,7 +1300,7 @@ export default async function ClientJobDetailPage(
             </div>
             <div className="quick-meta" style={{ marginTop: 12 }}>
               <span className="badge">{workflow.stageLabel}</span>
-              {latestEstimate ? (
+              {!endeavorInquiry && latestEstimate ? (
                 <span className="badge">
                   {formatLabel(latestEstimate.status)}
                 </span>
@@ -1314,10 +1323,10 @@ export default async function ClientJobDetailPage(
                 <dt>Contact</dt>
                 <dd>{contactSummary}</dd>
               </div>
-              <div>
+              {!endeavorInquiry && <div>
                 <dt>Estimate</dt>
                 <dd>{estimateSummary}</dd>
-              </div>
+              </div>}
               <div>
                 <dt>Schedule</dt>
                 <dd>{scheduleSummary}</dd>
@@ -1364,10 +1373,10 @@ export default async function ClientJobDetailPage(
                 <dt>Next Follow-up</dt>
                 <dd>{formatDateTime(effectiveNextFollowUpAt)}</dd>
               </div>
-              <div>
+              {!endeavorInquiry && <div>
                 <dt>Estimated Value</dt>
                 <dd>{formatCurrencyFromCents(lead.estimatedRevenueCents)}</dd>
-              </div>
+              </div>}
             </dl>
           </section>
 
@@ -1443,8 +1452,9 @@ export default async function ClientJobDetailPage(
         <section className="card">
           <h2>Follow-up</h2>
           <p className="muted">
-            Text, call, and keep the customer moving toward an estimate or
-            booked job.
+            {endeavorInquiry
+              ? "Follow up on the buyer’s home selection, land, financing, or delivery questions."
+              : "Text, call, and keep the customer moving toward an estimate or booked job."}
           </p>
           {messageLastPage > 1 && (
             <nav className="lead-queue-pages" aria-label="Message history pages">

@@ -8,6 +8,7 @@ import "./regular-workspace.css";
 import "./original-button-polish.css";
 import "./workspace-accent-coherence.css";
 import "./workspace-glass.css";
+import "./endeavor-portal.css";
 import Providers from "./providers";
 import PreserveSamePathScroll from "./_components/preserve-same-path-scroll";
 

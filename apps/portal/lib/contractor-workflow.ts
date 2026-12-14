@@ -41,6 +41,7 @@ export type ContractorWorkflowResolution = {
 
 export type ContractorWorkflowInput = {
   now?: Date;
+  buyerInquiry?: boolean;
   hasMessagingWorkspace: boolean;
   latestMessageDirection: "INBOUND" | "OUTBOUND" | null;
   nextFollowUpAt: Date | null;
@@ -117,6 +118,16 @@ export function resolveContractorWorkflow(input: ContractorWorkflowInput): Contr
       "A follow-up is past due. Reach back out and keep the job moving.",
       "urgent",
       contactAction,
+    );
+  }
+
+  if (input.buyerInquiry) {
+    return buildStage(
+      "lead_active",
+      input.hasScheduledJob ? "Appointment booked" : "Buyer inquiry",
+      "Confirm the home, land, financing, and delivery timing with the buyer.",
+      "active",
+      { kind: "open_lead", label: "Review inquiry" },
     );
   }
 

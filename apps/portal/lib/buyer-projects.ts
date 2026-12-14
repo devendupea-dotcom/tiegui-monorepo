@@ -61,6 +61,9 @@ export type PublicBuyerProjectDetail = {
     completedAt: string | null;
   } | null;
   organization: {
+    id: string;
+    portalVertical: string;
+    logoPhotoId: string | null;
     name: string;
     phone: string;
     email: string;
@@ -128,11 +131,57 @@ const buyerProjectStageContent: Record<
   },
 };
 
-export function formatBuyerProjectStageLabel(stage: BuyerProjectStage): string {
-  return buyerProjectStageContent[stage].label;
+const spanishStageContent: typeof buyerProjectStageContent = {
+  COMPARE_HOMES: {
+    label: "Comparar viviendas y planos",
+    detail: "Endeavor te ayuda a elegir el modelo, el tamaño y la distribución.",
+    buyerPrompt: "Revisa los planos y cuéntanos qué modelos quieres comparar.",
+  },
+  FINANCING_BUDGET: {
+    label: "Financiación y presupuesto",
+    detail: "Revisamos el presupuesto y la financiación antes de decidir sobre el depósito y la entrega.",
+    buyerPrompt: "Confirma tus opciones de financiación y tu presupuesto.",
+  },
+  LAND_FEASIBILITY: {
+    label: "Viabilidad del terreno",
+    detail: "Revisamos el acceso, los servicios públicos, los permisos y la ubicación de la vivienda.",
+    buyerPrompt: "Comparte los datos del terreno, los servicios y el acceso.",
+  },
+  ORDER_DELIVERY: {
+    label: "Pedido y planificación de la entrega",
+    detail: "Coordinamos el modelo elegido, la ruta, la fecha de entrega y los preparativos del terreno.",
+    buyerPrompt: "Revisa el modelo, las opciones y los preparativos de la entrega.",
+  },
+  SETUP_FINISH: {
+    label: "Instalación y acabados",
+    detail: "Coordinamos la colocación, las conexiones y los trabajos finales.",
+    buyerPrompt: "Consulta las solicitudes de acceso y los detalles del recorrido.",
+  },
+  MOVE_IN: {
+    label: "Mudanza y entrega de llaves",
+    detail: "Preparamos la inspección final y la entrega de la vivienda.",
+    buyerPrompt: "Revisa las notas finales, la garantía y los próximos pasos para mudarte.",
+  },
+};
+
+function getStageContent(locale: string) {
+  return locale === "es" ? spanishStageContent : buyerProjectStageContent;
 }
 
-export function formatBuyerProjectTypeLabel(type: BuyerProjectType): string {
+export function formatBuyerProjectStageLabel(stage: BuyerProjectStage, locale = "en"): string {
+  return getStageContent(locale)[stage].label;
+}
+
+export function formatBuyerProjectTypeLabel(type: BuyerProjectType, locale = "en"): string {
+  if (locale === "es") {
+    return {
+      MANUFACTURED_HOME: "Vivienda prefabricada",
+      ADU_DADU: "ADU / DADU",
+      PARK_MODEL: "Modelo para parque",
+      PRESALE: "Oportunidad de preventa",
+      UNKNOWN: "Proyecto de vivienda",
+    }[type];
+  }
   if (type === "MANUFACTURED_HOME") return "Manufactured Home";
   if (type === "ADU_DADU") return "ADU / DADU";
   if (type === "PARK_MODEL") return "Park Model";
@@ -151,6 +200,7 @@ export function nextBuyerProjectStage(
 export function buildBuyerProjectMilestones(
   currentStage: BuyerProjectStage,
   completed = false,
+  locale = "en",
 ): BuyerProjectMilestone[] {
   const currentIndex = Math.max(
     0,
@@ -158,7 +208,7 @@ export function buildBuyerProjectMilestones(
   );
   return buyerProjectStageOrder.map((key, index) => ({
     key,
-    ...buyerProjectStageContent[key],
+    ...getStageContent(locale)[key],
     state:
       completed || index < currentIndex
         ? "complete"
@@ -418,6 +468,9 @@ export async function resolveBuyerProjectLink(token: string) {
         include: {
           org: {
             select: {
+              id: true,
+              portalVertical: true,
+              logoPhotoId: true,
               name: true,
               phone: true,
               email: true,
@@ -450,15 +503,16 @@ export async function resolveBuyerProjectLink(token: string) {
 
 export async function getBuyerProjectByToken(
   token: string,
+  locale = "en",
 ): Promise<PublicBuyerProjectDetail> {
   const project = await resolveBuyerProjectLink(token);
   return {
     projectId: project.id,
     projectName: project.projectName,
     buyerName: project.buyerName,
-    projectTypeLabel: formatBuyerProjectTypeLabel(project.projectType),
+    projectTypeLabel: formatBuyerProjectTypeLabel(project.projectType, locale),
     currentStage: project.currentStage,
-    currentStageLabel: formatBuyerProjectStageLabel(project.currentStage),
+    currentStageLabel: formatBuyerProjectStageLabel(project.currentStage, locale),
     budgetRange: project.budgetRange,
     financingStatus: project.financingStatus,
     landStatus: project.landStatus,
@@ -482,12 +536,15 @@ export async function getBuyerProjectByToken(
       ? {
           statusLabel: formatContractProjectStatusLabel(
             project.contractProject.contractStatus,
+            locale,
           ),
           changeOrderStatusLabel: formatChangeOrderStatusLabel(
             project.contractProject.changeOrderStatus,
+            locale,
           ),
           paymentStatusLabel: formatPaymentMilestoneStatusLabel(
             project.contractProject.paymentStatus,
+            locale,
           ),
           contractDocumentUrl: project.contractProject.contractDocumentUrl,
           contractDocumentLabel: project.contractProject.contractDocumentLabel,
@@ -503,6 +560,9 @@ export async function getBuyerProjectByToken(
         }
       : null,
     organization: {
+      id: project.org.id,
+      portalVertical: project.org.portalVertical,
+      logoPhotoId: project.org.logoPhotoId,
       name: project.org.name,
       phone: project.org.phone || "",
       email: project.org.email || "",
@@ -511,6 +571,7 @@ export async function getBuyerProjectByToken(
     milestones: buildBuyerProjectMilestones(
       project.currentStage,
       Boolean(project.journeyCompletedAt),
+      locale,
     ),
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),

@@ -1,12 +1,15 @@
 "use client";
 
+import EndeavorPortalLogo from "@/components/endeavor-portal-logo";
+import type { EndeavorPortalBrand } from "@/lib/endeavor-portal";
 import TieGuiBrand from "@/components/tiegui-brand";
 import Link from "next/link";
 import type { CalendarAccessRole } from "@prisma/client";
 import { useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
 import ClientPortalNav from "./client-portal-nav";
+import LocaleToggle from "./locale-toggle";
 import LogoutButton from "./logout-button";
 import WorkspaceLink from "./_components/workspace-link";
 
@@ -17,6 +20,7 @@ type MobilePortalMenuProps = {
   email?: string | null;
   internalUser?: boolean;
   portalVertical?: string | null;
+  endeavorBrand?: EndeavorPortalBrand | null;
 };
 
 export default function MobilePortalMenu({
@@ -26,8 +30,10 @@ export default function MobilePortalMenu({
   email,
   internalUser = false,
   portalVertical,
+  endeavorBrand,
 }: MobilePortalMenuProps) {
   const t = useTranslations("portalLayout");
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -81,8 +87,9 @@ export default function MobilePortalMenu({
           <span />
         </button>
         <WorkspaceLink className="mobile-portal-brand-link" href="/app" defaultOrgId={defaultOrgId} prefetch={false}>
-          <TieGuiBrand compact />
+          {endeavorBrand ? <EndeavorPortalLogo brand={endeavorBrand} /> : <TieGuiBrand compact />}
         </WorkspaceLink>
+        {endeavorBrand && <LocaleToggle fullNames />}
       </header>
 
       {open ? (
@@ -128,9 +135,9 @@ export default function MobilePortalMenu({
                   prefetch={false}
                   onClick={() => setOpen(false)}
                 >
-                  <TieGuiBrand subtitle={brandSubtitle} />
+                  {endeavorBrand ? <EndeavorPortalLogo brand={endeavorBrand} /> : <TieGuiBrand subtitle={brandSubtitle} />}
                 </WorkspaceLink>
-                <p className="portal-brand-sub">{brandDescription}</p>
+                {!endeavorBrand && <p className="portal-brand-sub">{brandDescription}</p>}
               </div>
               <button
                 type="button"
@@ -158,6 +165,7 @@ export default function MobilePortalMenu({
                 defaultOrgId={defaultOrgId}
                 internalUser={internalUser}
                 portalVertical={portalVertical}
+                endeavorWorkspace={Boolean(endeavorBrand)}
               />
             </div>
 
@@ -191,7 +199,7 @@ export default function MobilePortalMenu({
               >
                 {workspaceSettingsLabel}
               </WorkspaceLink>
-              <LogoutButton />
+              <LogoutButton label={locale === "es" ? "Cerrar sesión" : "Log Out"} returnTo={endeavorBrand ? "/login?workspace=endeavor" : undefined} />
             </section>
           </aside>
         </dialog>

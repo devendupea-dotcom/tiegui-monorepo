@@ -95,6 +95,7 @@ type ClientPortalNavProps = {
   defaultOrgId?: string | null;
   internalUser?: boolean;
   portalVertical?: string | null;
+  endeavorWorkspace?: boolean;
 };
 
 export default function ClientPortalNav({
@@ -102,6 +103,7 @@ export default function ClientPortalNav({
   defaultOrgId,
   internalUser = false,
   portalVertical,
+  endeavorWorkspace,
 }: ClientPortalNavProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -110,7 +112,7 @@ export default function ClientPortalNav({
   const workerScoped =
     calendarAccessRole === "WORKER" || calendarAccessRole === "READ_ONLY";
   const builderWorkspace = isBuilderWorkspace({ internalUser, portalVertical });
-  const sections = resolvePortalNavSections({ internalUser, portalVertical });
+  const sections = resolvePortalNavSections({ internalUser, portalVertical, endeavorWorkspace });
 
   const primarySections = sections.filter(
     (section) => section.id === "command",
@@ -167,7 +169,7 @@ export default function ClientPortalNav({
   return (
     <nav className="app-nav" aria-label={t("navigationLabel")}>
       {primarySections.map(renderSection)}
-      <div className="app-nav-more">
+      {moreSections.length > 0 && <div className="app-nav-more">
         <button
           type="button"
           className={`app-nav-link app-nav-more-toggle ${moreActive ? "active" : ""}`}
@@ -188,7 +190,7 @@ export default function ClientPortalNav({
         <div id={moreId} className="app-nav-more-content" hidden={!moreOpen}>
           {moreSections.map(renderSection)}
         </div>
-      </div>
+      </div>}
     </nav>
   );
 }

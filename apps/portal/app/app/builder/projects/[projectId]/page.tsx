@@ -1,3 +1,4 @@
+import { getRequestLocale } from "@/lib/i18n";
 import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -32,6 +33,9 @@ export default async function BuilderJourneyPage({
     select: { orgId: true, org: { select: { portalVertical: true } } },
   });
   if (!scope || scope.org.portalVertical !== "HOMEBUILDER") notFound();
+  const locale = await getRequestLocale();
+  const tr = (en: string, es: string) => locale === "es" ? es : en;
+
   const path = `/app/builder/projects/${projectId}`;
   const actor = await requireAppOrgActor(path, scope.orgId);
   if (
@@ -76,6 +80,7 @@ export default async function BuilderJourneyPage({
   const milestones = buildBuyerProjectMilestones(
     project.currentStage,
     Boolean(project.journeyCompletedAt),
+    locale,
   );
   const endpoint = `/api/buyer-projects/${project.id}/journey`;
   return (
@@ -85,33 +90,32 @@ export default async function BuilderJourneyPage({
           className="fieldboard-link"
           href={withOrgQuery("/app/builder", project.orgId, actor.internalUser)}
         >
-          ← Builder workspace
+          {tr("← Builder workspace", "← Proyectos")}
         </Link>
-        <p className="fieldboard-kicker">Buyer project</p>
         <h1>{endeavorDemoProjectName(scope.orgId, project)}</h1>
         <p className="muted">
           {project.journeyCompletedAt
-            ? "Journey complete"
-            : formatBuyerProjectStageLabel(project.currentStage)}
+            ? tr("Journey complete", "Proceso completado")
+            : formatBuyerProjectStageLabel(project.currentStage, locale)}
         </p>
-        <BuyerProjectTrackingLinkButton buyerProjectId={project.id} />
+        <BuyerProjectTrackingLinkButton buyerProjectId={project.id} locale={locale} />
       </header>
 
       <section className="card">
-        <h2>Original inquiry</h2>
+        <h2>{tr("Original inquiry", "Consulta original")}</h2>
         <dl className="journey-contact">
           {Object.entries({
-            Name: project.buyerName,
-            Email: project.email || customer?.email,
-            Phone: project.phoneE164 || customer?.phoneE164,
-            "Build city": project.buildCity,
-            "Build ZIP": project.buildZip,
-            Address: project.buildAddress || lead?.intakeLocationText,
-            Parcel: project.buildParcel,
+            [tr("Name", "Nombre")]: project.buyerName,
+            [tr("Email", "Correo electrónico")]: project.email || customer?.email,
+            [tr("Phone", "Teléfono")]: project.phoneE164 || customer?.phoneE164,
+            [tr("Build city", "Ciudad del proyecto")]: project.buildCity,
+            [tr("Build ZIP", "Código postal")]: project.buildZip,
+            [tr("Address", "Dirección")]: project.buildAddress || lead?.intakeLocationText,
+            [tr("Parcel", "Parcela")]: project.buildParcel,
           }).map(([label, value]) => (
             <div key={label}>
               <dt>{label}</dt>
-              <dd>{value || "Not supplied"}</dd>
+              <dd>{value || tr("Not supplied", "Sin datos")}</dd>
             </div>
           ))}
         </dl>
@@ -127,20 +131,25 @@ export default async function BuilderJourneyPage({
       </section>
 
       <section className="card">
-        <h2>Six-step journey</h2>
+        <h2>{tr("Six-step journey", "Etapas de la vivienda")}</h2>
         <ol className="journey-stages">
           {milestones.map((stage) => (
             <li
               key={stage.key}
               aria-current={stage.state === "current" ? "step" : undefined}
             >
-              {stage.label} <small>{stage.state}</small>
+              {stage.label} <small>{{
+                current: tr("Current", "Actual"),
+                complete: tr("Complete", "Completada"),
+                upcoming: tr("Upcoming", "Próxima"),
+              }[stage.state]}</small>
             </li>
           ))}
         </ol>
-        <h3>Post a buyer update</h3>
+        <h3>{tr("Post a buyer update", "Publicar una novedad para el comprador")}</h3>
         <BuyerJourneyForm
           endpoint={endpoint}
+          locale={locale}
           stages={milestones}
           currentStage={project.currentStage}
           staff
@@ -150,57 +159,58 @@ export default async function BuilderJourneyPage({
       </section>
 
       <section className="card" id="buyer-updates" style={{ scrollMarginTop: "5rem" }}>
-        <h2>Updates &amp; reviews</h2>
-        <nav className="portal-empty-actions" aria-label="Buyer update views">
+        <h2>{tr("Updates & reviews", "Novedades y revisiones")}</h2>
+        <nav className="portal-empty-actions" aria-label={tr("Buyer update views", "Vistas de novedades")}>
           <Link prefetch={false} className={`btn ${updatesView === "review" ? "primary" : "secondary"}`} aria-current={updatesView === "review" ? "page" : undefined} href={updatesHref("review")}>
-            Needs review · {reviewCount}
+            {tr("Needs review", "Por revisar")} · {reviewCount}
           </Link>
           <Link prefetch={false} className={`btn ${updatesView === "all" ? "primary" : "secondary"}`} aria-current={updatesView === "all" ? "page" : undefined} href={updatesHref("all")}>
-            History · {historyCount}
+            {tr("History", "Historial")} · {historyCount}
           </Link>
         </nav>
         {updates.length === 0 ? (
-          <p className="muted">{updatesView === "review" ? "No buyer updates waiting for review." : "No updates yet."}</p>
+          <p className="muted">{updatesView === "review" ? tr("No buyer updates waiting for review.", "No hay novedades pendientes de revisión.") : tr("No updates yet.", "Aún no hay novedades.")}</p>
         ) : (
-          <p className="muted">Showing {pagination.from}–{pagination.through} of {total}</p>
+          <p className="muted">{tr("Showing", "Mostrando")} {pagination.from}–{pagination.through} {tr("of", "de")} {total}</p>
         )}
         <div className="stack">
           {updates.map((update) => (
             <article className="journey-entry" key={update.id}>
               <strong>
-                {formatBuyerProjectStageLabel(update.stage)} ·{" "}
+                {formatBuyerProjectStageLabel(update.stage, locale)} ·{" "}
                 {update.kind === "BUYER"
                   ? update.reviewedAt
-                    ? "Reviewed"
-                    : "Pending review"
+                    ? tr("Reviewed", "Revisado")
+                    : tr("Pending review", "Pendiente de revisión")
                   : update.kind === "ADVANCED"
-                    ? "Step completed"
-                    : "Team update"}
+                    ? tr("Step completed", "Etapa completada")
+                    : tr("Team update", "Novedad del equipo")}
               </strong>
               <p className="muted">
                 {update.author} ·{" "}
-                {update.createdAt.toLocaleDateString("en-US", {
+                {update.createdAt.toLocaleDateString(locale, {
                   timeZone: "America/Los_Angeles",
                 })}
               </p>
               <p className="journey-update-text">{update.text}</p>
               {update.reviewedBy ? (
-                <p className="muted">Reviewed by {update.reviewedBy}</p>
+                <p className="muted">{tr("Reviewed by", "Revisado por")} {update.reviewedBy}</p>
               ) : null}
               {update.videoKey ? (
-                <p className="muted">Private video published</p>
+                <p className="muted">{tr("Private video published", "Video privado publicado")}</p>
               ) : null}
               {update.emailState === "FAILED" ||
               update.emailState === "NOT_AVAILABLE" ? (
                 <p className="muted">
-                  Email not sent. The update is available in the project room.
+                  {tr("Email not sent. The update is available in the project room.", "El correo no se envió. La novedad está en el espacio del proyecto.")}
                 </p>
               ) : null}
               {update.kind === "BUYER" && !update.reviewedAt ? (
                 <details>
-                  <summary>Review this update</summary>
+                  <summary>{tr("Review this update", "Revisar esta novedad")}</summary>
                   <BuyerJourneyForm
                     endpoint={endpoint}
+          locale={locale}
                     stages={milestones}
                     currentStage={update.stage}
                     staff
@@ -213,9 +223,9 @@ export default async function BuilderJourneyPage({
           ))}
         </div>
         {pagination.max > 1 ? (
-          <nav className="portal-empty-actions" aria-label="Buyer update pages">
-            {pagination.page > 1 ? <Link prefetch={false} className="btn secondary" href={updatesHref(updatesView, pagination.page - 1)}>Previous updates</Link> : null}
-            {pagination.page < pagination.max ? <Link prefetch={false} className="btn secondary" href={updatesHref(updatesView, pagination.page + 1)}>Next updates</Link> : null}
+          <nav className="portal-empty-actions" aria-label={tr("Buyer update pages", "Páginas de novedades")}>
+            {pagination.page > 1 ? <Link prefetch={false} className="btn secondary" href={updatesHref(updatesView, pagination.page - 1)}>{tr("Previous updates", "Novedades anteriores")}</Link> : null}
+            {pagination.page < pagination.max ? <Link prefetch={false} className="btn secondary" href={updatesHref(updatesView, pagination.page + 1)}>{tr("Next updates", "Novedades siguientes")}</Link> : null}
           </nav>
         ) : null}
       </section>

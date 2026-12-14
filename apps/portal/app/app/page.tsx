@@ -1,3 +1,4 @@
+import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestTranslator } from "@/lib/i18n";
@@ -21,7 +22,9 @@ export default async function AppHomePage(
     const requestedOrgId = getParam(searchParams?.orgId);
     const scope = await resolveAppScope({ nextPath: "/app", requestedOrgId });
 
-    if (scope.internalUser) {
+    const endeavor = isEndeavorPortal(scope.orgId);
+    const previewingEndeavor = endeavor && requestedOrgId === scope.orgId;
+    if (scope.internalUser && !previewingEndeavor) {
       redirect(withOrgQuery("/app/calendar", scope.orgId, true));
     }
 
@@ -31,6 +34,9 @@ export default async function AppHomePage(
     });
 
     if (viewer.calendarAccessRole === "OWNER" || viewer.calendarAccessRole === "ADMIN") {
+      if (endeavor && !scope.internalUser) {
+        redirect(withOrgQuery("/app/builder", scope.orgId, Boolean(requestedOrgId)));
+      }
       return <OwnerCommandCenter scope={scope} mobile={getParam(searchParams?.mobile) === "1"} />;
     }
 

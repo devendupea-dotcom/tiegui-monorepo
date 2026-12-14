@@ -4,6 +4,7 @@ import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
 import { canManageAnyOrgJobs } from "@/lib/app-api-permissions";
+import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -289,6 +290,8 @@ export default async function JobsPage(props: {
     );
   }
 
+  const endeavorInquiry = !scope.internalUser && isEndeavorPortal(scope.orgId);
+  const simpleInquiryQueue = endeavorInquiry && lane === "pipeline";
   const viewer = await requireAppPageViewer({
     nextPath: "/app/jobs",
     orgId: scope.orgId,
@@ -435,6 +438,7 @@ export default async function JobsPage(props: {
       businessName: true,
       phoneE164: true,
       sourceDetail: true,
+      buyerProject: simpleInquiryQueue && { select: { orgId: true, selectedHomeTitle: true } },
       city: true,
       intakeLocationText: true,
       businessType: true,
@@ -580,7 +584,8 @@ export default async function JobsPage(props: {
     const operationalJobHref = operationalJob?.id
       ? scopedHref(`/app/jobs/records/${operationalJob.id}`)
       : null;
-    const workflow = resolveContractorWorkflow({
+    const resolvedWorkflow = resolveContractorWorkflow({
+      buyerInquiry: endeavorInquiry,
       hasMessagingWorkspace: job.messages.length > 0,
       latestMessageDirection: job.messages[0]?.direction || null,
       nextFollowUpAt: bookingProjection.hasActiveBooking
@@ -595,6 +600,11 @@ export default async function JobsPage(props: {
         latestInvoice && latestInvoice.balanceDue.lte(0),
       ),
     });
+    const workflow = endeavorInquiry && resolvedWorkflow.stage === "lead_active" ? {
+      ...resolvedWorkflow,
+      stageLabel: t(bookingProjection.hasActiveBooking ? "endeavor.staff.appointment" : "endeavor.staff.inquiry"),
+      nextAction: { ...resolvedWorkflow.nextAction, label: t("endeavor.staff.reviewInquiry") },
+    } : resolvedWorkflow;
     const workflowAction = resolveContractorWorkflowActionTarget({
       action: workflow.nextAction,
       messagesHref: scopedHref(`/app/jobs/${job.id}?tab=messages`),
@@ -644,9 +654,9 @@ export default async function JobsPage(props: {
   return (
     <div className="lead-workspace" data-workspace-no-fade>
       <header className="lead-workspace-head workspace-glass-heading">
-        <p className="fieldboard-kicker">{t("jobs.queueKicker")}</p>
-        <h1>{t("jobs.queueTitle")}</h1>
-        <p className="muted lead-workspace-intro">{t("jobs.queueIntro")}</p>
+        {!endeavorInquiry && <p className="fieldboard-kicker">{t("jobs.queueKicker")}</p>}
+        <h1>{endeavorInquiry ? t("endeavor.staff.inquiryTitle") : t("jobs.queueTitle")}</h1>
+        <p className="muted lead-workspace-intro">{endeavorInquiry ? t("endeavor.staff.inquiryIntro") : t("jobs.queueIntro")}</p>
         {canManageAnyOrgJobs(viewer) ? (
           <Link className="btn secondary" href={scopedHref("/app/jobs/deleted")}>
             {t("leadRecovery.title")}
@@ -701,11 +711,11 @@ export default async function JobsPage(props: {
           >
             {t("jobs.lanes.all")} ({allCount})
           </Link>
-          <Link className={`btn lead-lane-extra ${lane === "seed" ? "primary" : "secondary"}`}
+          {!endeavorInquiry && <Link className={`btn lead-lane-extra ${lane === "seed" ? "primary" : "secondary"}`}
             href={buildJobsHref({ lane: "seed", openOnly: "0" })}
             scroll={false} aria-current={lane === "seed" ? "page" : undefined}>
             {t("jobs.seedReview")} ({seedIds.size})
-          </Link>
+          </Link>}
         </nav>
         <p className="muted lead-lane-help">
           {lane === "seed"
@@ -824,7 +834,7 @@ export default async function JobsPage(props: {
         className="lead-workspace-results"
         aria-label={t("jobs.resultsLabel")}
       >
-        <p className="fieldboard-kicker lead-results-count">
+        <p className={simpleInquiryQueue ? "muted lead-results-count" : "fieldboard-kicker lead-results-count"}>
           {pageResults.total ? visibleRange : t("jobs.resultCount", { count: 0 })}
         </p>
         {lane === "seed" ? (
@@ -885,6 +895,48 @@ export default async function JobsPage(props: {
                 {t("jobs.openInbox")}
               </Link>
             </div>
+          </div>
+        ) : simpleInquiryQueue ? (
+          <div className="endeavor-inquiry-wrap">
+            <table className="endeavor-inquiry-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t("endeavor.inquiry.buyer")}</th>
+                  <th scope="col">{t("endeavor.inquiry.homeOrLocation")}</th>
+                  <th scope="col">{t("endeavor.inquiry.nextStep")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleJobs.map((job) => {
+                  const home = job.buyerProject?.orgId === scope.orgId
+                    ? job.buyerProject.selectedHomeTitle
+                    : null;
+                  const location = job.locationLabel === "-" ? null : job.locationLabel;
+                  const urgent = job.workflow.stage === "reply_needed" || job.workflow.stage === "follow_up_overdue";
+                  const action = job.workflow.stage === "reply_needed"
+                    ? t("endeavor.inquiry.reviewReply")
+                    : urgent ? t("endeavor.inquiry.reviewFollowUp") : t("endeavor.staff.reviewInquiry");
+                  return (
+                    <tr key={job.id}>
+                      <th scope="row">{job.displayName}</th>
+                      <td>
+                        {home || location || job.workTypeLabel || t("endeavor.inquiry.detailsPending")}
+                        {home && location && <small>{location}</small>}
+                      </td>
+                      <td>
+                        <Link
+                          href={urgent ? scopedHref(`/app/jobs/${job.id}?tab=messages`) : job.overviewHref}
+                          prefetch={false}
+                          aria-label={t("endeavor.inquiry.actionForBuyer", { action, buyer: job.displayName })}
+                        >
+                          {action} <span aria-hidden="true">→</span>
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         ) : (
           <>
@@ -1015,7 +1067,7 @@ export default async function JobsPage(props: {
                     <th>{t("jobs.table.priority")}</th>
                     <th>{t("jobs.table.invoice")}</th>
                     <th>{t("jobs.table.folderData")}</th>
-                    <th>{t("jobs.table.city")}</th>
+                    <th className={endeavorInquiry ? "lead-location-heading" : undefined}>{t("jobs.table.city")}</th>
                     <th>{t("jobs.table.type")}</th>
                     <th>{t("jobs.table.nextStep")}</th>
                     <th>{t("jobs.table.updated")}</th>
@@ -1186,7 +1238,9 @@ export default async function JobsPage(props: {
                 </tbody>
               </table>
             </div>
-            {pageResults.lastPage > 1 && (
+          </>
+        )}
+            {lane !== "seed" && pageResults.lastPage > 1 && (
               <nav className="lead-queue-pages" aria-label={t("jobs.paginationLabel")}>
                 <span>{t("jobs.pageOf", { page: pageResults.page, total: pageResults.lastPage })}</span>
                 <div>
@@ -1203,10 +1257,8 @@ export default async function JobsPage(props: {
                 </div>
               </nav>
             )}
-          </>
-        )}
       </section>
-      <details className="lead-workspace-tools lead-job-tools">
+      {!simpleInquiryQueue && <details className="lead-workspace-tools lead-job-tools">
         <summary>{t("jobs.jobTools")}</summary>
         <div className="quick-links">
           <Link
@@ -1222,7 +1274,7 @@ export default async function JobsPage(props: {
             {t("jobs.openJobCosting")}
           </Link>
         </div>
-      </details>
+      </details>}
     </div>
   );
 }

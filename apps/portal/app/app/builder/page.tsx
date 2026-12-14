@@ -1,3 +1,4 @@
+import { getRequestLocale, getRequestTranslator } from "@/lib/i18n";
 import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
@@ -137,7 +138,7 @@ async function saveBuyerProjectCustomerUpdate(formData: FormData) {
 export default async function BuilderPortalPage({
   searchParams,
 }: BuilderPageProps) {
-  const params = await searchParams;
+  const [params, t, locale] = await Promise.all([searchParams, getRequestTranslator(), getRequestLocale()]);
   const projectSearch = getParam(params?.projectSearch).trim().slice(0, 100);
   const requestedOrgId = getParam(params?.orgId);
   const scope = await resolveAppScope({
@@ -332,7 +333,7 @@ export default async function BuilderPortalPage({
   return (
     <section className="stack-page">
       {showEndeavorDesk ? (
-        <EndeavorDesk orgId={scope.orgId} orgName={organization.name} internalUser={scope.internalUser} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} />
+        <EndeavorDesk orgId={scope.orgId} orgName={organization.name} internalUser={scope.internalUser} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} staffWorkspace={!scope.internalUser} />
       ) : (
       <>
       <div className="dashboard-hero">
@@ -396,7 +397,7 @@ export default async function BuilderPortalPage({
       <article className="card" id="dealer-contracts">
         {showEndeavorDesk ? (
           <h2 className={styles.projectSectionTitle}>
-            Active contracts <span className="muted">({formatCount(activeContractProjectsCount)})</span>
+            {t("endeavor.staff.contractSection")} <span className="muted">({formatCount(activeContractProjectsCount)})</span>
           </h2>
         ) : (
         <div className="invoice-header-row">
@@ -428,7 +429,7 @@ export default async function BuilderPortalPage({
                 {showEndeavorDesk ? (
                   <summary className={styles.disclosureSummary}>
                     <span className={styles.projectName}>{endeavorDemoProjectName(scope.orgId, contract.buyerProject)}</span>
-                    <span className={styles.projectStatus}>{formatContractProjectStatusLabel(contract.contractStatus)}</span>
+                    <span className={styles.projectStatus}>{formatContractProjectStatusLabel(contract.contractStatus, locale)}</span>
                   </summary>
                 ) : null}
                 <div className={showEndeavorDesk ? `stack-cell ${styles.projectBody}` : "stack-cell"}>
@@ -453,6 +454,7 @@ export default async function BuilderPortalPage({
                     </div>
                     <div className="portal-empty-actions">
                       <BuyerProjectTrackingLinkButton
+                        locale={showEndeavorDesk ? locale : "en"}
                         buyerProjectId={contract.buyerProject.id}
                       />
                       {contract.buyerProject.leadId ? (
@@ -708,7 +710,7 @@ export default async function BuilderPortalPage({
       <article className="card" id="buyer-projects">
         {showEndeavorDesk ? (
           <h2 className={styles.projectSectionTitle}>
-            Recent buyer projects <span className="muted">({formatCount(buyerProjectsCount)} total)</span>
+            {t("endeavor.staff.recent")} <span className="muted">({formatCount(buyerProjectsCount)} total)</span>
           </h2>
         ) : (
         <div className="invoice-header-row">
@@ -757,7 +759,7 @@ export default async function BuilderPortalPage({
                 {showEndeavorDesk ? (
                   <summary className={styles.disclosureSummary}>
                     <span className={styles.projectName}>{endeavorDemoProjectName(scope.orgId, project)}</span>
-                    <span className={styles.projectStatus}>{formatBuyerProjectStageLabel(project.currentStage)}</span>
+                    <span className={styles.projectStatus}>{formatBuyerProjectStageLabel(project.currentStage, locale)}</span>
                   </summary>
                 ) : null}
                 <div className={showEndeavorDesk ? `stack-cell ${styles.projectBody}` : "stack-cell"}>
@@ -765,12 +767,12 @@ export default async function BuilderPortalPage({
                     <div className="stack-cell">
                       {!showEndeavorDesk ? (<>
                       <span className="badge status-running">
-                        {formatBuyerProjectStageLabel(project.currentStage)}
+                        {formatBuyerProjectStageLabel(project.currentStage, locale)}
                       </span>
                       <strong>{endeavorDemoProjectName(scope.orgId, project)}</strong>
                       </>) : null}
                       <span className="muted">
-                        {formatBuyerProjectTypeLabel(project.projectType)}
+                        {formatBuyerProjectTypeLabel(project.projectType, locale)}
                         {project.smsOptIn ? " | SMS opted in" : ""}
                       </span>
                     </div>
@@ -786,6 +788,7 @@ export default async function BuilderPortalPage({
                         Open project journey
                       </Link>
                       <BuyerProjectTrackingLinkButton
+                        locale={showEndeavorDesk ? locale : "en"}
                         buyerProjectId={project.id}
                       />
                       {project.contractProject ? (

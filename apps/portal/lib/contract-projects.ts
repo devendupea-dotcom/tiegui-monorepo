@@ -60,16 +60,42 @@ const paymentMilestoneStatusLabels: Record<PaymentMilestoneStatus, string> = {
   PAID_IN_FULL: "Paid In Full",
 };
 
-export function formatContractProjectStatusLabel(status: ContractProjectStatus): string {
-  return contractProjectStatusLabels[status];
+const contractProjectStatusLabelsEs: Record<ContractProjectStatus, string> = {
+  "DRAFT": "Borrador",
+  "SENT": "Enviado",
+  "SIGNED": "Firmado",
+  "DEPOSIT_PAID": "Depósito pagado",
+  "ACTIVE": "Activo",
+  "COMPLETE": "Completado"
+};
+
+export function formatContractProjectStatusLabel(status: ContractProjectStatus, locale = "en"): string {
+  return (locale === "es" ? contractProjectStatusLabelsEs : contractProjectStatusLabels)[status];
 }
 
-export function formatChangeOrderStatusLabel(status: ChangeOrderStatus): string {
-  return changeOrderStatusLabels[status];
+const changeOrderStatusLabelsEs: Record<ChangeOrderStatus, string> = {
+  "NONE": "Sin cambios",
+  "DRAFT": "Cambio en borrador",
+  "SENT": "Cambio enviado",
+  "APPROVED": "Cambio aprobado",
+  "DECLINED": "Cambio rechazado",
+  "COMPLETED": "Cambio completado"
+};
+
+export function formatChangeOrderStatusLabel(status: ChangeOrderStatus, locale = "en"): string {
+  return (locale === "es" ? changeOrderStatusLabelsEs : changeOrderStatusLabels)[status];
 }
 
-export function formatPaymentMilestoneStatusLabel(status: PaymentMilestoneStatus): string {
-  return paymentMilestoneStatusLabels[status];
+const paymentMilestoneStatusLabelsEs: Record<PaymentMilestoneStatus, string> = {
+  "NOT_STARTED": "Pago sin iniciar",
+  "DEPOSIT_PENDING": "Depósito pendiente",
+  "DEPOSIT_PAID": "Depósito pagado",
+  "PROGRESS_PAYMENT_DUE": "Pago parcial pendiente",
+  "PAID_IN_FULL": "Pagado en su totalidad"
+};
+
+export function formatPaymentMilestoneStatusLabel(status: PaymentMilestoneStatus, locale = "en"): string {
+  return (locale === "es" ? paymentMilestoneStatusLabelsEs : paymentMilestoneStatusLabels)[status];
 }
 
 function requireContractProjectStatus(value: string): ContractProjectStatus {

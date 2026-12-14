@@ -1,3 +1,7 @@
+import PortalLanguageSwitch from "@/components/portal-language-switch";
+import { getRequestLocale, getRequestTranslator } from "@/lib/i18n";
+import EndeavorPortalLogo from "@/components/endeavor-portal-logo";
+import { getEndeavorPortalBrand } from "@/lib/endeavor-portal";
 import { AppApiError } from "@/lib/app-api-permissions";
 import {
   formatBuyerProjectStageLabel,
@@ -15,21 +19,16 @@ export const metadata = {
   },
 };
 
-function formatProjectDate(value: string): string {
-  return new Intl.DateTimeFormat("en-US", {
+function formatProjectDate(value: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
     year: "numeric",
   }).format(new Date(value));
 }
 
-function formatSquareFeet(value: number | null): string | null {
-  return value ? `${value.toLocaleString()} sq ft` : null;
-}
-
-function formatProjectMoneyFromCents(value: number | null): string {
-  if (value === null) return "Deposit amount to be confirmed";
-  return new Intl.NumberFormat("en-US", {
+function formatProjectMoneyFromCents(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
     style: "currency",
     currency: "USD",
     maximumFractionDigits: 0,
@@ -56,11 +55,14 @@ export default async function BuyerProjectPage(props: {
     token: string;
   }>;
 }) {
-  const params = await props.params;
+  const [params, locale, translate] = await Promise.all([props.params, getRequestLocale(), getRequestTranslator()]);
+  const t = (key: Parameters<typeof translate>[0], values?: Record<string, string | number>) => translate(key, values);
 
   try {
-    const project = await getBuyerProjectByToken(params.token);
-    const updates = await prisma.buyerJourneyUpdate.findMany({
+    const project = await getBuyerProjectByToken(params.token, locale);
+    const [brand, updates] = await Promise.all([
+      getEndeavorPortalBrand(project.organization),
+      prisma.buyerJourneyUpdate.findMany({
       where: { buyerProjectId: project.projectId },
       orderBy: { createdAt: "desc" },
       take: 100,
@@ -76,7 +78,8 @@ export default async function BuyerProjectPage(props: {
         videoKey: true,
         videoType: true,
       },
-    });
+      }),
+    ]);
     const journeyEndpoint = `/api/buyer-journey/${encodeURIComponent(params.token)}`;
     const homeUrl = resolveExternalHomeUrl({
       homeUrl: project.selectedHome.url,
@@ -84,23 +87,21 @@ export default async function BuyerProjectPage(props: {
     });
     const homeFacts = [
       project.selectedHome.type,
-      project.selectedHome.beds ? `${project.selectedHome.beds} bed` : null,
-      project.selectedHome.bathsLabel
-        ? `${project.selectedHome.bathsLabel} bath`
-        : null,
-      formatSquareFeet(project.selectedHome.sqft),
+      project.selectedHome.beds ? t("endeavor.buyer.beds", { count: project.selectedHome.beds }) : null,
+      project.selectedHome.bathsLabel,
+      project.selectedHome.sqft ? t("endeavor.buyer.squareFeet", { area: project.selectedHome.sqft.toLocaleString(locale) }) : null,
     ].filter(Boolean);
 
     return (
-      <main className="estimate-share-page tracking-page">
+      <main className="estimate-share-page tracking-page" data-endeavor-portal={brand ? "" : undefined} lang={locale}>
         <section className="card estimate-share-card tracking-card">
           <header className="estimate-share-header">
             <div className="estimate-share-brand">
               <div className="stack-cell">
-                <span className="estimate-share-eyebrow">
-                  Endeavor Home Journey
-                </span>
-                <h1>{project.organization.name}</h1>
+                {brand ? <EndeavorPortalLogo brand={brand} /> : (
+                  <span className="estimate-share-eyebrow">Endeavor Home Journey</span>
+                )}
+                <h1>{brand ? t("endeavor.buyer.title") : project.organization.name}</h1>
                 {project.organization.website ? (
                   <a
                     href={project.organization.website}
@@ -113,37 +114,38 @@ export default async function BuyerProjectPage(props: {
               </div>
             </div>
             <div className="stack-cell estimate-share-status">
+              {brand && <PortalLanguageSwitch />}
               <span className="badge status-scheduled">
                 {project.currentStageLabel}
               </span>
               <strong>{project.projectName}</strong>
               <span className="muted">
-                Private project room for {project.buyerName}
+                {t("endeavor.buyer.privateRoom", { name: project.buyerName })}
               </span>
             </div>
           </header>
 
           <div className="estimate-share-meta-grid">
             <article className="estimate-share-panel">
-              <span className="muted">Project Type</span>
+              <span className="muted">{t("endeavor.buyer.type")}</span>
               <strong>{project.projectTypeLabel}</strong>
-              <span>{project.timeline || "Timeline to be confirmed"}</span>
+              <span>{project.timeline || t("endeavor.buyer.timeline")}</span>
               <span className="muted">
-                Updated {formatProjectDate(project.updatedAt)}
+                {t("endeavor.buyer.updated", { date: formatProjectDate(project.updatedAt, locale) })}
               </span>
             </article>
             <article className="estimate-share-panel">
-              <span className="muted">Budget + Financing</span>
-              <strong>{project.budgetRange || "Budget range pending"}</strong>
+              <span className="muted">{t("endeavor.buyer.budget")}</span>
+              <strong>{project.budgetRange || t("endeavor.buyer.budgetPending")}</strong>
               <span>
-                {project.financingStatus || "Financing path to be confirmed"}
+                {project.financingStatus || t("endeavor.buyer.financingPending")}
               </span>
               <span className="muted">
-                {project.landStatus || "Land/site status pending"}
+                {project.landStatus || t("endeavor.buyer.landPending")}
               </span>
             </article>
             <article className="estimate-share-panel">
-              <span className="muted">Contact</span>
+              <span className="muted">{t("endeavor.buyer.contact")}</span>
               <strong>{project.organization.name}</strong>
               {project.organization.phone ? (
                 <span>{project.organization.phone}</span>
@@ -157,10 +159,9 @@ export default async function BuyerProjectPage(props: {
           <section className="estimate-share-section">
             <div className="dispatch-panel-head">
               <div>
-                <h2>Selected Home Context</h2>
+                <h2>{t("endeavor.buyer.selectedHome")}</h2>
                 <p className="muted">
-                  The details below come from the Endeavor website inquiry and
-                  keep the portal tied to the home path you started from.
+                  {t("endeavor.buyer.selectedContext")}
                 </p>
               </div>
             </div>
@@ -169,10 +170,10 @@ export default async function BuyerProjectPage(props: {
               <span className="muted">
                 {project.selectedHome.modelSeries ||
                   project.selectedHome.status ||
-                  "Home starting point"}
+                  t("endeavor.buyer.modelStarting")}
               </span>
               <strong>
-                {project.selectedHome.title || "Home selection to be confirmed"}
+                {project.selectedHome.title || t("endeavor.buyer.selectionPending")}
               </strong>
               {homeFacts.length > 0 ? (
                 <span>{homeFacts.join(" | ")}</span>
@@ -185,7 +186,7 @@ export default async function BuyerProjectPage(props: {
               ) : null}
               {homeUrl ? (
                 <a href={homeUrl} target="_blank" rel="noreferrer">
-                  Review home details
+                  {t("endeavor.buyer.viewHome")}
                 </a>
               ) : null}
             </article>
@@ -194,10 +195,9 @@ export default async function BuyerProjectPage(props: {
           <section className="estimate-share-section">
             <div className="dispatch-panel-head">
               <div>
-                <h2>Home Journey</h2>
+                <h2>{t("endeavor.buyer.journey")}</h2>
                 <p className="muted">
-                  Endeavor uses these stages to keep the home, financing, land
-                  fit, delivery, setup, and move-in path connected.
+                  {t("endeavor.buyer.journeyBody")}
                 </p>
               </div>
             </div>
@@ -218,34 +218,35 @@ export default async function BuyerProjectPage(props: {
           </section>
 
           <section className="estimate-share-section buyer-journey">
-            <h2>Project updates</h2>
+            <h2>{t("endeavor.buyer.updates")}</h2>
             <p className="muted">
-              Your team reviews updates before marking a step complete.
+              {t("endeavor.buyer.updatesBody")}
             </p>
             <BuyerJourneyForm
               endpoint={journeyEndpoint}
+              locale={locale}
               stages={project.milestones}
               currentStage={project.currentStage}
             />
             {updates.map((update) => (
               <article className="journey-entry" key={update.id}>
                 <strong>
-                  {formatBuyerProjectStageLabel(update.stage)} ·{" "}
+                  {formatBuyerProjectStageLabel(update.stage, locale)} ·{" "}
                   {update.kind === "BUYER"
                     ? update.reviewedAt
-                      ? "Reviewed"
-                      : "Pending review"
+                      ? t("endeavor.buyer.reviewed")
+                      : t("endeavor.buyer.pendingReview")
                     : update.kind === "ADVANCED"
-                      ? "Step completed"
-                      : "Team update"}
+                      ? t("endeavor.buyer.stepCompleted")
+                      : t("endeavor.buyer.teamUpdate")}
                 </strong>
                 <p className="muted">
                   {update.author} ·{" "}
-                  {formatProjectDate(update.createdAt.toISOString())}
+                  {formatProjectDate(update.createdAt.toISOString(), locale)}
                 </p>
                 <p className="journey-update-text">{update.text}</p>
                 {update.reviewedBy ? (
-                  <p className="muted">Reviewed by {update.reviewedBy}</p>
+                  <p className="muted">{t("endeavor.buyer.reviewedBy", { name: update.reviewedBy })}</p>
                 ) : null}
                 {update.videoKey ? (
                   <>
@@ -253,7 +254,7 @@ export default async function BuyerProjectPage(props: {
                       controls
                       playsInline
                       preload="none"
-                      aria-label="Private progress video"
+                      aria-label={t("endeavor.buyer.privateVideo")}
                     >
                       <source
                         src={`${journeyEndpoint}?video=${encodeURIComponent(update.id)}`}
@@ -264,7 +265,7 @@ export default async function BuyerProjectPage(props: {
                       href={`${journeyEndpoint}?video=${encodeURIComponent(update.id)}`}
                       className="btn secondary"
                     >
-                      Open video
+                      {t("endeavor.buyer.openVideo")}
                     </a>
                   </>
                 ) : null}
@@ -276,17 +277,16 @@ export default async function BuyerProjectPage(props: {
             <section className="estimate-share-section">
               <div className="dispatch-panel-head">
                 <div>
-                  <h2>Contract + Build Updates</h2>
+                  <h2>{t("endeavor.buyer.contractBuild")}</h2>
                   <p className="muted">
-                    Contract, deposit, change order, and build-start details
-                    stay connected to the same Endeavor project room.
+                    {t("endeavor.buyer.contractBuildBody")}
                   </p>
                 </div>
               </div>
 
               <div className="estimate-share-meta-grid">
                 <article className="estimate-share-panel">
-                  <span className="muted">Contract Status</span>
+                  <span className="muted">{t("endeavor.buyer.contractStatus")}</span>
                   <strong>{project.contractProject.statusLabel}</strong>
                   {project.contractProject.contractDocumentUrl ? (
                     <a
@@ -295,45 +295,44 @@ export default async function BuyerProjectPage(props: {
                       rel="noreferrer"
                     >
                       {project.contractProject.contractDocumentLabel ||
-                        "Open contract document"}
+                        t("endeavor.buyer.openContract")}
                     </a>
                   ) : (
-                    <span>Contract document link pending</span>
+                    <span>{t("endeavor.buyer.contractPending")}</span>
                   )}
                   <span className="muted">
                     {project.contractProject.contractSignedAt
-                      ? `Signed ${formatProjectDate(project.contractProject.contractSignedAt)}`
-                      : "Signature status pending"}
+                      ? t("endeavor.buyer.signed", { date: formatProjectDate(project.contractProject.contractSignedAt, locale) })
+                      : t("endeavor.buyer.signaturePending")}
                   </span>
                 </article>
                 <article className="estimate-share-panel">
-                  <span className="muted">Deposit + Payments</span>
+                  <span className="muted">{t("endeavor.buyer.depositPayments")}</span>
                   <strong>{project.contractProject.paymentStatusLabel}</strong>
                   <span>
-                    {formatProjectMoneyFromCents(
-                      project.contractProject.depositDueCents,
-                    )}
+                    {project.contractProject.depositDueCents === null
+                      ? t("endeavor.buyer.depositAmount")
+                      : formatProjectMoneyFromCents(project.contractProject.depositDueCents, locale)}
                   </span>
                   <span className="muted">
                     {project.contractProject.depositPaidAt
-                      ? `Deposit received ${formatProjectDate(project.contractProject.depositPaidAt)}`
-                      : "Deposit receipt pending"}
+                      ? t("endeavor.buyer.depositReceived", { date: formatProjectDate(project.contractProject.depositPaidAt, locale) })
+                      : t("endeavor.buyer.depositPending")}
                   </span>
                 </article>
                 <article className="estimate-share-panel">
-                  <span className="muted">Estimates</span>
+                  <span className="muted">{t("endeavor.buyer.changeOrders")}</span>
                   <strong>
                     {project.contractProject.changeOrderStatusLabel}
                   </strong>
                   <span>
                     {project.contractProject.activeStartedAt
-                      ? `Build active since ${formatProjectDate(project.contractProject.activeStartedAt)}`
-                      : "Build start pending"}
+                      ? t("endeavor.buyer.buildStarted", { date: formatProjectDate(project.contractProject.activeStartedAt, locale) })
+                      : t("endeavor.buyer.buildPending")}
                   </span>
                   {project.contractProject.completedAt ? (
                     <span className="muted">
-                      Completed{" "}
-                      {formatProjectDate(project.contractProject.completedAt)}
+                      {t("endeavor.buyer.completedDate", { date: formatProjectDate(project.contractProject.completedAt, locale) })}
                     </span>
                   ) : null}
                 </article>
@@ -344,7 +343,7 @@ export default async function BuyerProjectPage(props: {
           <section className="estimate-share-section">
             <div className="estimate-share-meta-grid">
               <article className="estimate-share-panel">
-                <span className="muted">Next From Buyer</span>
+                <span className="muted">{t("endeavor.buyer.buyerNext")}</span>
                 <strong>{project.currentStageLabel}</strong>
                 <span>
                   {project.buyerNextStep ||
@@ -353,21 +352,21 @@ export default async function BuyerProjectPage(props: {
                 </span>
               </article>
               <article className="estimate-share-panel">
-                <span className="muted">Buyer Goal</span>
+                <span className="muted">{t("endeavor.buyer.buyerGoal")}</span>
                 <strong>
                   {project.buyerGoal
-                    ? "Shared with Endeavor"
-                    : "To be confirmed"}
+                    ? t("endeavor.buyer.shared")
+                    : t("endeavor.buyer.toConfirm")}
                 </strong>
                 {project.buyerGoal ? <span>{project.buyerGoal}</span> : null}
               </article>
               <article className="estimate-share-panel">
-                <span className="muted">Project Notes</span>
+                <span className="muted">{t("endeavor.buyer.projectNotes")}</span>
                 <strong>
-                  {project.publicNotes || "Updates will appear here"}
+                  {project.publicNotes || t("endeavor.buyer.notesPending")}
                 </strong>
                 <span className="muted">
-                  Created {formatProjectDate(project.createdAt)}
+                  {t("endeavor.buyer.created", { date: formatProjectDate(project.createdAt, locale) })}
                 </span>
               </article>
             </div>
@@ -376,18 +375,13 @@ export default async function BuyerProjectPage(props: {
       </main>
     );
   } catch (error) {
-    const message =
-      error instanceof AppApiError
-        ? error.message
-        : error instanceof Error
-          ? error.message
-          : "This project link is invalid or no longer available.";
+    const message = error instanceof AppApiError && locale === "en" ? error.message : t("endeavor.buyer.unavailableBody");
 
     return (
-      <main className="estimate-share-page tracking-page">
+      <main className="estimate-share-page tracking-page" lang={locale}>
         <section className="card estimate-share-card">
           <div className="portal-empty-state tracking-empty-state">
-            <strong>Project room unavailable</strong>
+            <strong>{t("endeavor.buyer.unavailable")}</strong>
             <p className="muted">{message}</p>
           </div>
         </section>

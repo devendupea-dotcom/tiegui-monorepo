@@ -1,3 +1,4 @@
+import { getRequestLocale } from "@/lib/i18n";
 import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -52,14 +53,17 @@ async function saveInternalStep(form: FormData) {
   redirect(back("saved=internal-step"));
 }
 
-function displayDate(value: Date) {
-  return new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"America/Los_Angeles"}).format(value);
+function displayDate(value: Date, locale: string) {
+  return new Intl.DateTimeFormat(locale,{month:"short",day:"numeric",year:"numeric",timeZone:"America/Los_Angeles"}).format(value);
 }
 
 export default async function DealerWorkboard({searchParams}: {searchParams?:Promise<Record<string,string|string[]|undefined>>}) {
   const params=await searchParams;
   const scope=await resolveAppScope({nextPath:path,requestedOrgId:getParam(params?.orgId)});
   await requireManager(scope.orgId);
+  const locale = await getRequestLocale();
+  const tr = (en: string, es: string) => locale === "es" ? es : en;
+
   const viewValue=getParam(params?.view);
   const view=views.find(x=>x===viewValue)??"all";
   const stage=stages.find(x=>x===getParam(params?.stage));
@@ -106,34 +110,34 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
   return (
     <div className={styles.board}>
       <header className={styles.hero} data-workspace-no-fade>
-        <a href={withOrgQuery("/app/builder",scope.orgId,scope.internalUser)}>← Back Room</a>
-        <h1>Dealer Workboard</h1>
-        <p>Track each buyer from home selection to move-in and leave the team a clear next step.</p>
+        <a href={withOrgQuery("/app/builder",scope.orgId,scope.internalUser)}>{scope.internalUser ? "← Back Room" : tr("← Projects", "← Proyectos")}</a>
+        <h1>{scope.internalUser ? "Dealer Workboard" : tr("Home projects", "Proyectos de vivienda")}</h1>
+        <p>{tr("Track each buyer from home selection to move-in and leave the team a clear next step.", "Sigue cada proyecto desde la selección de la vivienda hasta la mudanza y define el próximo paso.")}</p>
       </header>
       <section className="card" data-workspace-no-fade>
         <div className={styles.tools}>
-          <nav className={styles.views} aria-label="Project views">
-            <a className={`btn ${view==="all"?"primary":"secondary"}`} aria-current={view==="all"?"page":undefined} href={href("all")}>Active</a>
-            <a className={`btn ${view==="attention"?"primary":"secondary"}`} aria-current={view==="attention"?"page":undefined} href={href("attention")}>Needs attention · {attention}</a>
-            <a className={`btn ${view==="buyer_review"?"primary":"secondary"}`} aria-current={view==="buyer_review"?"page":undefined} href={href("buyer_review")}>Buyer updates · {awaitingReview}</a>
-            <a className={`btn ${view==="completed"?"primary":"secondary"}`} aria-current={view==="completed"?"page":undefined} href={href("completed")}>Completed · {complete}</a>
-            <a className={`btn ${view==="any"?"primary":"secondary"}`} aria-current={view==="any"?"page":undefined} href={href("any")}>All projects</a>
+          <nav className={styles.views} aria-label={tr("Project views", "Vistas de proyectos")}>
+            <a className={`btn ${view==="all"?"primary":"secondary"}`} aria-current={view==="all"?"page":undefined} href={href("all")}>{tr("Active", "Activos")}</a>
+            <a className={`btn ${view==="attention"?"primary":"secondary"}`} aria-current={view==="attention"?"page":undefined} href={href("attention")}>{tr("Needs attention", "Requieren atención")} · {attention}</a>
+            <a className={`btn ${view==="buyer_review"?"primary":"secondary"}`} aria-current={view==="buyer_review"?"page":undefined} href={href("buyer_review")}>{tr("Buyer updates", "Novedades de compradores")} · {awaitingReview}</a>
+            <a className={`btn ${view==="completed"?"primary":"secondary"}`} aria-current={view==="completed"?"page":undefined} href={href("completed")}>{tr("Completed", "Completados")} · {complete}</a>
+            <a className={`btn ${view==="any"?"primary":"secondary"}`} aria-current={view==="any"?"page":undefined} href={href("any")}>{tr("All projects", "Todos los proyectos")}</a>
           </nav>
           <form action={path} method="get" className={styles.filters}>
             {scope.internalUser?<input type="hidden" name="orgId" value={scope.orgId}/>:null}
             <input type="hidden" name="view" value={view}/>
-            <label>Find buyer, email, model, city or ZIP<input name="q" type="search" defaultValue={q} maxLength={100}/></label>
-            <label>Stage<select name="stage" defaultValue={stage??""}><option value="">All stages</option>{stages.map(value=><option key={value} value={value}>{formatBuyerProjectStageLabel(value)}</option>)}</select></label>
-            <button type="submit" className="btn secondary">Apply filters</button>
-            {q || stage ? <a className="btn secondary" href={withOrgQuery(`${path}?view=${view}`,scope.orgId,scope.internalUser)}>Clear filters</a> : null}
+            <label>{tr("Find buyer, email, model, city or ZIP", "Buscar por comprador, correo, modelo, ciudad o código postal")}<input name="q" type="search" defaultValue={q} maxLength={100}/></label>
+            <label>{tr("Stage", "Etapa")}<select name="stage" defaultValue={stage??""}><option value="">{tr("All stages", "Todas las etapas")}</option>{stages.map(value=><option key={value} value={value}>{formatBuyerProjectStageLabel(value, locale)}</option>)}</select></label>
+            <button type="submit" className="btn secondary">{tr("Apply filters", "Aplicar filtros")}</button>
+            {q || stage ? <a className="btn secondary" href={withOrgQuery(`${path}?view=${view}`,scope.orgId,scope.internalUser)}>{tr("Clear filters", "Borrar filtros")}</a> : null}
           </form>
         </div>
-        <p className="muted">{total} {total===1?"project":"projects"} · Most recently updated first.</p>
-        {params?.saved==="internal-step"?<p role="status">Internal next step saved.</p>:null}
-        {params?.error==="project-changed"?<p role="alert">This project changed. Review the latest details, then save again.</p>:null}
-        {params?.error==="invalid-step"?<p role="alert">That update couldn't be saved. Keep the next step under 600 characters.</p>:null}
+        <p className="muted">{total} {total===1?tr("project", "proyecto"):tr("projects", "proyectos")} · {tr("Most recently updated first.", "Más recientes primero.")}</p>
+        {params?.saved==="internal-step"?<p role="status">{tr("Internal next step saved.", "Se guardó el próximo paso.")}</p>:null}
+        {params?.error==="project-changed"?<p role="alert">{tr("This project changed. Review the latest details, then save again.", "Este proyecto cambió. Revisa los datos actuales y vuelve a guardar.")}</p>:null}
+        {params?.error==="invalid-step"?<p role="alert">{tr("That update couldn't be saved. Keep the next step under 600 characters.", "No se pudo guardar. Escribe un próximo paso de hasta 600 caracteres.")}</p>:null}
       </section>
-      {rows.length===0?<section className="card">{q || stage ? "No projects match these filters." : view === "buyer_review" ? "No buyer updates waiting for review." : view === "attention" ? "No projects need attention." : "No projects in this view yet."}</section>:null}
+      {rows.length===0?<section className="card">{q || stage ? tr("No projects match these filters.", "No hay proyectos que coincidan con estos filtros.") : view === "buyer_review" ? tr("No buyer updates waiting for review.", "No hay novedades pendientes de revisión.") : view === "attention" ? tr("No projects need attention.", "Ningún proyecto requiere atención.") : tr("No projects in this view yet.", "Aún no hay proyectos en esta vista.")}</section>:null}
       <div className={styles.cards}>
         {rows.map(row=>{
           const lead=row.lead?.orgId===scope.orgId?row.lead:null;
@@ -144,44 +148,44 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
           const overdue=contactable&&lead.nextFollowUpAt&&lead.nextFollowUpAt<now;
           return (
             <article className={`card ${styles.record}`} key={row.id} data-workspace-no-fade>
-              <header><h2>{endeavorDemoProjectName(scope.orgId, row)}</h2><p className="muted">{row.buyerName} · {formatBuyerProjectStageLabel(row.currentStage)}</p></header>
-              <div><strong>Internal next step</strong><p className={styles.step}>{row.internalNextStep||"No next step recorded."}</p></div>
+              <header><h2>{endeavorDemoProjectName(scope.orgId, row)}</h2><p className="muted">{row.buyerName} · {formatBuyerProjectStageLabel(row.currentStage, locale)}</p></header>
+              <div><strong>{tr("Internal next step", "Próximo paso del equipo")}</strong><p className={styles.step}>{row.internalNextStep||tr("No next step recorded.", "Sin próximo paso.")}</p></div>
               <div className={styles.filters}>
-                <a className="btn secondary" href={withOrgQuery(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "buyer_review" ? "?updates=review#buyer-updates" : ""}`,scope.orgId,scope.internalUser)}>{view === "buyer_review" ? "Review buyer update" : "Open project"}</a>
-                {lead?<a className="btn secondary" href={withOrgQuery(`/app/jobs/${encodeURIComponent(lead.id)}`,scope.orgId,scope.internalUser)}>Open lead</a>:null}
+                <a className="btn secondary" href={withOrgQuery(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "buyer_review" ? "?updates=review#buyer-updates" : ""}`,scope.orgId,scope.internalUser)}>{view === "buyer_review" ? tr("Review buyer update", "Revisar novedad") : tr("Open project", "Abrir proyecto")}</a>
+                {lead?<a className="btn secondary" href={withOrgQuery(`/app/jobs/${encodeURIComponent(lead.id)}`,scope.orgId,scope.internalUser)}>{tr("Open lead", "Abrir consulta")}</a>:null}
               </div>
               <details className={styles.projectDetails}>
-                <summary>Project details</summary>
+                <summary>{tr("Project details", "Detalles del proyecto")}</summary>
                 <dl className={styles.facts}>
-                    <div><dt>Home</dt><dd>{row.selectedHomeTitle||"Not selected"}</dd></div>
-                    <div><dt>Location</dt><dd>{[row.buildCity,row.buildZip].filter(Boolean).join(" ")||"Not recorded"}</dd></div>
-                    <div><dt>Lead owner</dt><dd>{validOwner ? assignee.name || "Assigned team member" : lead ? "Unassigned" : "No linked lead"}</dd></div>
-                    <div><dt>Follow-up</dt><dd>{contactable&&lead.nextFollowUpAt?`${overdue?"Overdue · ":""}${displayDate(lead.nextFollowUpAt)}`:lead&& !contactable?"Lead closed":"Not scheduled"}</dd></div>
-                    <div><dt>Land status</dt><dd>{row.landStatus||"Not recorded"}</dd></div>
-                    <div><dt>Financing status</dt><dd>{row.financingStatus||"Not recorded"}</dd></div>
-                    <div><dt>Contract</dt><dd>{contract?formatContractProjectStatusLabel(contract.contractStatus):"No contract yet"}</dd></div>
-                    {contract?<div><dt>Payment status</dt><dd>{formatPaymentMilestoneStatusLabel(contract.paymentStatus)}</dd></div>:null}
-                    <div><dt>Updated</dt><dd>{displayDate(row.updatedAt)}</dd></div>
+                    <div><dt>{tr("Home", "Vivienda")}</dt><dd>{row.selectedHomeTitle||tr("Not selected", "Sin seleccionar")}</dd></div>
+                    <div><dt>{tr("Location", "Ubicación")}</dt><dd>{[row.buildCity,row.buildZip].filter(Boolean).join(" ")||tr("Not recorded", "Sin datos")}</dd></div>
+                    <div><dt>{tr("Lead owner", "Responsable de la consulta")}</dt><dd>{validOwner ? assignee.name || tr("Assigned team member", "Miembro del equipo asignado") : lead ? tr("Unassigned", "Sin asignar") : tr("No linked lead", "Sin consulta vinculada")}</dd></div>
+                    <div><dt>{tr("Follow-up", "Seguimiento")}</dt><dd>{contactable&&lead.nextFollowUpAt?`${overdue?tr("Overdue · ", "Vencido · "):""}${displayDate(lead.nextFollowUpAt, locale)}`:lead&& !contactable?tr("Lead closed", "Consulta cerrada"):tr("Not scheduled", "Sin programar")}</dd></div>
+                    <div><dt>{tr("Land status", "Estado del terreno")}</dt><dd>{row.landStatus||tr("Not recorded", "Sin datos")}</dd></div>
+                    <div><dt>{tr("Financing status", "Estado de la financiación")}</dt><dd>{row.financingStatus||tr("Not recorded", "Sin datos")}</dd></div>
+                    <div><dt>{tr("Contract", "Contrato")}</dt><dd>{contract?formatContractProjectStatusLabel(contract.contractStatus, locale):tr("No contract yet", "Aún no hay contrato")}</dd></div>
+                    {contract?<div><dt>{tr("Payment status", "Estado del pago")}</dt><dd>{formatPaymentMilestoneStatusLabel(contract.paymentStatus, locale)}</dd></div>:null}
+                    <div><dt>{tr("Updated", "Actualizado")}</dt><dd>{displayDate(row.updatedAt, locale)}</dd></div>
                 </dl>
               </details>
               {!row.journeyCompletedAt? <details className={styles.edit}>
-                <summary>Edit internal next step</summary>
+                <summary>{tr("Edit internal next step", "Editar el próximo paso")}</summary>
                 <form action={saveInternalStep} className={styles.edit}>
                   <input type="hidden" name="orgId" value={scope.orgId}/>
                   <input type="hidden" name="id" value={row.id}/>
                   <input type="hidden" name="updatedAt" value={row.updatedAt.toISOString()}/>
                   <input type="hidden" name="view" value={view}/><input type="hidden" name="stage" value={stage??""}/><input type="hidden" name="q" value={q}/><input type="hidden" name="page" value={page}/>
-                  <label>Next step for the team<textarea name="internalNextStep" defaultValue={row.internalNextStep??""} rows={3} maxLength={600}/></label>
-                  <p className="muted">Team only. Saving doesn't notify the buyer or change the buyer's journey.</p>
-                  <button className="btn primary" type="submit">Save next step</button>
+                  <label>{tr("Next step for the team", "Próximo paso del equipo")}<textarea name="internalNextStep" defaultValue={row.internalNextStep??""} rows={3} maxLength={600}/></label>
+                  <p className="muted">{tr("Team only. Saving doesn't notify the buyer or change the buyer's journey.", "Solo para el equipo. Guardar no avisa al comprador ni cambia la etapa del proyecto.")}</p>
+                  <button className="btn primary" type="submit">{tr("Save next step", "Guardar próximo paso")}</button>
                 </form>
               </details>:null}
             </article>
           );
         })}
       </div>
-      {maxPage>1?<nav className={styles.filters} aria-label="Project pages">
-        {page>1?<a className="btn secondary" href={href(view,page-1)}>Previous</a>:null}<span>Page {page} of {maxPage}</span>{page<maxPage?<a className="btn secondary" href={href(view,page+1)}>Next</a>:null}
+      {maxPage>1?<nav className={styles.filters} aria-label={tr("Project pages", "Páginas de proyectos")}>
+        {page>1?<a className="btn secondary" href={href(view,page-1)}>{tr("Previous", "Anterior")}</a>:null}<span>{tr("Page", "Página")} {page} {tr("of", "de")} {maxPage}</span>{page<maxPage?<a className="btn secondary" href={href(view,page+1)}>{tr("Next", "Siguiente")}</a>:null}
       </nav>:null}
     </div>
   );

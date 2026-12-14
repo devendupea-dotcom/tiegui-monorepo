@@ -1,3 +1,4 @@
+import { getRequestTranslator } from "@/lib/i18n";
 import { prisma } from "@/lib/prisma";
 import { withOrgQuery } from "../_lib/portal-scope";
 import { dealerProjectsNeedingAttention, unreadBuyerUpdate } from "./dealer-queues";
@@ -10,6 +11,7 @@ type Props = {
   activeContracts: number;
   activeBuilds: number;
   openEstimates: number;
+  staffWorkspace: boolean;
 };
 
 const modules = [
@@ -20,6 +22,8 @@ const modules = [
   { title: "Estimates", detail: "Quotes and change requests", href: "/app/estimates", icon: "estimates" },
   { title: "Buyer updates", detail: "Manage private buyer links", href: "/app/builder#buyer-projects", icon: "updates" },
 ] as const;
+
+const moduleKey = { buyers: "Buyers", contracts: "Contracts", builds: "Builds", schedule: "Schedule", estimates: "Estimates", updates: "Updates" } as const;
 
 const iconPaths = {
   buyers: "M15 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2m15-12a3 3 0 0 1 0 6m4 6v-2a4 4 0 0 0-3-3.9M12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
@@ -50,7 +54,8 @@ function HomeElevation() {
   );
 }
 
-export default async function EndeavorDesk({ orgId, orgName, internalUser, activeContracts, activeBuilds, openEstimates }: Props) {
+export default async function EndeavorDesk({ orgId, orgName, internalUser, activeContracts, activeBuilds, openEstimates, staffWorkspace }: Props) {
+  const t = await getRequestTranslator();
   const now = new Date();
   const active = { orgId, journeyCompletedAt: null };
   const buyerReview = { orgId, journeyUpdates: { some: unreadBuyerUpdate } } as const;
@@ -66,6 +71,7 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
     }),
   ]);
 
+  const shortName = orgName.replace(/\s+Homes NW$/i, "").trim() || orgName;
   const scoped = (path: string) => withOrgQuery(path, orgId, internalUser);
   const label = (value: number) => new Intl.NumberFormat("en-US").format(value);
 
@@ -74,11 +80,12 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
       <header className={styles.hero} data-workspace-no-fade>
         <div className={styles.heroBody}>
           <div className={styles.heroCopy}>
-            <p className={styles.kicker}>{orgName}</p>
-            <h1>Dealer Back Room</h1>
+            {!staffWorkspace && <p className={styles.kicker}>{orgName}</p>}
+            <h1>{staffWorkspace ? t("endeavor.staff.welcome", { name: shortName }) : "Dealer Back Room"}</h1>
+            {staffWorkspace && <p className={styles.intro}>{t("endeavor.staff.deskIntro")}</p>}
             <div className={styles.heroActions}>
-              <a className={styles.primary} href={scoped("/app/jobs?openOnly=1")}>Open buyer inquiries <span aria-hidden="true">↗</span></a>
-              <a className={styles.projectLink} href={scoped("/app/builder/workboard")}>All active projects <span aria-hidden="true">→</span></a>
+              <a className={staffWorkspace ? `${styles.primary} endeavor-primary` : styles.primary} href={scoped("/app/jobs?openOnly=1")}>{t("endeavor.staff.openInquiries")} <span aria-hidden="true">↗</span></a>
+              <a className={styles.projectLink} href={scoped("/app/builder/workboard")}>{t("endeavor.staff.activeProjects")} <span aria-hidden="true">→</span></a>
             </div>
           </div>
           <HomeElevation />
@@ -87,18 +94,18 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
 
       <section className={styles.panel} aria-labelledby="endeavor-priorities">
         <div className={styles.sectionHead}>
-          <h2 id="endeavor-priorities">What needs attention</h2>
+          <h2 id="endeavor-priorities">{t("endeavor.staff.attention")}</h2>
         </div>
         <div className={styles.priorityGrid}>
           <a className={styles.priority} href={scoped("/app/builder/workboard?view=attention")}>
             <span className={styles.tag} data-attention={attentionCount > 0 ? "" : undefined}>{label(attentionCount)}</span>
-            <div><strong>Projects to check</strong><p>Overdue follow-up, missing owner or lead, or no internal next step.</p></div>
+            <div><strong>{t("endeavor.staff.check")}</strong><p>{t("endeavor.staff.checkBody")}</p></div>
             <span className={styles.arrow} aria-hidden="true">→</span>
           </a>
           <div className={styles.review}>
             <a className={styles.priority} href={scoped("/app/builder/workboard?view=buyer_review")}>
               <span className={styles.tag}>{label(waitingCount)}</span>
-              <div><strong>Buyer updates to review</strong><p>{waitingCount ? "See every project waiting for review." : "You’re caught up."}</p></div>
+              <div><strong>{t("endeavor.staff.reviewQueue")}</strong><p>{waitingCount ? t("endeavor.staff.reviewBody") : t("endeavor.staff.caughtUp")}</p></div>
               <span className={styles.arrow} aria-hidden="true">→</span>
             </a>
             {reviews.length > 0 ? (
@@ -113,12 +120,12 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
       </section>
 
       <details className={styles.scoreboard}>
-        <summary className={styles.disclosureSummary}>Schedule, builds, and other tools</summary>
-        <nav className={styles.moduleGrid} aria-label="Dealer work areas">
-          {modules.map((item) => (
+        <summary className={styles.disclosureSummary}>{t("endeavor.staff.tools")}</summary>
+        <nav className={styles.moduleGrid} aria-label={t("endeavor.staff.toolNav")}>
+          {modules.filter((item) => !staffWorkspace || !["estimates", "builds"].includes(item.icon)).map((item) => (
             <a key={item.href} href={scoped(item.href)} className={styles.module}>
               <DeskIcon name={item.icon} />
-              <span className={styles.moduleCopy}><strong>{item.title}</strong><span className={styles.detail}>{item.detail}</span></span>
+              <span className={styles.moduleCopy}><strong>{staffWorkspace ? t(`endeavor.staff.tool${moduleKey[item.icon]}`) : item.title}</strong><span className={styles.detail}>{staffWorkspace ? t(`endeavor.staff.tool${moduleKey[item.icon]}Detail`) : item.detail}</span></span>
               <span className={styles.arrow} aria-hidden="true">→</span>
             </a>
           ))}
@@ -126,14 +133,14 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
       </details>
 
       <details className={styles.scoreboard}>
-        <summary className={styles.disclosureSummary}>Pipeline counts</summary>
+        <summary className={styles.disclosureSummary}>{t("endeavor.staff.countTitle")}</summary>
         <dl className={styles.metrics}>
           {[
-            { value: activeProjects, title: "Buyer projects", detail: "Active" },
-            { value: activeContracts, title: "Contracts", detail: "Active" },
-            { value: activeBuilds, title: "Builds", detail: "Active" },
-            { value: openEstimates, title: "Estimates", detail: "Draft or sent" },
-          ].map(({ value, title, detail }) => (
+            { value: activeProjects, title: t("endeavor.staff.buyerProjects"), detail: t("endeavor.staff.active") },
+            { value: activeContracts, title: "Contracts", detail: t("endeavor.staff.active") },
+            { value: activeBuilds, title: t("endeavor.staff.builds"), detail: t("endeavor.staff.active") },
+            { value: openEstimates, title: "Estimates", detail: t("endeavor.staff.draftOrSent") },
+          ].filter(({ title }) => !staffWorkspace || title !== "Estimates").map(({ value, title, detail }) => (
             <div className={styles.stat} key={title}>
               <dt>{title}<span>{detail}</span></dt>
               <dd>{label(value)}</dd>
