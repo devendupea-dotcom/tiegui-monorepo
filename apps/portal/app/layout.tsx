@@ -35,6 +35,7 @@ export const metadata: Metadata = {
     default: "TieGui Portal",
     template: "%s | TieGui Portal",
   },
+  icons: { icon: ["/favicon.ico", { url: "/staff-brand/icon", type: "image/png", sizes: "64x64" }] },
   description:
     "TieGui operations workspace for leads, operational jobs, estimates, messaging, invoicing, and field workflows.",
 };

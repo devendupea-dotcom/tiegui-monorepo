@@ -16,7 +16,7 @@ function loadRoute(fileName, mocks) {
   assert.equal(diagnostics.length, 0, fileName);
   const exports = {};
   runInNewContext(outputText, {
-    exports, URLSearchParams,
+    exports, URL, URLSearchParams,
     require: (id) => {
       if (id in mocks) return mocks[id];
       throw Error(`Unexpected import: ${id}`);
@@ -56,7 +56,7 @@ function estimateDetailRoute(role, allowedOrg) {
 
 test("owner sees outstanding partial balance without changing quote approval", async () => {
   const { route, seen } = estimateDetailRoute("OWNER", "org-a");
-  const result = await route.GET(null, request);
+  const result = await route.GET(new Request("http://localhost/api/estimates/quote-1"), request);
   assert.equal(result.status, 200);
   assert.deepEqual(seen, [{ orgId: "org-a", sourceEstimateId: "quote-1" }]);
   assert.equal(result.data.estimate.status, "APPROVED");
@@ -67,11 +67,23 @@ test("owner sees outstanding partial balance without changing quote approval", a
 test("foreign workspace and worker never query or receive private invoice snapshot", async () => {
   for (const [role, org, status] of [["OWNER", "org-b", 403], ["WORKER", "org-a", 200]]) {
     const { route, seen } = estimateDetailRoute(role, org);
-    const result = await route.GET(null, request);
+    const result = await route.GET(new Request("http://localhost/api/estimates/quote-1"), request);
     assert.equal(result.status, status);
     assert.equal(result.data.invoicePayments, undefined);
     assert.equal(seen.length, 0);
   }
+});
+
+test("an estimate detail opened from another selected workspace does not render or load linked payments", async () => {
+  const { route, seen } = estimateDetailRoute("OWNER", "org-a");
+  const result = await route.GET(new Request("http://localhost/api/estimates/quote-1?orgId=org-b"), request);
+  assert.equal(result.status, 404);
+  assert.equal(result.data.estimate, undefined);
+  assert.equal(result.data.invoicePayments, undefined);
+  assert.deepEqual(seen, []);
+  const sameOrg = await route.GET(new Request("http://localhost/api/estimates/quote-1?orgId=org-a"), request);
+  assert.equal(sameOrg.status, 200);
+  assert.equal(sameOrg.data.estimate.id, "quote-1");
 });
 
 test("saved estimate print view renders scoped line items, terms and total, not notes", async () => {

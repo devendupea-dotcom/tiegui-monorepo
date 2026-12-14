@@ -33,6 +33,7 @@ export default async function EstimatesPage(
 
   return (
     <EstimateManager
+      key={scope.orgId}
       orgId={scope.orgId}
       orgName={scope.orgName}
       canManage={canManage}

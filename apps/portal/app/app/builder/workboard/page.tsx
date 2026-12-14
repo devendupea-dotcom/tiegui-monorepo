@@ -41,7 +41,7 @@ async function saveInternalStep(form: FormData) {
   if (search) params.set("q",search);
   const page=String(form.get("page")??"");
   if (/^[1-9]\d{0,4}$/.test(page)) params.set("page",page);
-  const back=(key:string)=>withOrgQuery(`${path}?${params.toString()}&${key}`,orgId,actor.internalUser);
+  const back=(key:string)=>withOrgQuery(`${path}?${params.toString()}&${key}`,orgId,actor.internalUser || actor.accessibleOrgs.length > 1);
   if (!id || id.length>100 || !Number.isFinite(updatedAt.getTime()) || next===null || next.length>600) redirect(back("error=invalid-step"));
   const result=await prisma.buyerProject.updateMany({
     where:{id,orgId,updatedAt,journeyCompletedAt:null},
@@ -59,7 +59,8 @@ function displayDate(value: Date) {
 export default async function DealerWorkboard({searchParams}: {searchParams?:Promise<Record<string,string|string[]|undefined>>}) {
   const params=await searchParams;
   const scope=await resolveAppScope({nextPath:path,requestedOrgId:getParam(params?.orgId)});
-  await requireManager(scope.orgId);
+  const actor = await requireManager(scope.orgId);
+  const scopeLinks = actor.internalUser || actor.accessibleOrgs.length > 1;
   const viewValue=getParam(params?.view);
   const view=views.find(x=>x===viewValue)??"all";
   const stage=stages.find(x=>x===getParam(params?.stage));
@@ -100,13 +101,13 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
     if (stage) search.set("stage",stage);
     if(q) search.set("q",q);
     if(nextPage>1) search.set("page",String(nextPage));
-    return withOrgQuery(`${path}?${search.toString()}`,scope.orgId,scope.internalUser);
+    return withOrgQuery(`${path}?${search.toString()}`,scope.orgId,scopeLinks);
   }
 
   return (
     <div className={styles.board}>
       <header className={styles.hero} data-workspace-no-fade>
-        <a href={withOrgQuery("/app/builder",scope.orgId,scope.internalUser)}>← Back Room</a>
+        <a href={withOrgQuery("/app/builder",scope.orgId,scopeLinks)}>← Back Room</a>
         <h1>Dealer Workboard</h1>
         <p>Track each buyer from home selection to move-in and leave the team a clear next step.</p>
       </header>
@@ -120,12 +121,12 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
             <a className={`btn ${view==="any"?"primary":"secondary"}`} aria-current={view==="any"?"page":undefined} href={href("any")}>All projects</a>
           </nav>
           <form action={path} method="get" className={styles.filters}>
-            {scope.internalUser?<input type="hidden" name="orgId" value={scope.orgId}/>:null}
+            {scopeLinks?<input type="hidden" name="orgId" value={scope.orgId}/>:null}
             <input type="hidden" name="view" value={view}/>
             <label>Find buyer, email, model, city or ZIP<input name="q" type="search" defaultValue={q} maxLength={100}/></label>
             <label>Stage<select name="stage" defaultValue={stage??""}><option value="">All stages</option>{stages.map(value=><option key={value} value={value}>{formatBuyerProjectStageLabel(value)}</option>)}</select></label>
             <button type="submit" className="btn secondary">Apply filters</button>
-            {q || stage ? <a className="btn secondary" href={withOrgQuery(`${path}?view=${view}`,scope.orgId,scope.internalUser)}>Clear filters</a> : null}
+            {q || stage ? <a className="btn secondary" href={withOrgQuery(`${path}?view=${view}`,scope.orgId,scopeLinks)}>Clear filters</a> : null}
           </form>
         </div>
         <p className="muted">{total} {total===1?"project":"projects"} · Most recently updated first.</p>
@@ -147,8 +148,8 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
               <header><h2>{endeavorDemoProjectName(scope.orgId, row)}</h2><p className="muted">{row.buyerName} · {formatBuyerProjectStageLabel(row.currentStage)}</p></header>
               <div><strong>Internal next step</strong><p className={styles.step}>{row.internalNextStep||"No next step recorded."}</p></div>
               <div className={styles.filters}>
-                <a className="btn secondary" href={withOrgQuery(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "buyer_review" ? "?updates=review#buyer-updates" : ""}`,scope.orgId,scope.internalUser)}>{view === "buyer_review" ? "Review buyer update" : "Open project"}</a>
-                {lead?<a className="btn secondary" href={withOrgQuery(`/app/jobs/${encodeURIComponent(lead.id)}`,scope.orgId,scope.internalUser)}>Open lead</a>:null}
+                <a className="btn secondary" href={withOrgQuery(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "buyer_review" ? "?updates=review#buyer-updates" : ""}`,scope.orgId,scopeLinks)}>{view === "buyer_review" ? "Review buyer update" : "Open project"}</a>
+                {lead?<a className="btn secondary" href={withOrgQuery(`/app/jobs/${encodeURIComponent(lead.id)}`,scope.orgId,scopeLinks)}>Open lead</a>:null}
               </div>
               <details className={styles.projectDetails}>
                 <summary>Project details</summary>

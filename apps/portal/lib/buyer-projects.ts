@@ -23,6 +23,7 @@ export type BuyerProjectMilestone = {
 };
 
 export type PublicBuyerProjectDetail = {
+  orgId: string;
   projectId: string;
   projectName: string;
   buyerName: string;
@@ -453,6 +454,7 @@ export async function getBuyerProjectByToken(
 ): Promise<PublicBuyerProjectDetail> {
   const project = await resolveBuyerProjectLink(token);
   return {
+    orgId: project.orgId,
     projectId: project.id,
     projectName: project.projectName,
     buyerName: project.buyerName,

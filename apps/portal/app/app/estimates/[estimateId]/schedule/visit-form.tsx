@@ -2,11 +2,13 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 
 export default function EstimateVisitForm({
   estimateId,
   visitJobId,
   orgId,
+  mobile,
   timeZone,
   firstDate,
   defaultTime,
@@ -17,6 +19,7 @@ export default function EstimateVisitForm({
   estimateId: string;
   visitJobId?: string;
   orgId: string;
+  mobile: boolean;
   timeZone: string;
   firstDate: string;
   defaultTime: string;
@@ -60,7 +63,7 @@ export default function EstimateVisitForm({
         );
       }
       router.push(
-        `/app/jobs/records/${encodeURIComponent(data.jobId)}?orgId=${encodeURIComponent(orgId)}&scheduled=1`,
+        buildWorkspaceHref(`/app/jobs/records/${encodeURIComponent(data.jobId)}?scheduled=1`, { orgId, mobile }),
       );
     } catch (cause) {
       setError(

@@ -113,6 +113,7 @@ export type JobListItem = {
 };
 
 export type JobDetail = JobListItem & {
+  attachedEstimateDraft: JobEstimateSummary | null;
   measurements: JobMeasurementRow[];
   materials: JobMaterialRow[];
   labor: JobLaborRow[];
@@ -311,6 +312,7 @@ export function serializeJobDetail(
 ): JobDetail {
   return {
     ...serializeJobListItem(job),
+    attachedEstimateDraft: estimateSummary(null, job.estimateDraft),
     measurements: job.measurements
       .sort(
         (left, right) => left.createdAt.getTime() - right.createdAt.getTime(),

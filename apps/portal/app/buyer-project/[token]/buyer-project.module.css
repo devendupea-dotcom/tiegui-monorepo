@@ -1,0 +1,82 @@
+/* Buyer-only colors from the Endeavor website. Staff workspace themes do not apply here. */
+.endeavor {
+  color-scheme: light;
+  --surface: #fffdfa;
+  --surface-2: #faf7f2;
+  --surface-card-bg: var(--surface);
+  --surface-card-border: #ded8ce;
+  --surface-input-bg: #fffdfa;
+  --surface-input-border: #c2b9a9;
+  --foreground: #17211c;
+  --text: var(--foreground);
+  --text-muted: #595952;
+  --brand-gold: #c8ad80;
+  --brand-gold-hover: #b59a6d;
+  --table-link: #604822;
+  --btn-secondary-bg: #fffdfa;
+  --btn-secondary-border: var(--surface-input-border);
+  --btn-secondary-text: var(--foreground);
+  --button-dark: #17211c;
+  --shadow-1: 0 16px 50px rgb(41 36 24 / 8%);
+  color: var(--foreground);
+  background: linear-gradient(180deg, #f8f6f1, #ece7df);
+}
+
+.endeavor > section {
+  min-width: 0;
+  padding: clamp(16px, 4vw, 36px);
+  border-radius: 22px;
+  overflow-wrap: anywhere;
+}
+
+.logo {
+  justify-self: start;
+  display: inline-block;
+  width: min(158px, 100%);
+  margin-bottom: 10px;
+}
+
+.logo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.endeavor h1 {
+  color: var(--foreground);
+  font-family: Georgia, serif;
+  font-size: clamp(1.9rem, 4.5vw, 3rem);
+  line-height: 1.08;
+}
+
+.endeavor :global(.badge.status-scheduled) {
+  border-color: #cdd7c9;
+  background: #eaf0e8;
+  color: #263c2e;
+}
+
+.endeavor :global(.btn.primary) {
+  background: #24382d;
+  color: #fffdfa;
+  box-shadow: none;
+}
+
+.endeavor :global(.btn.primary:hover) {
+  background: #344d3c;
+  color: #fffdfa;
+}
+
+.endeavor :focus-visible {
+  outline: 3px solid #846535;
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .endeavor { padding-inline: 12px; }
+  .endeavor :global(.estimate-share-header) { display: grid; }
+  .endeavor :global(.estimate-share-status) {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .endeavor :global(.estimate-share-meta-grid) { grid-template-columns: minmax(0, 1fr); }
+}

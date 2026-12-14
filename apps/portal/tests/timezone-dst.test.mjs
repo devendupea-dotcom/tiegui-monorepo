@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { addMinutes } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
-import { toUtcFromLocalDateTime } from "../lib/calendar/dates.ts";
+import { parseCalendarFormTimes, toUtcFromLocalDateTime } from "../lib/calendar/dates.ts";
 import { buildGoogleEventBody } from "../lib/integrations/google-event-body.ts";
 
 const TZ = "America/Los_Angeles";
@@ -54,4 +54,29 @@ test("Google all-day payload includes timezone and stable dates across DST", () 
   assert.equal(payload.end.timeZone, TZ);
   assert.equal(payload.start.date, "2026-11-01");
   assert.equal(payload.end.date, "2026-11-02");
+});
+
+test("calendar editor does not silently substitute a time for missing or invalid inputs", () => {
+  for (const badInput of ["", "2027-02-30T09:00", "2027-03-14T02:15", "2027-03-14T26:15"]) {
+    assert.deepEqual(parseCalendarFormTimes(badInput, "2027-03-14T10:00", TZ), {
+      ok: false, reason: "invalidTime",
+    });
+  }
+  assert.deepEqual(parseCalendarFormTimes("2027-03-15T09:00", "", TZ), {
+    ok: false, reason: "invalidTime",
+  });
+});
+
+test("calendar editor rejects inverted or zero-length times", () => {
+  for (const end of ["2027-03-15T09:00", "2027-03-15T08:30"]) {
+    assert.deepEqual(parseCalendarFormTimes("2027-03-15T09:00", end, TZ), {
+      ok: false, reason: "endBeforeStart",
+    });
+  }
+});
+
+test("calendar editor preserves the workspace's selected local day and time", () => {
+  assert.deepEqual(parseCalendarFormTimes("2027-01-10T23:30", "2027-01-11T00:30", TZ), {
+    ok: true, startAt: "2027-01-11T07:30:00.000Z", endAt: "2027-01-11T08:30:00.000Z",
+  });
 });

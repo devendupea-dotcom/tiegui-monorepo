@@ -149,6 +149,8 @@ export default async function BuilderPortalPage({
     orgId: scope.orgId,
   });
 
+  const scopeLinks = viewer.internalUser || viewer.accessibleOrgCount > 1;
+
   const organization = await prisma.organization.findUnique({
     where: { id: scope.orgId },
     select: {
@@ -166,7 +168,7 @@ export default async function BuilderPortalPage({
   }
 
   if (organization.portalVertical !== "HOMEBUILDER") {
-    redirect(withOrgQuery("/app", scope.orgId, scope.internalUser));
+    redirect(withOrgQuery("/app", scope.orgId, scopeLinks));
   }
 
   const [
@@ -332,7 +334,7 @@ export default async function BuilderPortalPage({
   return (
     <section className="stack-page">
       {showEndeavorDesk ? (
-        <EndeavorDesk orgId={scope.orgId} orgName={organization.name} internalUser={scope.internalUser} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} />
+        <EndeavorDesk orgId={scope.orgId} orgName={organization.name} scopeLinks={scopeLinks} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} />
       ) : (
       <>
       <div className="dashboard-hero">
@@ -350,7 +352,7 @@ export default async function BuilderPortalPage({
             href={withOrgQuery(
               "/app/jobs?openOnly=1",
               scope.orgId,
-              scope.internalUser,
+              scopeLinks,
             )}
           >
             Work Buyers
@@ -360,7 +362,7 @@ export default async function BuilderPortalPage({
             href={withOrgQuery(
               "/app/jobs/records",
               scope.orgId,
-              scope.internalUser,
+              scopeLinks,
             )}
           >
             View Builds
@@ -413,7 +415,7 @@ export default async function BuilderPortalPage({
             href={withOrgQuery(
               "/app/estimates",
               scope.orgId,
-              scope.internalUser,
+              scopeLinks,
             )}
           >
             Manage Changes
@@ -462,7 +464,7 @@ export default async function BuilderPortalPage({
                             href={withOrgQuery(
                               `/app/inbox?leadId=${encodeURIComponent(contract.buyerProject.leadId)}`,
                               scope.orgId,
-                              scope.internalUser,
+                              scopeLinks,
                             )}
                           >
                             Open Twilio Thread
@@ -472,7 +474,7 @@ export default async function BuilderPortalPage({
                             href={withOrgQuery(
                               `/app/jobs/${contract.buyerProject.leadId}`,
                               scope.orgId,
-                              scope.internalUser,
+                              scopeLinks,
                             )}
                           >
                             Open Lead
@@ -722,7 +724,7 @@ export default async function BuilderPortalPage({
           </div>
           <Link
             className="btn secondary"
-            href={withOrgQuery("/app/jobs", scope.orgId, scope.internalUser)}
+            href={withOrgQuery("/app/jobs", scope.orgId, scopeLinks)}
           >
             Work Pipeline
           </Link>
@@ -734,7 +736,7 @@ export default async function BuilderPortalPage({
           action={showEndeavorDesk ? "/app/builder/workboard" : "/app/builder#buyer-projects"}
           method="get"
         >
-          {scope.internalUser ? (
+          {scopeLinks ? (
             <input type="hidden" name="orgId" value={scope.orgId} />
           ) : null}
           {showEndeavorDesk ? <input type="hidden" name="view" value="any" /> : null}
@@ -780,7 +782,7 @@ export default async function BuilderPortalPage({
                         href={withOrgQuery(
                           `/app/builder/projects/${project.id}`,
                           scope.orgId,
-                          scope.internalUser,
+                          scopeLinks,
                         )}
                       >
                         Open project journey
@@ -819,7 +821,7 @@ export default async function BuilderPortalPage({
                             href={withOrgQuery(
                               `/app/inbox?leadId=${encodeURIComponent(project.leadId)}`,
                               scope.orgId,
-                              scope.internalUser,
+                              scopeLinks,
                             )}
                           >
                             Open Twilio Thread
@@ -829,7 +831,7 @@ export default async function BuilderPortalPage({
                             href={withOrgQuery(
                               `/app/jobs/${project.leadId}`,
                               scope.orgId,
-                              scope.internalUser,
+                              scopeLinks,
                             )}
                           >
                             Open Lead
@@ -932,7 +934,7 @@ export default async function BuilderPortalPage({
             </div>
             <Link
               className="btn secondary"
-              href={withOrgQuery(card.href, scope.orgId, scope.internalUser)}
+              href={withOrgQuery(card.href, scope.orgId, scopeLinks)}
             >
               {card.action}
             </Link>
@@ -957,7 +959,7 @@ export default async function BuilderPortalPage({
             href={withOrgQuery(
               "/app/dispatch",
               scope.orgId,
-              scope.internalUser,
+              scopeLinks,
             )}
           >
             Generate Links

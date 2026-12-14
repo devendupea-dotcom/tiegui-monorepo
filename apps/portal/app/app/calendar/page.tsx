@@ -16,15 +16,14 @@ export default async function ClientCalendarPage(
   }
 ) {
   const searchParams = await props.searchParams;
+  const requestedOrgId = getParam(searchParams?.orgId);
+  const quickLeadId = getParam(searchParams?.leadId);
+  const nextPath = "/app/calendar";
+  const scope = await resolveAppScope({ nextPath, requestedOrgId });
+  const viewer = await requireAppPageViewer({ nextPath, orgId: scope.orgId });
+
   try {
     const t = await getRequestTranslator();
-    const requestedOrgId = getParam(searchParams?.orgId);
-    const quickLeadId = getParam(searchParams?.leadId);
-    const scope = await resolveAppScope({
-      nextPath: "/app/calendar",
-      requestedOrgId,
-    });
-
     if (!scope.onboardingComplete) {
       return (
         <section className="card">
@@ -47,11 +46,6 @@ export default async function ClientCalendarPage(
         </section>
       );
     }
-
-    const viewer = await requireAppPageViewer({
-      nextPath: "/app/calendar",
-      orgId: scope.orgId,
-    });
 
     const fallbackSettings: OrgCalendarSettings = {
       allowOverlaps: false,
@@ -112,6 +106,7 @@ export default async function ClientCalendarPage(
 
     return (
       <PremiumJobCalendar
+        key={scope.orgId}
         orgId={scope.orgId}
         orgName={scope.orgName}
         internalUser={viewer.internalUser}

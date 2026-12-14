@@ -56,12 +56,16 @@ async function getScopedEstimateOrThrow(estimateId: string) {
   return estimate;
 }
 
-export async function GET(_: Request, props: RouteContext) {
+export async function GET(req: Request, props: RouteContext) {
   const params = await props.params;
   try {
     const actor = await requireAppApiActor();
     const scoped = await getScopedEstimateOrThrow(params.estimateId);
     assertOrgReadAccess(actor, scoped.orgId);
+    const requestedOrgId = new URL(req.url).searchParams.get("orgId");
+    if (requestedOrgId && requestedOrgId !== scoped.orgId) {
+      throw new AppApiError("Estimate not found in this workspace.", 404);
+    }
 
     const canReadPayments = actor.internalUser || ["OWNER", "ADMIN"].includes(actor.calendarAccessRole);
     const [estimate, linkedInvoices] = await Promise.all([

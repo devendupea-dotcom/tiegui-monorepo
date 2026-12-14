@@ -1,3 +1,6 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import { cache } from "react";
 import { AppApiError } from "@/lib/app-api-permissions";
 import {
   formatBuyerProjectStageLabel,
@@ -5,15 +8,26 @@ import {
 } from "@/lib/buyer-projects";
 import BuyerJourneyForm from "@/components/buyer-journey-form";
 import { prisma } from "@/lib/prisma";
+import {
+  endeavorBuyerBrand,
+  getBuyerProjectMetadata,
+  isEndeavorBuyerProject,
+} from "@/lib/buyer-project-brand";
+import styles from "./buyer-project.module.css";
 
 export const dynamic = "force-dynamic";
-export const metadata = {
-  referrer: "no-referrer" as const,
-  robots: {
-    index: false,
-    follow: false,
-  },
-};
+type PageProps = { params: Promise<{ token: string }> };
+
+const loadBuyerProject = cache(getBuyerProjectByToken);
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  try {
+    const project = await loadBuyerProject((await params).token);
+    return getBuyerProjectMetadata(isEndeavorBuyerProject(project.orgId));
+  } catch {
+    return getBuyerProjectMetadata(false);
+  }
+}
 
 function formatProjectDate(value: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -51,15 +65,14 @@ function resolveExternalHomeUrl(input: {
   return `${input.website.replace(/\/$/, "")}/${input.homeUrl.replace(/^\//, "")}`;
 }
 
-export default async function BuyerProjectPage(props: {
-  params: Promise<{
-    token: string;
-  }>;
-}) {
+export default async function BuyerProjectPage(props: PageProps) {
   const params = await props.params;
 
   try {
-    const project = await getBuyerProjectByToken(params.token);
+    const project = await loadBuyerProject(params.token);
+    const brand = isEndeavorBuyerProject(project.orgId) ? endeavorBuyerBrand : null;
+    const companyName = brand?.name ?? project.organization.name;
+    const website = brand?.website ?? project.organization.website;
     const updates = await prisma.buyerJourneyUpdate.findMany({
       where: { buyerProjectId: project.projectId },
       orderBy: { createdAt: "desc" },
@@ -80,7 +93,7 @@ export default async function BuyerProjectPage(props: {
     const journeyEndpoint = `/api/buyer-journey/${encodeURIComponent(params.token)}`;
     const homeUrl = resolveExternalHomeUrl({
       homeUrl: project.selectedHome.url,
-      website: project.organization.website,
+      website,
     });
     const homeFacts = [
       project.selectedHome.type,
@@ -92,22 +105,27 @@ export default async function BuyerProjectPage(props: {
     ].filter(Boolean);
 
     return (
-      <main className="estimate-share-page tracking-page">
+      <main className={`estimate-share-page tracking-page${brand ? ` ${styles.endeavor}` : ""}`}>
         <section className="card estimate-share-card tracking-card">
           <header className="estimate-share-header">
             <div className="estimate-share-brand">
               <div className="stack-cell">
-                <span className="estimate-share-eyebrow">
-                  Endeavor Home Journey
-                </span>
-                <h1>{project.organization.name}</h1>
-                {project.organization.website ? (
-                  <a
-                    href={project.organization.website}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {project.organization.website}
+                {brand ? (
+                  <a className={styles.logo} href={brand.website}>
+                    <Image
+                      alt={brand.name}
+                      src={brand.logo}
+                      width={776}
+                      height={224}
+                      unoptimized
+                    />
+                  </a>
+                ) : null}
+                <span className="estimate-share-eyebrow">Private client portal</span>
+                <h1>{brand ? "My Home Project" : companyName}</h1>
+                {!brand && website ? (
+                  <a href={website} target="_blank" rel="noreferrer">
+                    {website}
                   </a>
                 ) : null}
               </div>
@@ -144,11 +162,12 @@ export default async function BuyerProjectPage(props: {
             </article>
             <article className="estimate-share-panel">
               <span className="muted">Contact</span>
-              <strong>{project.organization.name}</strong>
-              {project.organization.phone ? (
+              <strong>{companyName}</strong>
+              {brand ? <a href={brand.contactPage}>Contact the Endeavor team</a> : null}
+              {!brand && project.organization.phone ? (
                 <span>{project.organization.phone}</span>
               ) : null}
-              {project.organization.email ? (
+              {!brand && project.organization.email ? (
                 <span>{project.organization.email}</span>
               ) : null}
             </article>
@@ -159,8 +178,7 @@ export default async function BuyerProjectPage(props: {
               <div>
                 <h2>Selected Home Context</h2>
                 <p className="muted">
-                  The details below come from the Endeavor website inquiry and
-                  keep the portal tied to the home path you started from.
+                  The home, floor plan, and details you’re considering.
                 </p>
               </div>
             </div>
@@ -196,8 +214,8 @@ export default async function BuyerProjectPage(props: {
               <div>
                 <h2>Home Journey</h2>
                 <p className="muted">
-                  Endeavor uses these stages to keep the home, financing, land
-                  fit, delivery, setup, and move-in path connected.
+                  See what’s complete and what comes next, from choosing a home
+                  through move-in.
                 </p>
               </div>
             </div>
@@ -278,8 +296,7 @@ export default async function BuyerProjectPage(props: {
                 <div>
                   <h2>Contract + Build Updates</h2>
                   <p className="muted">
-                    Contract, deposit, change order, and build-start details
-                    stay connected to the same Endeavor project room.
+                    Find your contract, deposit, change orders, and build updates in one place.
                   </p>
                 </div>
               </div>
@@ -356,7 +373,7 @@ export default async function BuyerProjectPage(props: {
                 <span className="muted">Buyer Goal</span>
                 <strong>
                   {project.buyerGoal
-                    ? "Shared with Endeavor"
+                    ? `Shared with ${companyName}`
                     : "To be confirmed"}
                 </strong>
                 {project.buyerGoal ? <span>{project.buyerGoal}</span> : null}
@@ -379,9 +396,7 @@ export default async function BuyerProjectPage(props: {
     const message =
       error instanceof AppApiError
         ? error.message
-        : error instanceof Error
-          ? error.message
-          : "This project link is invalid or no longer available.";
+        : "We couldn’t open your project right now. Try again or ask your builder for help.";
 
     return (
       <main className="estimate-share-page tracking-page">

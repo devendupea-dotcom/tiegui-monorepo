@@ -6,7 +6,7 @@ import styles from "./endeavor-desk.module.css";
 type Props = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
+  scopeLinks: boolean;
   activeContracts: number;
   activeBuilds: number;
   openEstimates: number;
@@ -50,7 +50,7 @@ function HomeElevation() {
   );
 }
 
-export default async function EndeavorDesk({ orgId, orgName, internalUser, activeContracts, activeBuilds, openEstimates }: Props) {
+export default async function EndeavorDesk({ orgId, orgName, scopeLinks, activeContracts, activeBuilds, openEstimates }: Props) {
   const now = new Date();
   const active = { orgId, journeyCompletedAt: null };
   const buyerReview = { orgId, journeyUpdates: { some: unreadBuyerUpdate } } as const;
@@ -66,7 +66,7 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
     }),
   ]);
 
-  const scoped = (path: string) => withOrgQuery(path, orgId, internalUser);
+  const scoped = (path: string) => withOrgQuery(path, orgId, scopeLinks);
   const label = (value: number) => new Intl.NumberFormat("en-US").format(value);
 
   return (
