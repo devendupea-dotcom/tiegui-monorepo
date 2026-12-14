@@ -96,6 +96,7 @@ type ClientPortalNavProps = {
   internalUser?: boolean;
   portalVertical?: string | null;
   endeavorWorkspace?: boolean;
+  endeavorOrgId: string | null;
 };
 
 export default function ClientPortalNav({
@@ -104,6 +105,7 @@ export default function ClientPortalNav({
   internalUser = false,
   portalVertical,
   endeavorWorkspace,
+  endeavorOrgId,
 }: ClientPortalNavProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -112,7 +114,9 @@ export default function ClientPortalNav({
   const workerScoped =
     calendarAccessRole === "WORKER" || calendarAccessRole === "READ_ONLY";
   const builderWorkspace = isBuilderWorkspace({ internalUser, portalVertical });
-  const sections = resolvePortalNavSections({ internalUser, portalVertical, endeavorWorkspace });
+  const sections = resolvePortalNavSections({
+    internalUser, portalVertical, endeavorWorkspace, endeavorOrgId, orgId: context.orgId,
+  });
 
   const primarySections = sections.filter(
     (section) => section.id === "command",

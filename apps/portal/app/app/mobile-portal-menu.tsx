@@ -20,6 +20,7 @@ type MobilePortalMenuProps = {
   internalUser?: boolean;
   portalVertical?: string | null;
   endeavorBrand?: EndeavorPortalBrand | null;
+  endeavorOrgId: string | null;
   previewBrand?: (EndeavorPortalBrand & { orgId: string }) | null;
 };
 
@@ -31,6 +32,7 @@ export default function MobilePortalMenu({
   internalUser = false,
   portalVertical,
   endeavorBrand,
+  endeavorOrgId,
   previewBrand,
 }: MobilePortalMenuProps) {
   const t = useTranslations("portalLayout");
@@ -165,6 +167,7 @@ export default function MobilePortalMenu({
                 internalUser={internalUser}
                 portalVertical={portalVertical}
                 endeavorWorkspace={Boolean(endeavorBrand)}
+                endeavorOrgId={endeavorOrgId}
               />
             </div>
 

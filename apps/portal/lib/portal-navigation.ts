@@ -154,6 +154,8 @@ export function resolvePortalNavSections(input: {
   internalUser: boolean;
   portalVertical?: string | null;
   endeavorWorkspace?: boolean;
+  endeavorOrgId?: string | null;
+  orgId?: string | null;
 }): PortalNavSection[] {
   const builderWorkspace = isBuilderWorkspace(input);
   if (builderWorkspace && input.endeavorWorkspace) {
@@ -168,11 +170,14 @@ export function resolvePortalNavSections(input: {
     }];
   }
 
+  const showCustomers = !input.endeavorOrgId || input.orgId !== input.endeavorOrgId;
   return portalNavSections
     .filter((section) => !section.internalOnly || input.internalUser)
     .map((section) => ({
       ...section,
-      links: section.links.filter((link) => builderWorkspace || !link.builderOnly),
+      links: section.links.filter((link) =>
+        (builderWorkspace || !link.builderOnly) && (showCustomers || link.id !== "customers"),
+      ),
     }))
     .filter((section) => section.links.length > 0);
 }

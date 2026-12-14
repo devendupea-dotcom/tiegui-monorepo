@@ -18,6 +18,7 @@ import {
 
 type Props = {
   defaultOrgId: string | null;
+  endeavorOrgId: string | null;
   internalUser: boolean;
   portalVertical: string | null;
   calendarAccessRole: CalendarAccessRole;
@@ -63,7 +64,7 @@ export default function WorkspaceToolSearch(props: Props) {
     props.calendarAccessRole === "WORKER" ||
     props.calendarAccessRole === "READ_ONLY";
   const context = workspaceNavigationContext(params, props.defaultOrgId);
-  const tools = resolvePortalNavSections(props).flatMap((section) =>
+  const tools = resolvePortalNavSections({ ...props, orgId: context.orgId }).flatMap((section) =>
     section.links.map((link) => ({
       ...link,
       label: t(
@@ -272,7 +273,7 @@ export default function WorkspaceToolSearch(props: Props) {
         {!results.length && (
           <div className="workspace-tool-empty" role="status">
             <strong>{copy.empty}</strong>
-            <p>{copy.hint}</p>
+            {tools.some((tool) => tool.id === "customers") && <p>{copy.hint}</p>}
           </div>
         )}
         <footer className="workspace-tool-footer">

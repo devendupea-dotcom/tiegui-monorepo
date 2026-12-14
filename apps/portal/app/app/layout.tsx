@@ -1,6 +1,6 @@
 import Link from "next/link";
 import WorkspaceBrandLink from "./_components/workspace-brand-link";
-import { getEndeavorPortalBrand, getEndeavorPreviewBrand } from "@/lib/endeavor-portal";
+import { endeavorPortalOrgId, getEndeavorPortalBrand, getEndeavorPreviewBrand } from "@/lib/endeavor-portal";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
 import type { CalendarAccessRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -44,8 +44,13 @@ export default async function ClientPortalLayout({
     : "WORKER";
   let portalVertical: string | null = null;
   let singleClientWorkspace = false;
+  let endeavorOrgId: string | null = null;
   try {
     const actor = await requireAppApiActor();
+    const configuredId = endeavorPortalOrgId();
+    if (actor.internalUser || actor.accessibleOrgs.some((org) => org.orgId === configuredId)) {
+      endeavorOrgId = configuredId || null;
+    }
     singleClientWorkspace = !actor.internalUser && actor.accessibleOrgs.length === 1;
     try {
       defaultOrgId = await resolveActorOrgId({ actor });
@@ -155,6 +160,7 @@ export default async function ClientPortalLayout({
             internalUser={internalUser}
             portalVertical={portalVertical}
             endeavorWorkspace={Boolean(endeavorBrand)}
+            endeavorOrgId={endeavorOrgId}
           />
 
           <section className="portal-profile">
@@ -199,6 +205,7 @@ export default async function ClientPortalLayout({
             portalVertical={portalVertical}
             endeavorBrand={endeavorBrand}
             previewBrand={previewBrand}
+            endeavorOrgId={endeavorOrgId}
           />
           <header className="portal-topbar">
             <div className="portal-topbar-copy">
@@ -208,6 +215,7 @@ export default async function ClientPortalLayout({
             <div className="portal-topbar-actions">
               {endeavorBrand && <div className="endeavor-desktop-language"><LocaleToggle fullNames /></div>}
               {!endeavorBrand && <WorkspaceToolSearch
+                endeavorOrgId={endeavorOrgId}
                 defaultOrgId={defaultOrgId}
                 internalUser={internalUser}
                 portalVertical={portalVertical}
