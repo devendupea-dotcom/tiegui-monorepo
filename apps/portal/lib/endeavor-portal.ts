@@ -13,6 +13,13 @@ export function isEndeavorPortal(orgId: string | null | undefined) {
 
 export type EndeavorPortalBrand = { name: string; logoUrl: string };
 
+const officialBrand = { name: "Endeavor Homes NW", logoUrl: "/brand/endeavor/logo.jpg" };
+
+export function getEndeavorPreviewBrand() {
+  const orgId = endeavorPortalOrgId();
+  return orgId ? { ...officialBrand, orgId } : null;
+}
+
 export async function getEndeavorPortalBrand(org: {
   id: string;
   name: string;
@@ -25,5 +32,5 @@ export async function getEndeavorPortalBrand(org: {
     orgId: org.id,
     logoPhotoId: org.logoPhotoId,
   });
-  return { name: org.name, logoUrl: logo || "/brand/endeavor/logo.jpg" };
+  return { name: org.name, logoUrl: logo || officialBrand.logoUrl };
 }

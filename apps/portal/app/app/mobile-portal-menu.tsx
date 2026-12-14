@@ -1,8 +1,7 @@
 "use client";
 
-import EndeavorPortalLogo from "@/components/endeavor-portal-logo";
+import WorkspaceBrandLink from "./_components/workspace-brand-link";
 import type { EndeavorPortalBrand } from "@/lib/endeavor-portal";
-import TieGuiBrand from "@/components/tiegui-brand";
 import Link from "next/link";
 import type { CalendarAccessRole } from "@prisma/client";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +20,7 @@ type MobilePortalMenuProps = {
   internalUser?: boolean;
   portalVertical?: string | null;
   endeavorBrand?: EndeavorPortalBrand | null;
+  previewBrand?: (EndeavorPortalBrand & { orgId: string }) | null;
 };
 
 export default function MobilePortalMenu({
@@ -31,6 +31,7 @@ export default function MobilePortalMenu({
   internalUser = false,
   portalVertical,
   endeavorBrand,
+  previewBrand,
 }: MobilePortalMenuProps) {
   const t = useTranslations("portalLayout");
   const locale = useLocale();
@@ -38,6 +39,7 @@ export default function MobilePortalMenu({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
+  const brandTitle = t(internalUser ? "internalBrandTitle" : "brandTitle");
   const brandSubtitle = internalUser
     ? t("internalBrandSubtitle")
     : t("brandSubtitle");
@@ -86,9 +88,7 @@ export default function MobilePortalMenu({
           <span />
           <span />
         </button>
-        <WorkspaceLink className="mobile-portal-brand-link" href="/app" defaultOrgId={defaultOrgId} prefetch={false}>
-          {endeavorBrand ? <EndeavorPortalLogo brand={endeavorBrand} /> : <TieGuiBrand compact />}
-        </WorkspaceLink>
+        <WorkspaceBrandLink compact defaultOrgId={defaultOrgId} staffBrand={endeavorBrand} preview={previewBrand} title={brandTitle} />
         {endeavorBrand && <LocaleToggle fullNames />}
       </header>
 
@@ -128,16 +128,15 @@ export default function MobilePortalMenu({
           <aside className="mobile-portal-drawer-card">
             <div className="mobile-portal-drawer-head">
               <div className="portal-brand">
-                <WorkspaceLink
-                  className="portal-brand-link"
-                  href="/app"
+                <WorkspaceBrandLink
                   defaultOrgId={defaultOrgId}
-                  prefetch={false}
+                  staffBrand={endeavorBrand}
+                  preview={previewBrand}
+                  title={brandTitle}
+                  subtitle={brandSubtitle}
+                  description={brandDescription}
                   onClick={() => setOpen(false)}
-                >
-                  {endeavorBrand ? <EndeavorPortalLogo brand={endeavorBrand} /> : <TieGuiBrand subtitle={brandSubtitle} />}
-                </WorkspaceLink>
-                {!endeavorBrand && <p className="portal-brand-sub">{brandDescription}</p>}
+                />
               </div>
               <button
                 type="button"

@@ -1,7 +1,6 @@
 import Link from "next/link";
-import EndeavorPortalLogo from "@/components/endeavor-portal-logo";
-import { getEndeavorPortalBrand } from "@/lib/endeavor-portal";
-import TieGuiBrand from "@/components/tiegui-brand";
+import WorkspaceBrandLink from "./_components/workspace-brand-link";
+import { getEndeavorPortalBrand, getEndeavorPreviewBrand } from "@/lib/endeavor-portal";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
 import type { CalendarAccessRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -99,6 +98,7 @@ export default async function ClientPortalLayout({
   const endeavorBrand = singleClientWorkspace && onboardingOrg
     ? await getEndeavorPortalBrand(onboardingOrg)
     : null;
+  const previewBrand = internalUser ? getEndeavorPreviewBrand() : null;
   const showOnboardingReminder =
     !internalUser &&
     (calendarAccessRole === "OWNER" || calendarAccessRole === "ADMIN") &&
@@ -139,16 +139,14 @@ export default async function ClientPortalLayout({
       <main className="portal-shell" data-workspace-appearance data-endeavor-portal={endeavorBrand ? "" : undefined} lang={endeavorBrand ? locale : undefined}>
         <aside className="portal-sidebar">
           <div className="portal-brand">
-            <WorkspaceLink
-              className="portal-brand-link"
-              href="/app"
+            <WorkspaceBrandLink
               defaultOrgId={defaultOrgId}
-              prefetch={false}
-              aria-label={endeavorBrand?.name || brandTitle}
-            >
-              {endeavorBrand ? <EndeavorPortalLogo brand={endeavorBrand} /> : <TieGuiBrand subtitle={brandSubtitle} />}
-            </WorkspaceLink>
-            {!endeavorBrand && <p className="portal-brand-sub">{brandDescription}</p>}
+              staffBrand={endeavorBrand}
+              preview={previewBrand}
+              title={brandTitle}
+              subtitle={brandSubtitle}
+              description={brandDescription}
+            />
           </div>
 
           <ClientPortalNav
@@ -200,6 +198,7 @@ export default async function ClientPortalLayout({
             internalUser={internalUser}
             portalVertical={portalVertical}
             endeavorBrand={endeavorBrand}
+            previewBrand={previewBrand}
           />
           <header className="portal-topbar">
             <div className="portal-topbar-copy">
