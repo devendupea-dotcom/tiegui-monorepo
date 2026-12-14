@@ -28,9 +28,11 @@ export default async function JobRecordsPage(
 
   return (
     <JobRecordsManager
+      key={scope.orgId}
       orgId={scope.orgId}
       orgName={scope.orgName}
-      internalUser={viewer.internalUser}
+      scopeLinks={viewer.internalUser || viewer.accessibleOrgCount > 1}
+      homebuilder={scope.portalVertical === "HOMEBUILDER"}
       canManage={canManage}
     />
   );

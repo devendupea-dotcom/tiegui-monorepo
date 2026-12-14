@@ -7,7 +7,7 @@ import styles from "./endeavor-desk.module.css";
 type Props = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
+  scopeLinks: boolean;
   activeContracts: number;
   activeBuilds: number;
   openEstimates: number;
@@ -54,7 +54,7 @@ function HomeElevation() {
   );
 }
 
-export default async function EndeavorDesk({ orgId, orgName, internalUser, activeContracts, activeBuilds, openEstimates, staffWorkspace }: Props) {
+export default async function EndeavorDesk({ orgId, orgName, scopeLinks, activeContracts, activeBuilds, openEstimates, staffWorkspace }: Props) {
   const t = await getRequestTranslator();
   const now = new Date();
   const active = { orgId, journeyCompletedAt: null };
@@ -72,7 +72,7 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
   ]);
 
   const shortName = orgName.replace(/\s+Homes NW$/i, "").trim() || orgName;
-  const scoped = (path: string) => withOrgQuery(path, orgId, internalUser);
+  const scoped = (path: string) => withOrgQuery(path, orgId, scopeLinks);
   const label = (value: number) => new Intl.NumberFormat("en-US").format(value);
 
   return (

@@ -25,6 +25,7 @@ import {
   getMonthGridDays,
   getVisibleRange,
   minutesToHHmm,
+  parseCalendarFormTimes,
   toUtcFromLocalDateTime,
   zonedDateTimeLabel,
   zonedTimeString,
@@ -185,18 +186,6 @@ function fromUtcIsoToLocalInput(value: string, timeZone: string): string {
   return formatInTimeZone(new Date(value), timeZone, "yyyy-MM-dd'T'HH:mm");
 }
 
-function toUtcIsoFromLocalInput(value: string, timeZone: string): string {
-  const [datePart, timePart] = value.split("T");
-  if (!datePart || !timePart) {
-    return new Date().toISOString();
-  }
-  return toUtcFromLocalDateTime({
-    date: datePart,
-    time: timePart,
-    timeZone,
-  }).toISOString();
-}
-
 function localMinutes(isoUtc: string, timeZone: string): number {
   const local = toZonedTime(new Date(isoUtc), timeZone);
   return local.getHours() * 60 + local.getMinutes();
@@ -327,6 +316,12 @@ export default function PremiumJobCalendar({
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
   const [eventForm, setEventForm] = useState<EventFormState | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const eventSubmitPending = useRef(false);
+  const assignableWorkers = useMemo(() => workers.filter((worker) => (
+    worker.calendarAccessRole !== "READ_ONLY" &&
+    (internalUser || currentUserCalendarRole !== "WORKER" || worker.id === currentUserId)
+  )), [currentUserCalendarRole, currentUserId, internalUser, workers]);
   const [dayPanelDate, setDayPanelDate] = useState<Date | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [slotAction, setSlotAction] = useState<SlotActionState | null>(null);
@@ -739,18 +734,15 @@ export default function PremiumJobCalendar({
   }, [defaultSettings.calendarTimezone, now, slotMinutes]);
 
   const getDefaultWorkerIds = useCallback(() => {
-    return currentUserCalendarRole === "WORKER" && !internalUser
-      ? [currentUserId]
-      : selectedWorkerIds.length > 0
-        ? selectedWorkerIds.slice(0, 2)
-        : workers.slice(0, 1).map((worker) => worker.id);
-  }, [
-    currentUserCalendarRole,
-    currentUserId,
-    internalUser,
-    selectedWorkerIds,
-    workers,
-  ]);
+    // A list filter shows calendars; it does not assign people to a new job.
+    const visible = assignableWorkers.filter((worker) => selectedWorkerIds.includes(worker.id));
+    const defaultWorker = visible.find((worker) => worker.id === currentUserId)
+      ?? visible.find((worker) => worker.role === "CLIENT")
+      ?? assignableWorkers.find((worker) => worker.id === currentUserId)
+      ?? assignableWorkers.find((worker) => worker.role === "CLIENT")
+      ?? assignableWorkers[0];
+    return defaultWorker ? [defaultWorker.id] : [];
+  }, [assignableWorkers, currentUserId, selectedWorkerIds]);
 
   useEffect(() => {
     const quickAction =
@@ -967,18 +959,24 @@ export default function PremiumJobCalendar({
 
   async function submitEventForm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!eventForm) return;
-    setSubmitting(true);
+    if (!eventForm || eventSubmitPending.current) return;
     setError(null);
-
-    const startAtUtc = toUtcIsoFromLocalInput(
+    setSaveNotice(null);
+    const times = parseCalendarFormTimes(
       eventForm.startLocal,
-      defaultSettings.calendarTimezone,
-    );
-    const endAtUtc = toUtcIsoFromLocalInput(
       eventForm.endLocal,
       defaultSettings.calendarTimezone,
     );
+    if (!times.ok) {
+      setError(t(times.reason));
+      return;
+    }
+    if (eventForm.workerIds.length === 0) {
+      setError(t("chooseAssignee"));
+      return;
+    }
+    eventSubmitPending.current = true;
+    setSubmitting(true);
     const payload = {
       orgId,
       title: eventForm.title.trim(),
@@ -990,8 +988,8 @@ export default function PremiumJobCalendar({
       status: eventForm.status,
       busy: eventForm.busy,
       allDay: eventForm.allDay,
-      startAt: startAtUtc,
-      endAt: endAtUtc,
+      startAt: times.startAt,
+      endAt: times.endAt,
       workerIds: eventForm.workerIds,
     };
 
@@ -1041,8 +1039,21 @@ export default function PremiumJobCalendar({
 
       setEventForm(null);
       if (eventForm.mode === "create") {
+        const saved = result.event;
+        const scheduledDay = parseISO(`${formatInTimeZone(new Date(saved.startAt), defaultSettings.calendarTimezone, "yyyy-MM-dd")}T00:00:00`);
+        setFocusDate(scheduledDay);
+        setMonthPickerValue(format(scheduledDay, "yyyy-MM"));
+        setView("day");
+        setDayPanelDate(null);
+        setShowMobileTimeline(false);
+        setSelectedWorkerIds((current) =>
+          current.length && !saved.workerIds.some((id) => current.includes(id))
+            ? [...new Set([...current, ...saved.workerIds])]
+            : current,
+        );
+        setSaveNotice(t("eventSaved"));
         setEvents((current) => {
-          const nextEvent = { ...result.event!, localPending: false };
+          const nextEvent = { ...saved, localPending: false };
           const exists = current.some((item) => item.id === nextEvent.id);
           if (exists) {
             return current.map((item) =>
@@ -1061,6 +1072,7 @@ export default function PremiumJobCalendar({
           : t("saveEventError"),
       );
     } finally {
+      eventSubmitPending.current = false;
       setSubmitting(false);
     }
   }
@@ -2596,6 +2608,8 @@ export default function PremiumJobCalendar({
         </div>
       ) : null}
 
+      {saveNotice && !eventForm ? <p className="form-status" role="status">{saveNotice}</p> : null}
+
       {eventForm ? (
         <div className="jobcal-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jobcal-event-editor-title">
           <div className="jobcal-modal">
@@ -2606,7 +2620,7 @@ export default function PremiumJobCalendar({
                   : t("editEvent")}
               </strong>
             </header>
-            <form className="auth-form" onSubmit={submitEventForm}>
+            <form className="auth-form" onSubmit={submitEventForm} aria-busy={submitting}>
               {eventForm.leadId && eventForm.mode === "create" ? (
                 <p className="muted">{t("linkedLeadNotice")}</p>
               ) : null}
@@ -2697,6 +2711,7 @@ export default function PremiumJobCalendar({
                 {t("start")}
                 <input
                   type="datetime-local"
+                  required
                   value={eventForm.startLocal}
                   onChange={(event) =>
                     setEventForm((current) =>
@@ -2712,6 +2727,7 @@ export default function PremiumJobCalendar({
                 {t("end")}
                 <input
                   type="datetime-local"
+                  required
                   value={eventForm.endLocal}
                   onChange={(event) =>
                     setEventForm((current) =>
@@ -2723,16 +2739,18 @@ export default function PremiumJobCalendar({
                 />
               </label>
 
-              <fieldset className="jobcal-workers-fieldset">
+              <p className="muted">{t("workspaceTimeZone", { timeZone: defaultSettings.calendarTimezone.replaceAll("_", " ") })}</p>
+              <fieldset className="jobcal-workers-fieldset" disabled={submitting}>
                 <legend>{t("assignedWorkers")}</legend>
                 <div className="jobcal-worker-list inline">
-                  {workers.map((worker) => {
+                  {workers.filter((worker) => assignableWorkers.includes(worker) || eventForm.workerIds.includes(worker.id)).map((worker) => {
                     const checked = eventForm.workerIds.includes(worker.id);
                     return (
                       <label key={worker.id}>
                         <input
                           type="checkbox"
                           checked={checked}
+                          disabled={!assignableWorkers.includes(worker)}
                           onChange={() =>
                             setEventForm((current) => {
                               if (!current) return current;

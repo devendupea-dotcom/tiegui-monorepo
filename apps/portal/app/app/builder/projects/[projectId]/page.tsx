@@ -43,6 +43,7 @@ export default async function BuilderJourneyPage({
     !["OWNER", "ADMIN"].includes(actor.calendarAccessRole)
   )
     notFound();
+  const scopeLinks = actor.internalUser || actor.accessibleOrgs.length > 1;
   const project = await prisma.buyerProject.findFirst({
     where: { id: projectId, orgId: scope.orgId },
     include: {
@@ -53,6 +54,7 @@ export default async function BuilderJourneyPage({
   if (!project) notFound();
   const lead = project.lead?.orgId === project.orgId ? project.lead : null;
   const customer = project.customer?.orgId === project.orgId ? project.customer : null;
+  const projectOrgId = project.orgId;
   const updatesView = getBuyerUpdateView(query?.updates);
   const reviewWhere = getBuyerUpdateWhere(project.id, "review");
   const historyWhere = getBuyerUpdateWhere(project.id, "all");
@@ -75,7 +77,7 @@ export default async function BuilderJourneyPage({
   function updatesHref(view: "all" | "review", page = 1) {
     const search = new URLSearchParams({ updates: view });
     if (page > 1) search.set("updatesPage", String(page));
-    return withOrgQuery(`${path}?${search}#buyer-updates`, actor.orgId, actor.internalUser);
+    return withOrgQuery(`${path}?${search}#buyer-updates`, projectOrgId, scopeLinks);
   }
   const milestones = buildBuyerProjectMilestones(
     project.currentStage,
@@ -88,7 +90,7 @@ export default async function BuilderJourneyPage({
       <header className="field-work-hero">
         <Link
           className="fieldboard-link"
-          href={withOrgQuery("/app/builder", project.orgId, actor.internalUser)}
+          href={withOrgQuery("/app/builder", project.orgId, scopeLinks)}
         >
           {tr("← Builder workspace", "← Proyectos")}
         </Link>

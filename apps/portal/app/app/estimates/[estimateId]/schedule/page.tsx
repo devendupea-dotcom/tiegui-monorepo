@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { activeBookingEventStatuses } from "@/lib/booking-read-model";
 import { getOrgCalendarSettings } from "@/lib/calendar/availability";
 import {
@@ -12,7 +13,6 @@ import { listWorkspaceUsers } from "@/lib/workspace-users";
 import {
   getParam,
   resolveAppScope,
-  withOrgQuery,
 } from "../../../_lib/portal-scope";
 import { requireAppPageViewer } from "../../../_lib/portal-viewer";
 import EstimateVisitForm from "./visit-form";
@@ -28,6 +28,7 @@ export default async function ScheduleEstimatePage(props: {
     props.searchParams,
   ]);
   const nextPath = `/app/estimates/${estimateId}/schedule`;
+  const mobile = getParam(query.mobile) === "1";
   const scope = await resolveAppScope({
     nextPath,
     requestedOrgId: getParam(query.orgId),
@@ -82,7 +83,7 @@ export default async function ScheduleEstimatePage(props: {
   if (requestedJobId && (!targetJob || (estimate.jobId && estimate.jobId !== requestedJobId))) notFound();
   const jobId = targetJob?.id ?? estimate.jobId;
   const jobHref = jobId
-    ? withOrgQuery(`/app/jobs/records/${jobId}`, scope.orgId, true)
+    ? buildWorkspaceHref(`/app/jobs/records/${encodeURIComponent(jobId)}`, { orgId: scope.orgId, mobile })
     : null;
   const now = new Date();
   const [existingVisit, roster] = await Promise.all([
@@ -133,10 +134,9 @@ export default async function ScheduleEstimatePage(props: {
   const isApproved =
     estimate.status === "APPROVED" ||
     (estimate.status === "CONVERTED" && estimate.approvedAt);
-  const estimateHref = withOrgQuery(
-    `/app/estimates/${estimate.id}`,
-    scope.orgId,
-    true,
+  const estimateHref = buildWorkspaceHref(
+    `/app/estimates/${encodeURIComponent(estimate.id)}`,
+    { orgId: scope.orgId, mobile },
   );
   const blockingReason = !canManageEstimates(viewer)
     ? "Your workspace access is read-only."
@@ -208,6 +208,7 @@ export default async function ScheduleEstimatePage(props: {
               estimateId={estimate.id}
               visitJobId={targetJob?.id}
               orgId={scope.orgId}
+              mobile={mobile}
               timeZone={settings.calendarTimezone}
               firstDate={localDateFromUtc(now, settings.calendarTimezone)}
               defaultTime={`${String(settings.defaultUntimedStartHour).padStart(2, "0")}:00`}
