@@ -335,7 +335,7 @@ export default async function BuilderPortalPage({
   return (
     <section className="stack-page">
       {showEndeavorDesk ? (
-        <EndeavorDesk viewerId={viewer.id} orgId={scope.orgId} orgName={organization.name} scopeLinks={scopeLinks} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} staffWorkspace={!scope.internalUser} />
+        <EndeavorDesk viewerId={viewer.id} orgId={scope.orgId} orgName={organization.name} mobile={getParam(params?.mobile) === "1"} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} staffWorkspace={!scope.internalUser} />
       ) : (
       <>
       <div className="dashboard-hero">

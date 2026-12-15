@@ -105,7 +105,7 @@ type DragCreateState = {
 
 type ResizeState = {
   eventId: string;
-  dayKey: string;
+  pointerId: number;
   startY: number;
   initialDuration: number;
 };
@@ -313,6 +313,7 @@ export default function PremiumJobCalendar({
     workers.length > 0 ? workers.map((worker) => worker.id) : [],
   );
   const [dragCreate, setDragCreate] = useState<DragCreateState | null>(null);
+  const [resizePreview, setResizePreview] = useState<number | null>(null);
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
   const [eventForm, setEventForm] = useState<EventFormState | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -485,15 +486,20 @@ export default function PremiumJobCalendar({
           orgId,
           endAt: nextEndAt,
         }),
-      });
-      const payload = (await response.json().catch(() => null)) as {
+      }).catch(() => null);
+      const payload = (await response?.json().catch(() => null)) as {
         ok?: boolean;
         error?: string;
         suggestedSlots?: string[];
         event?: CalendarEvent;
       } | null;
+      if (!response?.ok || !payload?.ok || !payload.event) {
+        setEvents((current) =>
+          current.map((item) => item.id === target.id && item.localPending && item.endAt === nextEndAt ? target : item),
+        );
+      }
       if (
-        response.status === 409 &&
+        response?.status === 409 &&
         payload?.suggestedSlots &&
         payload.suggestedSlots.length > 0
       ) {
@@ -502,15 +508,10 @@ export default function PremiumJobCalendar({
           suggestedSlots: payload.suggestedSlots,
           durationMinutes: nextDuration,
         });
-        setEvents((current) =>
-          current.map((item) =>
-            item.id === target.id ? { ...item, localPending: false } : item,
-          ),
-        );
         return;
       }
 
-      if (!response.ok || !payload?.ok || !payload.event) {
+      if (!response?.ok || !payload?.ok || !payload.event) {
         setError(payload?.error || t("saveRetryError"));
         setFailedMutation({
           kind: "resize",
@@ -535,58 +536,36 @@ export default function PremiumJobCalendar({
 
   useEffect(() => {
     if (resizeState === null) return;
-    const activeResize = resizeState;
+    const { pointerId, startY, initialDuration, eventId } = resizeState;
 
-    function onPointerMove(event: PointerEvent) {
-      const deltaY = event.clientY - activeResize.startY;
-      const slotDelta = Math.round(deltaY / SLOT_ROW_HEIGHT);
-      const nextDuration = Math.max(
-        slotMinutes,
-        activeResize.initialDuration + slotDelta * slotMinutes,
-      );
-      setEvents((current) =>
-        current.map((item) =>
-          item.id === activeResize.eventId
-            ? {
-                ...item,
-                durationMinutes: nextDuration,
-                endAt: addMinutes(
-                  new Date(item.startAt),
-                  nextDuration,
-                ).toISOString(),
-              }
-            : item,
-        ),
-      );
+    function durationAt(clientY: number) {
+      const slots = Math.round((clientY - startY) / SLOT_ROW_HEIGHT);
+      return slots === 0 ? initialDuration : Math.max(slotMinutes, initialDuration + slots * slotMinutes);
     }
 
-    async function onPointerUp() {
-      const target = events.find(
-        (eventItem) => eventItem.id === activeResize.eventId,
-      );
+    function onPointerMove(event: PointerEvent) {
+      if (event.pointerId === pointerId) setResizePreview(durationAt(event.clientY));
+    }
+
+    function onPointerEnd(event: PointerEvent) {
+      if (event.pointerId !== pointerId) return;
       setResizeState(null);
-      if (!target) return;
-      await saveResizedEvent(target, target.durationMinutes);
+      setResizePreview(null);
+      if (event.type === "pointercancel") return;
+      const target = events.find((item) => item.id === eventId);
+      const duration = durationAt(event.clientY);
+      if (target && duration !== initialDuration) void saveResizedEvent(target, duration);
     }
 
     window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
     };
-  }, [
-    canWrite,
-    currentUserCalendarRole,
-    currentUserId,
-    events,
-    fetchEvents,
-    internalUser,
-    orgId,
-    resizeState,
-    saveResizedEvent,
-    slotMinutes,
-  ]);
+  }, [events, resizeState, saveResizedEvent, slotMinutes]);
 
   const daysForGrid = useMemo(() => {
     if (view === "day") return [focusDate];
@@ -595,11 +574,17 @@ export default function PremiumJobCalendar({
   }, [focusDate, view, weekStartsOn]);
 
   const visibleEvents = useMemo(() => {
-    if (selectedWorkerIds.length === 0) return events;
-    return events.filter((eventItem) =>
+    const filtered = selectedWorkerIds.length === 0 ? events : events.filter((eventItem) =>
       eventItem.workerIds.some((id) => selectedWorkerIds.includes(id)),
     );
-  }, [events, selectedWorkerIds]);
+    // Keep the saved duration intact until the drag commits.
+    if (!resizeState || resizePreview === null) return filtered;
+    return filtered.map((item) => item.id === resizeState.eventId ? {
+      ...item,
+      durationMinutes: resizePreview,
+      endAt: addMinutes(new Date(item.startAt), resizePreview).toISOString(),
+    } : item);
+  }, [events, selectedWorkerIds, resizeState, resizePreview]);
 
   const eventsByDayKey = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -2413,9 +2398,10 @@ export default function PremiumJobCalendar({
                                 onPointerDown={(pointerEvent) => {
                                   pointerEvent.preventDefault();
                                   pointerEvent.stopPropagation();
+                                  if (pointerEvent.button !== 0 || !pointerEvent.isPrimary || eventItem.localPending) return;
                                   setResizeState({
                                     eventId: eventItem.id,
-                                    dayKey,
+                                    pointerId: pointerEvent.pointerId,
                                     startY: pointerEvent.clientY,
                                     initialDuration: eventItem.durationMinutes,
                                   });

@@ -1,5 +1,6 @@
 import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import Link from "next/link";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { redirect } from "next/navigation";
 import { getRequestTranslator } from "@/lib/i18n";
 import { isNextNavigationSignal } from "@/lib/next-navigation-signal";
@@ -35,7 +36,8 @@ export default async function AppHomePage(
 
     if (viewer.calendarAccessRole === "OWNER" || viewer.calendarAccessRole === "ADMIN") {
       if (endeavor && !scope.internalUser) {
-        redirect(withOrgQuery("/app/builder", scope.orgId, Boolean(requestedOrgId)));
+        const destination = getParam(searchParams?.quickAdd) === "1" ? "/app/builder?quickAdd=1" : "/app/builder";
+        redirect(buildWorkspaceHref(destination, { orgId: scope.orgId, mobile: getParam(searchParams?.mobile) === "1" }));
       }
       return <OwnerCommandCenter scope={scope} mobile={getParam(searchParams?.mobile) === "1"} />;
     }

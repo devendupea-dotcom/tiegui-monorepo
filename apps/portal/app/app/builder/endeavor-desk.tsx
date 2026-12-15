@@ -1,7 +1,7 @@
 import { isEndeavorTeamConversationEnabled, unseenTeamMessages } from "@/lib/buyer-team-conversation";
 import { getRequestTranslator } from "@/lib/i18n";
 import { prisma } from "@/lib/prisma";
-import { withOrgQuery } from "../_lib/portal-scope";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { dealerProjectsNeedingAttention, unreadBuyerUpdate } from "./dealer-queues";
 import styles from "./endeavor-desk.module.css";
 
@@ -9,7 +9,7 @@ type Props = {
   orgId: string;
   viewerId: string;
   orgName: string;
-  scopeLinks: boolean;
+  mobile: boolean;
   activeContracts: number;
   activeBuilds: number;
   openEstimates: number;
@@ -56,7 +56,7 @@ function HomeElevation() {
   );
 }
 
-export default async function EndeavorDesk({ orgId, viewerId, orgName, scopeLinks, activeContracts, activeBuilds, openEstimates, staffWorkspace }: Props) {
+export default async function EndeavorDesk({ orgId, viewerId, orgName, mobile, activeContracts, activeBuilds, openEstimates, staffWorkspace }: Props) {
   const t = await getRequestTranslator();
   const showTeam = isEndeavorTeamConversationEnabled(orgId);
   const now = new Date();
@@ -76,7 +76,13 @@ export default async function EndeavorDesk({ orgId, viewerId, orgName, scopeLink
   ]);
 
   const shortName = orgName.replace(/\s+Homes NW$/i, "").trim() || orgName;
-  const scoped = (path: string) => withOrgQuery(path, orgId, scopeLinks);
+  const scoped = (path: string) => buildWorkspaceHref(path, { orgId, mobile });
+  const shortcuts = [
+    { label: t("dashboard.focus.newEstimate"), href: "/app/estimates?create=1", path: "M4 3h11l4 4v14H4V3Zm8 6v8m-4-4h8" },
+    { label: t("dashboard.focus.scanNotes"), href: "/app/field-notes", path: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 8h10M7 12h10m-10 4h6" },
+    { label: t("dashboard.focus.addJob"), href: "/app/calendar?quickAction=schedule", path: iconPaths.schedule },
+    { label: t("dashboard.focus.invoices"), href: "/app/invoices", path: iconPaths.estimates },
+  ];
   const label = (value: number) => new Intl.NumberFormat("en-US").format(value);
 
   return (
@@ -95,6 +101,17 @@ export default async function EndeavorDesk({ orgId, viewerId, orgName, scopeLink
           <HomeElevation />
         </div>
       </header>
+
+      <nav className={styles.shortcuts} aria-label={t("dashboard.focus.quickActions")} data-workspace-no-fade>
+        {shortcuts.map(({ label, href, path }) => (
+          <a key={href} href={scoped(href)}>
+            <svg className={styles.icon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d={path} />
+            </svg>
+            <span>{label}</span>
+          </a>
+        ))}
+      </nav>
 
       <section className={styles.panel} aria-labelledby="endeavor-priorities">
         <div className={styles.sectionHead}>

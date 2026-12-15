@@ -31,3 +31,8 @@ test("lead header has a real back link and keeps secondary actions out of the de
   assert.doesNotMatch(page, /job-detail-mobile-sticky-actions|Open Messages/);
   assert.ok(page.indexOf("<h2>Lead details</h2>") < page.indexOf("<h2>Next Step</h2>"));
 });
+
+test("paging a message thread keeps the same sanitized Back to Leads destination", () => {
+  const page = readFileSync(new URL("../app/app/jobs/[jobId]/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /page > 1 \? appendQuery\(detailHref\("messages"\), "messagePage", String\(page\)\) : detailHref\("messages"\)/);
+});

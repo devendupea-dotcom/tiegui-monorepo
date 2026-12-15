@@ -170,3 +170,14 @@ test("Mobile Today keeps the theme canvas and uses touch-sized glass controls in
   assert.match(css, /today-action-rail > a > span[^}]*grid-column: 1;[^}]*grid-row: 2;/);
   assert.doesNotMatch(css, /backdrop-filter|position: fixed|\.mobile-action-bar|:root/);
 });
+
+test("Endeavor owners can reach all four quick actions in their current workspace and phone layout", () => {
+  const desk = read("app/builder/endeavor-desk.tsx");
+  assert.match(read("app/page.tsx"), /redirect\(buildWorkspaceHref\(destination, \{ orgId: scope.orgId, mobile:/);
+  assert.match(desk, /buildWorkspaceHref\(path, \{ orgId, mobile \}\)/);
+  assert.match(desk, /href=\{scoped\(href\)\}/);
+  for (const href of ["/app/estimates?create=1", "/app/calendar?quickAction=schedule", "/app/invoices", "/app/field-notes"]) {
+    assert.ok(desk.includes('href: "' + href + '"'));
+  }
+  assert.match(read("app/builder/endeavor-desk.module.css"), /\.shortcuts a \{[^}]*min-height: 60px/);
+});

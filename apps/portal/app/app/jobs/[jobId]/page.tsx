@@ -811,7 +811,8 @@ export default async function ClientJobDetailPage(
       take: messagePageSize,
     })
     : [];
-  const messagePageHref = (page: number) => scopedHref(`/app/jobs/${lead.id}?tab=messages${page > 1 ? `&messagePage=${page}` : ""}`);
+  const messagePageHref = (page: number) =>
+    page > 1 ? appendQuery(detailHref("messages"), "messagePage", String(page)) : detailHref("messages");
 
   const resolvedLeadPhotos =
     currentTab === "photos" ? await resolveLeadPhotoUrls(lead.leadPhotos) : [];
