@@ -213,8 +213,8 @@ export default async function OwnerCommandCenter({
         review: label("dashboard.focus.review"),
         message: label("dashboard.focus.message"),
         paymentAction: label("dashboard.focus.paymentAction"),
-        more: label("dashboard.focus.more"),
-        estimates: label("dashboard.focus.estimates"),
+        quickActions: label("dashboard.focus.quickActions"),
+        newEstimate: label("dashboard.focus.newEstimate"),
         scanNotes: label("dashboard.focus.scanNotes"),
         scanNotesHint: label("dashboard.focus.scanNotesHint"),
         countShown: t("dashboard.focus.countShown", {
@@ -236,7 +236,7 @@ export default async function OwnerCommandCenter({
         calendar: href("/app/calendar"),
         invoices: href("/app/invoices"),
         addJob: href("/app/calendar?quickAction=schedule"),
-        estimates: href("/app/estimates"),
+        newEstimate: href("/app/estimates?create=1"),
         fieldNotes: href("/app/field-notes"),
       }}
       leads={leads.map((lead) => ({

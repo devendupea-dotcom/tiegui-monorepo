@@ -75,14 +75,13 @@ test("Today shortcuts keep the same scoped destinations and a visibly actionable
   const today = read("app/owner-today-view.tsx");
   const rail = today.match(/<nav className="today-action-rail"[\s\S]*?<\/nav>/)?.[0];
   assert.ok(rail);
-  for (const link of ["estimates", "fieldNotes", "invoices"]) {
+  for (const link of ["newEstimate", "fieldNotes", "invoices"]) {
     assert.ok(rail.includes(`href={links.${link}}`), link);
   }
   const css = read("workspace-glass.css");
   assert.match(css, /\.today-action-rail > a \{[^}]*min-height: 48px;[^}]*border: 1px solid/);
   assert.match(read("workspace-accent-coherence.css"), /\[data-workspace-accent="ocean"\] \.today-action-rail > \.today-action-scan \{[^}]*linear-gradient\(168deg, #06152f 8%, #163675 42%, #2457b4 100%\)/);
   assert.match(css, /\.today-action-rail > a:focus-visible \{\s*outline: 2px solid/);
-  assert.match(css, /@media \(max-width: 680px\) \{\s*\.portal-shell\[data-workspace-appearance\] \.today-workspace \.today-action-rail \{\s*grid-template-columns: minmax\(0, 1fr\)/);
 });
 
 test("desktop lead pipeline pairs five sized columns with five scoped headers", () => {
@@ -136,4 +135,38 @@ test("Ocean's lead action uses a blue fade with contrast throughout the glossy f
     const worstCase = stop.map((channel, index) => channel * (1 - alpha) + glint[index] * alpha);
     assert.ok((luma(hex("ink")) + .05) / (luma(worstCase) + .05) >= 4.5);
   }
+});
+
+test("Today puts real quick actions above the fold without duplicating the rail", () => {
+  const view = read("app/owner-today-view.tsx");
+  const header = view.indexOf("</header>");
+  const next = view.indexOf('className="today-next-move ');
+  const rail = view.match(/<nav className="today-action-rail"[\s\S]*?<\/nav>/g);
+  assert.equal(rail?.length, 1);
+  assert.ok(header < view.indexOf(rail[0]) && view.indexOf(rail[0]) < next);
+  for (const link of ["newEstimate", "fieldNotes", "invoices"]) {
+    assert.ok(rail[0].includes(`href={links.${link}}`), link);
+  }
+});
+
+test("Today shortcuts keep workspace scope and open the existing estimate and scanner entry points", async () => {
+  const owner = read("app/owner-command-center.tsx");
+  assert.match(owner, /buildWorkspaceHref\(path, \{ orgId: scope\.orgId, mobile \}\)/);
+  assert.match(owner, /newEstimate: href\("\/app\/estimates\?create=1"\)/);
+  assert.match(owner, /fieldNotes: href\("\/app\/field-notes"\)/);
+  const { buildWorkspaceHref } = await import("../lib/workspace-tools.ts");
+  const context = { orgId: "fixture org", mobile: true };
+  assert.equal(buildWorkspaceHref("/app/estimates?create=1", context), "/app/estimates?create=1&orgId=fixture+org&mobile=1");
+  assert.equal(buildWorkspaceHref("/app/field-notes", context), "/app/field-notes?orgId=fixture+org&mobile=1");
+  assert.match(read("app/estimates/page.tsx"), /const initialCreate = getParam\(searchParams\?\.create\) === "1"/);
+  assert.match(read("app/field-notes/field-notes-scanner.tsx"), /capture=\{camera \? "environment" : undefined\}/);
+});
+
+test("Mobile Today keeps the theme canvas and uses touch-sized glass controls in three tracks", () => {
+  const css = read("workspace-glass.css").split("/* Today on a phone:")[1];
+  assert.match(css, /@media screen and \(max-width: 680px\)/);
+  assert.match(css, /\.today-action-rail \{[^}]*repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(css, /\.today-action-rail > a \{[^}]*min-height: 68px;[^}]*color: var\(--foreground, var\(--text\)\)/);
+  assert.match(css, /today-action-rail > a > span[^}]*grid-column: 1;[^}]*grid-row: 2;/);
+  assert.doesNotMatch(css, /backdrop-filter|position: fixed|\.mobile-action-bar|:root/);
 });

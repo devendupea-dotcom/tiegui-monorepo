@@ -303,3 +303,79 @@
     outline-offset: -2px;
   }
 }
+/* Today on a phone: keep the workspace canvas, add glass to the tools you touch. */
+@media screen and (max-width: 680px) {
+  .portal-shell[data-workspace-appearance] .today-workspace {
+    gap: 12px;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .fieldboard-hero .today-heading.workspace-glass-heading {
+    padding: 13px 14px 5px;
+    border: 1px solid var(--work-glass-hairline);
+    border-radius: 19px;
+    background: linear-gradient(155deg, var(--work-glass-paper), var(--work-glass-highlight));
+    box-shadow: var(--work-glass-sheen), 0 8px 22px -18px #1523357a;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .fieldboard-hero .today-heading h1 {
+    font-size: clamp(1.72rem, 7vw, 2.25rem);
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .fieldboard-hero .today-heading :is(.today-date-org, .today-date-day) {
+    color: var(--work-glass-copy);
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail {
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail > a {
+    grid-template: auto 1fr / minmax(0, 1fr);
+    justify-items: center;
+    align-content: center;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 68px;
+    padding: 7px 4px;
+    border: 1px solid var(--work-glass-hairline);
+    border-radius: 15px;
+    background: var(--work-glass-control);
+    color: var(--foreground, var(--text));
+    text-align: center;
+    box-shadow: var(--work-glass-sheen), 0 5px 13px -9px #15233580;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail > .today-action-scan {
+    background: var(--scan-fill, var(--work-glass-control));
+    border-color: var(--scan-rim, var(--work-glass-hairline));
+    color: var(--scan-ink, var(--foreground));
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail > a > span:not(.today-action-icon, .today-ai-badge) {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: .77rem;
+    line-height: 1.15;
+    text-wrap: balance;
+    overflow-wrap: normal;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail :is(.today-arrow, .today-ai-badge, small) {
+    display: none;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-icon {
+    display: grid;
+    place-items: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 9px;
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-icon svg {
+    width: 17px;
+    height: 17px;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace > .today-overview {
+    background: var(--work-glass-control);
+    border-radius: 14px;
+    box-shadow: var(--work-glass-sheen);
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace > .today-next-move {
+    border-radius: 18px;
+  }
+}

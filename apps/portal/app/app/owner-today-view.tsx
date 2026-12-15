@@ -39,8 +39,8 @@ export type OwnerTodayProps = {
     | "review"
     | "message"
     | "paymentAction"
-    | "more"
-    | "estimates"
+    | "quickActions"
+    | "newEstimate"
     | "scanNotes"
     | "scanNotesHint"
     | "countShown"
@@ -53,7 +53,7 @@ export type OwnerTodayProps = {
     | "calendar"
     | "invoices"
     | "addJob"
-    | "estimates"
+    | "newEstimate"
     | "fieldNotes",
     string
   >;
@@ -163,6 +163,43 @@ export default function OwnerTodayView({
           </div>
         </header>
       </div>
+
+      <nav className="today-action-rail" aria-label={copy.quickActions} data-workspace-no-fade>
+        <Link href={links.newEstimate} prefetch={false}>
+          <span className="today-action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 3h11l4 4v14H4V3Zm8 6v8m-4-4h8" />
+            </svg>
+          </span>
+          <span>{copy.newEstimate}</span>
+          <Arrow />
+        </Link>
+        <Link
+          href={links.fieldNotes}
+          className="today-action-scan"
+          prefetch={false}
+        >
+          <span className="today-action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 8h10M7 12h10m-10 4h6" />
+            </svg>
+          </span>
+          <span>
+            {copy.scanNotes}
+            <small>{copy.scanNotesHint}</small>
+          </span>
+          <span className="today-ai-badge">AI</span>
+        </Link>
+        <Link href={links.invoices} prefetch={false}>
+          <span className="today-action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3" />
+            </svg>
+          </span>
+          <span>{copy.invoices}</span>
+          <Arrow />
+        </Link>
+      </nav>
 
       <section className="today-next-move workspace-glass-feature" data-kind={focus.kind} aria-labelledby="today-next-move-label" data-workspace-no-fade>
         <span className="today-move-mark" aria-hidden="true">
@@ -375,42 +412,6 @@ export default function OwnerTodayView({
           </section>
         </aside>
       </div>
-      <nav className="today-action-rail" aria-label={copy.more}>
-        <Link href={links.estimates} prefetch={false}>
-          <span className="today-action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M7 3h10l3 3v15H4V3h3m1 6h8m-8 4h8m-8 4h5" />
-            </svg>
-          </span>
-          <span>{copy.estimates}</span>
-          <Arrow />
-        </Link>
-        <Link
-          href={links.fieldNotes}
-          className="today-action-scan"
-          prefetch={false}
-        >
-          <span className="today-action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 8h10M7 12h10m-10 4h6" />
-            </svg>
-          </span>
-          <span>
-            {copy.scanNotes}
-            <small>{copy.scanNotesHint}</small>
-          </span>
-          <span className="today-ai-badge">AI</span>
-        </Link>
-        <Link href={links.invoices} prefetch={false}>
-          <span className="today-action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3" />
-            </svg>
-          </span>
-          <span>{copy.invoices}</span>
-          <Arrow />
-        </Link>
-      </nav>
 
     </div>
   );
