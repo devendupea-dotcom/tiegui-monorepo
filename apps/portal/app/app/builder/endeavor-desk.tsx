@@ -1,3 +1,4 @@
+import { isEndeavorTeamConversationEnabled, unseenTeamMessages } from "@/lib/buyer-team-conversation";
 import { getRequestTranslator } from "@/lib/i18n";
 import { prisma } from "@/lib/prisma";
 import { withOrgQuery } from "../_lib/portal-scope";
@@ -6,8 +7,9 @@ import styles from "./endeavor-desk.module.css";
 
 type Props = {
   orgId: string;
+  viewerId: string;
   orgName: string;
-  internalUser: boolean;
+  scopeLinks: boolean;
   activeContracts: number;
   activeBuilds: number;
   openEstimates: number;
@@ -54,12 +56,13 @@ function HomeElevation() {
   );
 }
 
-export default async function EndeavorDesk({ orgId, orgName, internalUser, activeContracts, activeBuilds, openEstimates, staffWorkspace }: Props) {
+export default async function EndeavorDesk({ orgId, viewerId, orgName, scopeLinks, activeContracts, activeBuilds, openEstimates, staffWorkspace }: Props) {
   const t = await getRequestTranslator();
+  const showTeam = isEndeavorTeamConversationEnabled(orgId);
   const now = new Date();
   const active = { orgId, journeyCompletedAt: null };
   const buyerReview = { orgId, journeyUpdates: { some: unreadBuyerUpdate } } as const;
-  const [activeProjects, attentionCount, waitingCount, reviews] = await Promise.all([
+  const [activeProjects, attentionCount, waitingCount, reviews, unseenProjects] = await Promise.all([
     prisma.buyerProject.count({ where: active }),
     prisma.buyerProject.count({ where: dealerProjectsNeedingAttention(orgId, now) }),
     prisma.buyerProject.count({ where: buyerReview }),
@@ -69,10 +72,11 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
       take: 3,
       select: { id: true, projectName: true, buyerName: true },
     }),
+    showTeam ? prisma.buyerProject.count({ where: { orgId, teamMessages: { some: unseenTeamMessages(viewerId) } } }) : Promise.resolve(0),
   ]);
 
   const shortName = orgName.replace(/\s+Homes NW$/i, "").trim() || orgName;
-  const scoped = (path: string) => withOrgQuery(path, orgId, internalUser);
+  const scoped = (path: string) => withOrgQuery(path, orgId, scopeLinks);
   const label = (value: number) => new Intl.NumberFormat("en-US").format(value);
 
   return (
@@ -97,6 +101,11 @@ export default async function EndeavorDesk({ orgId, orgName, internalUser, activ
           <h2 id="endeavor-priorities">{t("endeavor.staff.attention")}</h2>
         </div>
         <div className={styles.priorityGrid}>
+          {showTeam && <a className={styles.priority} href={scoped("/app/builder/workboard?view=team_unseen")}>
+            <span className={styles.tag} data-attention={unseenProjects > 0 ? "" : undefined}>{label(unseenProjects)}</span>
+            <div><strong>{t("endeavor.staff.unseenTeam")}</strong><p>{t("endeavor.staff.unseenTeamBody")}</p></div>
+            <span className={styles.arrow} aria-hidden="true">→</span>
+          </a>}
           <a className={styles.priority} href={scoped("/app/builder/workboard?view=attention")}>
             <span className={styles.tag} data-attention={attentionCount > 0 ? "" : undefined}>{label(attentionCount)}</span>
             <div><strong>{t("endeavor.staff.check")}</strong><p>{t("endeavor.staff.checkBody")}</p></div>

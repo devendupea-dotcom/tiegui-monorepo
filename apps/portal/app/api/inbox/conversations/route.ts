@@ -1,4 +1,5 @@
 import { encodeInboxPageBoundary, inboxIdentityFilter, inboxPageBoundaryFilter, parseInboxPageBoundary, rankInboxActivity, type InboxActivityChannel, type InboxPageBoundary } from "@/lib/inbox-conversation-page";
+import { endeavorInboxDemoWhere, isEndeavorInboxDemo } from "@/lib/endeavor-demo";
 import { inboxServerError } from "@/lib/inbox-api-error";
 import { needsInboxAttention } from "@/lib/inbox-follow-up";
 import { loadInboxFollowUps } from "@/lib/inbox-follow-up-store";
@@ -29,6 +30,7 @@ export const dynamic = "force-dynamic";
 type ConversationRow = {
   id: string; // conversationId (leadId for v1)
   leadId: string;
+  isDemo: boolean;
   contactName: string;
   phoneE164: string;
   status: LeadStatus;
@@ -182,7 +184,8 @@ export async function GET(req: Request) {
     }
     const search = inboxIdentityFilter(url.searchParams.get("q"), orgId);
     const now = new Date();
-    const attention = url.searchParams.get("lane") === "attention";
+    const lane = url.searchParams.get("lane");
+    const attention = lane === "attention";
 
     const workerScoped =
       !actor.internalUser && actor.calendarAccessRole === "WORKER";
@@ -217,6 +220,7 @@ export async function GET(req: Request) {
               },
             ]
           : []),
+        endeavorInboxDemoWhere(orgId, lane === "demo"),
       ],
     };
 
@@ -257,6 +261,7 @@ export async function GET(req: Request) {
         contactName: true,
         businessName: true,
         phoneE164: true,
+        sourceDetail: true,
         status: true,
         priority: true,
         leadSource: true,
@@ -357,6 +362,7 @@ export async function GET(req: Request) {
           followUp: followUps.get(lead.id) || { status: "no_action", throughAt: null },
           id: lead.id,
           leadId: lead.id,
+          isDemo: isEndeavorInboxDemo(orgId, lead),
           contactName: contactName || lead.phoneE164,
           phoneE164: lead.phoneE164,
           status: bookingProjection.derivedLeadStatus,

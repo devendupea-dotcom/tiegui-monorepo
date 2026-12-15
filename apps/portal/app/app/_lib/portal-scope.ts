@@ -1,3 +1,4 @@
+import type { PortalVertical } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import {
@@ -10,6 +11,7 @@ import {
 export type AppScope = {
   orgId: string;
   orgName: string;
+  portalVertical: PortalVertical;
   internalUser: boolean;
   onboardingComplete: boolean;
 };
@@ -132,6 +134,7 @@ export async function resolveAppScope({
     select: {
       id: true,
       name: true,
+      portalVertical: true,
       onboardingCompletedAt: true,
       onboardingSkippedAt: true,
     },
@@ -156,6 +159,7 @@ export async function resolveAppScope({
   return {
     orgId: org.id,
     orgName: org.name,
+    portalVertical: org.portalVertical,
     internalUser: actor.internalUser,
     onboardingComplete: !onboardingIncomplete,
   };

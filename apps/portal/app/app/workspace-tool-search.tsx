@@ -39,6 +39,7 @@ export default function WorkspaceToolSearch(props: Props) {
   const copy = spanish
     ? {
         search: "Buscar herramientas",
+        searchShort: "Buscar",
         placeholder: "¿Qué necesitas hacer?",
         close: "Cerrar búsqueda",
         empty: "No se encontraron herramientas.",
@@ -49,7 +50,8 @@ export default function WorkspaceToolSearch(props: Props) {
         skip: "Ir al contenido",
       }
     : {
-        search: "Find a tool",
+        search: "Find tools",
+        searchShort: "Tools",
         placeholder: "What do you need to do?",
         close: "Close tool search",
         empty: "No matching tools.",
@@ -122,6 +124,7 @@ export default function WorkspaceToolSearch(props: Props) {
       <button
         type="button"
         className="workspace-tool-trigger"
+        aria-label={copy.search}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={`${id}-dialog`}
@@ -141,7 +144,8 @@ export default function WorkspaceToolSearch(props: Props) {
           <circle cx="10.5" cy="10.5" r="6.5" />
           <path d="m16 16 4.5 4.5" />
         </svg>
-        <span>{copy.search}</span>
+        <span className="workspace-toolbar-label-full">{copy.search}</span>
+        <span className="workspace-toolbar-label-short">{copy.searchShort}</span>
         <kbd>⌘ / Ctrl K</kbd>
       </button>
       <dialog

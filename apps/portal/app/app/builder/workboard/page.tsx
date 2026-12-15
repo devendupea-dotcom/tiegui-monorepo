@@ -1,3 +1,4 @@
+import { isEndeavorTeamConversationEnabled, unseenTeamMessages } from "@/lib/buyer-team-conversation";
 import { getRequestLocale } from "@/lib/i18n";
 import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import { notFound, redirect } from "next/navigation";
@@ -14,7 +15,7 @@ import styles from "./workboard.module.css";
 export const dynamic = "force-dynamic";
 const path = "/app/builder/workboard";
 const stages = ["COMPARE_HOMES", "FINANCING_BUDGET", "LAND_FEASIBILITY", "ORDER_DELIVERY", "SETUP_FINISH", "MOVE_IN"] as const;
-const views = ["all", "attention", "buyer_review", "completed", "any"] as const;
+const views = ["all", "attention", "buyer_review", "team_unseen", "completed", "any"] as const;
 const pageSize = 18;
 
 async function requireManager(orgId: string) {
@@ -42,7 +43,7 @@ async function saveInternalStep(form: FormData) {
   if (search) params.set("q",search);
   const page=String(form.get("page")??"");
   if (/^[1-9]\d{0,4}$/.test(page)) params.set("page",page);
-  const back=(key:string)=>withOrgQuery(`${path}?${params.toString()}&${key}`,orgId,actor.internalUser);
+  const back=(key:string)=>withOrgQuery(`${path}?${params.toString()}&${key}`,orgId,actor.internalUser || actor.accessibleOrgs.length > 1);
   if (!id || id.length>100 || !Number.isFinite(updatedAt.getTime()) || next===null || next.length>600) redirect(back("error=invalid-step"));
   const result=await prisma.buyerProject.updateMany({
     where:{id,orgId,updatedAt,journeyCompletedAt:null},
@@ -60,29 +61,33 @@ function displayDate(value: Date, locale: string) {
 export default async function DealerWorkboard({searchParams}: {searchParams?:Promise<Record<string,string|string[]|undefined>>}) {
   const params=await searchParams;
   const scope=await resolveAppScope({nextPath:path,requestedOrgId:getParam(params?.orgId)});
-  await requireManager(scope.orgId);
+  const actor = await requireManager(scope.orgId);
+  const scopeLinks = actor.internalUser || actor.accessibleOrgs.length > 1;
+  const showTeam = isEndeavorTeamConversationEnabled(scope.orgId);
   const locale = await getRequestLocale();
   const tr = (en: string, es: string) => locale === "es" ? es : en;
 
   const viewValue=getParam(params?.view);
-  const view=views.find(x=>x===viewValue)??"all";
+  const view=views.find(x=>x===viewValue && (showTeam || x!=="team_unseen"))??"all";
   const stage=stages.find(x=>x===getParam(params?.stage));
   const q=getParam(params?.q).slice(0,100);
   const now=new Date();
   const needsAttention = dealerProjectsNeedingAttention(scope.orgId, now);
   const buyerReview = { orgId: scope.orgId, journeyUpdates: { some: unreadBuyerUpdate } } as const;
+  const teamReview = { orgId: scope.orgId, teamMessages: { some: unseenTeamMessages(actor.id) } } as const;
   const where:Prisma.BuyerProjectWhereInput={
     orgId:scope.orgId,
-    ...(view==="buyer_review"?{journeyUpdates: buyerReview.journeyUpdates}:view==="completed"?{journeyCompletedAt:{not:null}}:view==="any"?{}:{journeyCompletedAt:null}),
+    ...(view==="buyer_review"?{journeyUpdates: buyerReview.journeyUpdates}:view==="team_unseen"?{teamMessages:teamReview.teamMessages}:view==="completed"?{journeyCompletedAt:{not:null}}:view==="any"?{}:{journeyCompletedAt:null}),
     ...(view==="attention"?{AND:[needsAttention]}:{}),
     ...(stage?{currentStage:stage}:{}),
     ...(q?{OR:[{buyerName:{contains:q,mode:"insensitive"}},{projectName:{contains:q,mode:"insensitive"}},{buildZip:{startsWith:q}},{selectedHomeTitle:{contains:q,mode:"insensitive"}},{buildCity:{contains:q,mode:"insensitive"}},{email:{contains:q,mode:"insensitive"}}]}:{})
   };
-  const [total, attention, awaitingReview, complete]=await Promise.all([
+  const [total, attention, awaitingReview, complete, teamPending]=await Promise.all([
     prisma.buyerProject.count({where}),
     prisma.buyerProject.count({where:needsAttention}),
     prisma.buyerProject.count({where:buyerReview}),
     prisma.buyerProject.count({where:{orgId:scope.orgId,journeyCompletedAt:{not:null}}}),
+    showTeam ? prisma.buyerProject.count({where:teamReview}) : Promise.resolve(0),
   ]);
   const maxPage=Math.max(1,Math.ceil(total/pageSize));
   const requestedPage=Number(getParam(params?.page)||1);
@@ -104,13 +109,13 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
     if (stage) search.set("stage",stage);
     if(q) search.set("q",q);
     if(nextPage>1) search.set("page",String(nextPage));
-    return withOrgQuery(`${path}?${search.toString()}`,scope.orgId,scope.internalUser);
+    return withOrgQuery(`${path}?${search.toString()}`,scope.orgId,scopeLinks);
   }
 
   return (
     <div className={styles.board}>
       <header className={styles.hero} data-workspace-no-fade>
-        <a href={withOrgQuery("/app/builder",scope.orgId,scope.internalUser)}>{scope.internalUser ? "← Back Room" : tr("← Projects", "← Proyectos")}</a>
+        <a href={withOrgQuery("/app/builder",scope.orgId,scopeLinks)}>{scope.internalUser ? "← Back Room" : tr("← Projects", "← Proyectos")}</a>
         <h1>{scope.internalUser ? "Dealer Workboard" : tr("Home projects", "Proyectos de vivienda")}</h1>
         <p>{tr("Track each buyer from home selection to move-in and leave the team a clear next step.", "Sigue cada proyecto desde la selección de la vivienda hasta la mudanza y define el próximo paso.")}</p>
       </header>
@@ -120,16 +125,17 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
             <a className={`btn ${view==="all"?"primary":"secondary"}`} aria-current={view==="all"?"page":undefined} href={href("all")}>{tr("Active", "Activos")}</a>
             <a className={`btn ${view==="attention"?"primary":"secondary"}`} aria-current={view==="attention"?"page":undefined} href={href("attention")}>{tr("Needs attention", "Requieren atención")} · {attention}</a>
             <a className={`btn ${view==="buyer_review"?"primary":"secondary"}`} aria-current={view==="buyer_review"?"page":undefined} href={href("buyer_review")}>{tr("Buyer updates", "Novedades de compradores")} · {awaitingReview}</a>
+            {showTeam && <a className={`btn ${view==="team_unseen"?"primary":"secondary"}`} aria-current={view==="team_unseen"?"page":undefined} href={href("team_unseen")}>{tr("Unseen team messages", "Mensajes del equipo sin ver")} · {teamPending}</a>}
             <a className={`btn ${view==="completed"?"primary":"secondary"}`} aria-current={view==="completed"?"page":undefined} href={href("completed")}>{tr("Completed", "Completados")} · {complete}</a>
             <a className={`btn ${view==="any"?"primary":"secondary"}`} aria-current={view==="any"?"page":undefined} href={href("any")}>{tr("All projects", "Todos los proyectos")}</a>
           </nav>
           <form action={path} method="get" className={styles.filters}>
-            {scope.internalUser?<input type="hidden" name="orgId" value={scope.orgId}/>:null}
+            {scopeLinks?<input type="hidden" name="orgId" value={scope.orgId}/>:null}
             <input type="hidden" name="view" value={view}/>
             <label>{tr("Find buyer, email, model, city or ZIP", "Buscar por comprador, correo, modelo, ciudad o código postal")}<input name="q" type="search" defaultValue={q} maxLength={100}/></label>
             <label>{tr("Stage", "Etapa")}<select name="stage" defaultValue={stage??""}><option value="">{tr("All stages", "Todas las etapas")}</option>{stages.map(value=><option key={value} value={value}>{formatBuyerProjectStageLabel(value, locale)}</option>)}</select></label>
             <button type="submit" className="btn secondary">{tr("Apply filters", "Aplicar filtros")}</button>
-            {q || stage ? <a className="btn secondary" href={withOrgQuery(`${path}?view=${view}`,scope.orgId,scope.internalUser)}>{tr("Clear filters", "Borrar filtros")}</a> : null}
+            {q || stage ? <a className="btn secondary" href={withOrgQuery(`${path}?view=${view}`,scope.orgId,scopeLinks)}>{tr("Clear filters", "Borrar filtros")}</a> : null}
           </form>
         </div>
         <p className="muted">{total} {total===1?tr("project", "proyecto"):tr("projects", "proyectos")} · {tr("Most recently updated first.", "Más recientes primero.")}</p>
@@ -137,7 +143,7 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
         {params?.error==="project-changed"?<p role="alert">{tr("This project changed. Review the latest details, then save again.", "Este proyecto cambió. Revisa los datos actuales y vuelve a guardar.")}</p>:null}
         {params?.error==="invalid-step"?<p role="alert">{tr("That update couldn't be saved. Keep the next step under 600 characters.", "No se pudo guardar. Escribe un próximo paso de hasta 600 caracteres.")}</p>:null}
       </section>
-      {rows.length===0?<section className="card">{q || stage ? tr("No projects match these filters.", "No hay proyectos que coincidan con estos filtros.") : view === "buyer_review" ? tr("No buyer updates waiting for review.", "No hay novedades pendientes de revisión.") : view === "attention" ? tr("No projects need attention.", "Ningún proyecto requiere atención.") : tr("No projects in this view yet.", "Aún no hay proyectos en esta vista.")}</section>:null}
+      {rows.length===0?<section className="card">{q || stage ? tr("No projects match these filters.", "No hay proyectos que coincidan con estos filtros.") : view === "buyer_review" ? tr("No buyer updates waiting for review.", "No hay novedades pendientes de revisión.") : view === "team_unseen" ? tr("No unseen team messages.", "No hay mensajes del equipo sin ver.") : view === "attention" ? tr("No projects need attention.", "Ningún proyecto requiere atención.") : tr("No projects in this view yet.", "Aún no hay proyectos en esta vista.")}</section>:null}
       <div className={styles.cards}>
         {rows.map(row=>{
           const lead=row.lead?.orgId===scope.orgId?row.lead:null;
@@ -151,8 +157,8 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
               <header><h2>{endeavorDemoProjectName(scope.orgId, row)}</h2><p className="muted">{row.buyerName} · {formatBuyerProjectStageLabel(row.currentStage, locale)}</p></header>
               <div><strong>{tr("Internal next step", "Próximo paso del equipo")}</strong><p className={styles.step}>{row.internalNextStep||tr("No next step recorded.", "Sin próximo paso.")}</p></div>
               <div className={styles.filters}>
-                <a className="btn secondary" href={withOrgQuery(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "buyer_review" ? "?updates=review#buyer-updates" : ""}`,scope.orgId,scope.internalUser)}>{view === "buyer_review" ? tr("Review buyer update", "Revisar novedad") : tr("Open project", "Abrir proyecto")}</a>
-                {lead?<a className="btn secondary" href={withOrgQuery(`/app/jobs/${encodeURIComponent(lead.id)}`,scope.orgId,scope.internalUser)}>{tr("Open lead", "Abrir consulta")}</a>:null}
+                <a className="btn secondary" href={withOrgQuery(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "buyer_review" ? "?updates=review#buyer-updates" : view === "team_unseen" ? "?teamView=unseen#team-conversation" : ""}`,scope.orgId,scopeLinks)}>{view === "buyer_review" ? tr("Review buyer update", "Revisar novedad") : view === "team_unseen" ? tr("Open team conversation", "Abrir conversación del equipo") : tr("Open project", "Abrir proyecto")}</a>
+                {lead?<a className="btn secondary" href={withOrgQuery(`/app/jobs/${encodeURIComponent(lead.id)}`,scope.orgId,scopeLinks)}>{tr("Open lead", "Abrir consulta")}</a>:null}
               </div>
               <details className={styles.projectDetails}>
                 <summary>{tr("Project details", "Detalles del proyecto")}</summary>

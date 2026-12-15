@@ -1,3 +1,4 @@
+import { isEndeavorInboxDemo } from "@/lib/endeavor-demo";
 import { inboxServerError } from "@/lib/inbox-api-error";
 import { resolveInboxDeliveryStatus } from "@/lib/inbox-delivery-status";
 import { NextResponse } from "next/server";
@@ -268,6 +269,7 @@ export async function GET(req: Request, props: RouteContext) {
         contactName: true,
         businessName: true,
         phoneE164: true,
+        sourceDetail: true,
         city: true,
         businessType: true,
         status: true,
@@ -523,6 +525,7 @@ export async function GET(req: Request, props: RouteContext) {
       lead: {
         id: lead.id,
         orgId: lead.orgId,
+        isDemo: isEndeavorInboxDemo(lead.orgId, lead),
         contactName: lead.contactName,
         businessName: lead.businessName,
         phoneE164: lead.phoneE164,

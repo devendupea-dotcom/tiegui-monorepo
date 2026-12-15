@@ -1,6 +1,8 @@
 import { getRequestLocale } from "@/lib/i18n";
 import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import Link from "next/link";
+import TeamConversation from "./team-conversation";
+import { isEndeavorTeamConversationEnabled } from "@/lib/buyer-team-conversation";
 import { notFound } from "next/navigation";
 import BuyerJourneyForm from "@/components/buyer-journey-form";
 import {
@@ -43,16 +45,22 @@ export default async function BuilderJourneyPage({
     !["OWNER", "ADMIN"].includes(actor.calendarAccessRole)
   )
     notFound();
+  const scopeLinks = actor.internalUser || actor.accessibleOrgs.length > 1;
   const project = await prisma.buyerProject.findFirst({
     where: { id: projectId, orgId: scope.orgId },
     include: {
-      lead: { select: { orgId: true, notes: true, intakeLocationText: true } },
+      lead: { select: { orgId: true, notes: true, intakeLocationText: true, nextFollowUpAt: true,
+        assignedTo: { select: { name: true, organizationMemberships: {
+          where: { organizationId: scope.orgId, status: "ACTIVE" }, select: { id: true }, take: 1,
+        } } },
+      } },
       customer: { select: { orgId: true, email: true, phoneE164: true } },
     },
   });
   if (!project) notFound();
   const lead = project.lead?.orgId === project.orgId ? project.lead : null;
   const customer = project.customer?.orgId === project.orgId ? project.customer : null;
+  const projectOrgId = project.orgId;
   const updatesView = getBuyerUpdateView(query?.updates);
   const reviewWhere = getBuyerUpdateWhere(project.id, "review");
   const historyWhere = getBuyerUpdateWhere(project.id, "all");
@@ -75,7 +83,7 @@ export default async function BuilderJourneyPage({
   function updatesHref(view: "all" | "review", page = 1) {
     const search = new URLSearchParams({ updates: view });
     if (page > 1) search.set("updatesPage", String(page));
-    return withOrgQuery(`${path}?${search}#buyer-updates`, actor.orgId, actor.internalUser);
+    return withOrgQuery(`${path}?${search}#buyer-updates`, projectOrgId, scopeLinks);
   }
   const milestones = buildBuyerProjectMilestones(
     project.currentStage,
@@ -88,7 +96,7 @@ export default async function BuilderJourneyPage({
       <header className="field-work-hero">
         <Link
           className="fieldboard-link"
-          href={withOrgQuery("/app/builder", project.orgId, actor.internalUser)}
+          href={withOrgQuery("/app/builder", project.orgId, scopeLinks)}
         >
           {tr("← Builder workspace", "← Proyectos")}
         </Link>
@@ -100,6 +108,13 @@ export default async function BuilderJourneyPage({
         </p>
         <BuyerProjectTrackingLinkButton buyerProjectId={project.id} locale={locale} />
       </header>
+
+      {isEndeavorTeamConversationEnabled(project.orgId) && <TeamConversation
+        orgId={project.orgId} projectId={project.id} viewerId={actor.id} internalUser={scopeLinks}
+        locale={locale} pageParam={query?.teamPage} unseenOnly={query?.teamView === "unseen"} result={query?.teamResult} nextStep={project.internalNextStep}
+        owner={lead?.assignedTo?.organizationMemberships.length ? lead.assignedTo.name : null}
+        due={lead?.nextFollowUpAt ?? null}
+      />}
 
       <section className="card">
         <h2>{tr("Original inquiry", "Consulta original")}</h2>

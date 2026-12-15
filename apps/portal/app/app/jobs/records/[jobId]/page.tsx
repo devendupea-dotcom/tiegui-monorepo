@@ -158,7 +158,7 @@ export default async function OperationalJobDetailPage(props: PageProps) {
   const settingsPath = withOrgQuery("/app/settings#settings-messaging", scope.orgId, scope.internalUser);
   const integrationsPath = withOrgQuery("/app/settings/integrations", scope.orgId, scope.internalUser);
   const costingPath = withOrgQuery(`/app/jobs/records/${job.id}/costing`, scope.orgId, scope.internalUser);
-  const recordsPath = withOrgQuery("/app/jobs/records", scope.orgId, scope.internalUser);
+  const recordsPath = withOrgQuery("/app/jobs/records", scope.orgId, scope.internalUser || viewer.accessibleOrgCount > 1);
   const remediationActions = buildOperationalJobRemediationActions({
     remediation: detail.dispatchCommunicationState.lastCustomerUpdate?.remediation || null,
     inboxThreadHref: inboxThreadPath,

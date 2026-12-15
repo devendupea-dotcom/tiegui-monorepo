@@ -97,3 +97,12 @@
     color: var(--workspace-on-accent);
   }
 }
+
+@media screen {
+  .portal-shell[data-workspace-appearance][data-workspace-accent="ocean"] .today-action-rail > .today-action-scan {
+    --scan-ink: #fff;
+    --scan-rim: #527ac7;
+    --scan-fill: radial-gradient(ellipse 67% 78% at 22% -20%, #b2d8ff36, transparent 95%),
+      linear-gradient(168deg, #06152f 8%, #163675 42%, #2457b4 100%);
+  }
+}

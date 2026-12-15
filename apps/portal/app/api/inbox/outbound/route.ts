@@ -1,4 +1,5 @@
 import { encodeInboxPageBoundary, escapeInboxLike, inboxIdentityFilter, normalizeInboxListQuery, parseInboxPageBoundary } from "@/lib/inbox-conversation-page";
+import { endeavorInboxDemoWhere } from "@/lib/endeavor-demo";
 import { inboxServerError } from "@/lib/inbox-api-error";
 import { NextResponse } from "next/server";
 import { resolveManualSmsOutcome, type ManualSmsRecordedState } from "@/lib/manual-sms-outcome";
@@ -57,6 +58,7 @@ export async function GET(req: Request) {
         lead: {
           orgId,
           deletedAt: null,
+          AND: [endeavorInboxDemoWhere(orgId, false)],
           ...(workerScoped ? {
             OR: [
               { assignedToUserId: actor.id },

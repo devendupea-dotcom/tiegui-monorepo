@@ -8875,3 +8875,29 @@ html[data-mobile-mode="1"] textarea {
     --tone-follow-up-surface: rgb(251 146 60 / 15%);
   }
 }
+
+/* Lead details: one compact header, with secondary actions in a disclosure. */
+.compact-lead-detail .job-detail-header { gap: 8px; }
+.compact-lead-detail .compact-lead-title { flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 4px 10px; }
+.compact-lead-back { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; }
+.compact-lead-title h1 { margin: 0; overflow-wrap: anywhere; }
+.compact-lead-detail .compact-lead-meta { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.compact-lead-meta .job-invoice-badge { padding: 3px 8px; }
+.compact-lead-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: start; min-width: 0; }
+.compact-lead-actions .btn, .compact-lead-detail .job-detail-tabs .tab-chip { min-height: 44px; }
+.compact-lead-actions > .btn, .compact-lead-more > summary { padding-inline: 12px; }
+.compact-lead-more { min-width: 0; }
+.compact-lead-more[open] { flex-basis: 100%; }
+.compact-lead-more > summary { list-style: none; cursor: pointer; width: fit-content; }
+.compact-lead-more > summary::-webkit-details-marker { display: none; }
+.compact-lead-more > summary::after { content: "＋"; margin-inline-start: .35rem; }
+.compact-lead-more[open] > summary::after { content: "−"; }
+.compact-lead-tools { display: grid; justify-items: start; gap: 10px; padding-block: 10px; }
+.compact-lead-tools > * { max-width: 100%; min-width: 0; }
+.compact-lead-detail .job-complete-sticky { position: static; }
+.compact-lead-detail .job-complete-sticky .btn { width: auto; }
+@media (max-width: 760px) {
+  html[data-mobile-mode="1"] .compact-lead-detail,
+  .compact-lead-detail { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+  .compact-lead-detail .job-detail-header { padding-block: 10px; }
+}

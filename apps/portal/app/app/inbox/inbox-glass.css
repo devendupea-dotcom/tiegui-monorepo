@@ -318,3 +318,15 @@
 @media (forced-colors: active) {
   .inbox-glass .inbox-toolbar-dot { forced-color-adjust: none; background: Highlight; }
 }
+
+.portal-shell[data-workspace-appearance] .inbox-glass .inbox-filter-controls.inbox-has-demo {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.inbox-glass .inbox-compose-notice {
+  margin: 0;
+  padding: .65rem .8rem;
+  border: 1px solid var(--inbox-rule, currentColor);
+  border-radius: 10px;
+  color: var(--inbox-muted, inherit);
+  font-size: .84rem;
+}

@@ -597,6 +597,7 @@ model BuyerProject {
   lead            Lead?                   @relation(fields: [leadId], references: [id], onDelete: SetNull)
   shareLinks      BuyerProjectShareLink[]
   journeyUpdates  BuyerJourneyUpdate[]
+  teamMessages    BuyerTeamMessage[]
   journeyVideos   BuyerJourneyVideo[]
   contractProject ContractProject?
 
@@ -604,6 +605,35 @@ model BuyerProject {
   @@index([orgId, projectType, updatedAt])
   @@index([customerId, updatedAt])
   @@index([selectedHomeSlug])
+}
+
+// Staff-only conversation. Never include these relations in buyer-link queries.
+model BuyerTeamMessage {
+  id             String @id @default(uuid())
+  buyerProjectId String
+  authorId       String
+  authorName     String
+  body           String
+  replyToId      String?
+  createdAt      DateTime @default(now())
+  project        BuyerProject @relation(fields: [buyerProjectId], references: [id], onDelete: Cascade)
+  replyTo        BuyerTeamMessage? @relation("BuyerTeamReply", fields: [buyerProjectId, replyToId], references: [buyerProjectId, id], onDelete: NoAction)
+  replies        BuyerTeamMessage[] @relation("BuyerTeamReply")
+  receipts       BuyerTeamReceipt[]
+
+  @@unique([buyerProjectId, id])
+  @@index([buyerProjectId, createdAt, id])
+  @@index([buyerProjectId, replyToId])
+}
+
+model BuyerTeamReceipt {
+  messageId String
+  staffId   String
+  staffName String
+  seenAt    DateTime @default(now())
+  message   BuyerTeamMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, staffId])
 }
 
 model BuyerProjectShareLink {

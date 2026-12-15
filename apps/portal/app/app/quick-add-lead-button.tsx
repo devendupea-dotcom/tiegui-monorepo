@@ -26,6 +26,7 @@ type QuickAddLeadButtonProps = {
   internalUser: boolean;
   calendarAccessRole: CalendarAccessRole;
   label?: string;
+  compactLabel?: string;
   className?: string;
 };
 
@@ -115,6 +116,7 @@ export default function QuickAddLeadButton({
   internalUser,
   calendarAccessRole,
   label = "Add Lead",
+  compactLabel,
   className,
 }: QuickAddLeadButtonProps) {
   const router = useRouter();
@@ -666,10 +668,16 @@ export default function QuickAddLeadButton({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={compactLabel ? label : undefined}
         className={className || "btn primary portal-quick-add-btn"}
         onClick={(event) => openModal(event.currentTarget)}
       >
-        {label}
+        {compactLabel ? (
+          <>
+            <span className="workspace-toolbar-label-full">{label}</span>
+            <span className="workspace-toolbar-label-short">{compactLabel}</span>
+          </>
+        ) : label}
       </button>
 
       {open ? (

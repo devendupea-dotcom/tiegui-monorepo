@@ -208,3 +208,22 @@
   border-color: var(--endeavor-action-border);
   color: var(--text);
 }
+
+
+/* Keep Endeavor’s lead row focused on opening and contacting the buyer. */
+.endeavor-inquiry-actions { min-width: 0; }
+.endeavor-inquiry-contact { display: flex; flex-wrap: wrap; column-gap: .85rem; }
+.endeavor-inquiry-actions a { display: inline-flex; align-items: center; min-height: 44px; }
+.endeavor-inquiry-contact a { font-size: .86rem; }
+.tracking-page #buyer-project-reply {
+  scroll-margin-block-start: 1rem;
+}
+
+.tracking-page .buyer-project-reply-action {
+  align-self: start;
+  justify-self: start;
+  min-height: 44px;
+  margin-block-start: 8px;
+  max-width: 100%;
+  white-space: normal;
+}

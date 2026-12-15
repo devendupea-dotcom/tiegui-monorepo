@@ -4,6 +4,7 @@ import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
 import { canManageAnyOrgJobs } from "@/lib/app-api-permissions";
+import { endeavorLeadCallHref } from "@/lib/endeavor-lead-actions";
 import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
@@ -290,7 +291,7 @@ export default async function JobsPage(props: {
     );
   }
 
-  const endeavorInquiry = !scope.internalUser && isEndeavorPortal(scope.orgId);
+  const endeavorInquiry = isEndeavorPortal(scope.orgId);
   const simpleInquiryQueue = endeavorInquiry && lane === "pipeline";
   const viewer = await requireAppPageViewer({
     nextPath: "/app/jobs",
@@ -543,6 +544,9 @@ export default async function JobsPage(props: {
     const queryString = params.toString();
     return scopedHref(`/app/jobs${queryString ? `?${queryString}` : ""}`);
   };
+  const returnToLeadQueue = encodeURIComponent(buildJobsHref({ page: String(pageResults.page) }));
+  const leadDetailHref = (id: string, tab = "overview") =>
+    scopedHref(`/app/jobs/${encodeURIComponent(id)}?tab=${tab}&fromLeads=${returnToLeadQueue}`);
   const hydratedJobs = jobs.map((job) => {
     const activeEvent = activeEventsByLead.get(job.id);
     const bookingProjection = deriveLeadBookingProjection({
@@ -580,7 +584,7 @@ export default async function JobsPage(props: {
       null;
     const latestInvoice = job.invoices[0] || null;
     const spamReview = spamReviewByLead.get(job.id);
-    const overviewHref = scopedHref(`/app/jobs/${job.id}`);
+    const overviewHref = leadDetailHref(job.id, "overview");
     const operationalJobHref = operationalJob?.id
       ? scopedHref(`/app/jobs/records/${operationalJob.id}`)
       : null;
@@ -600,14 +604,16 @@ export default async function JobsPage(props: {
         latestInvoice && latestInvoice.balanceDue.lte(0),
       ),
     });
-    const workflow = endeavorInquiry && resolvedWorkflow.stage === "lead_active" ? {
+    const workflow = endeavorInquiry ? {
       ...resolvedWorkflow,
-      stageLabel: t(bookingProjection.hasActiveBooking ? "endeavor.staff.appointment" : "endeavor.staff.inquiry"),
-      nextAction: { ...resolvedWorkflow.nextAction, label: t("endeavor.staff.reviewInquiry") },
+      stageLabel: resolvedWorkflow.stage === "lead_active"
+        ? t(bookingProjection.hasActiveBooking ? "endeavor.staff.appointment" : "endeavor.staff.inquiry")
+        : resolvedWorkflow.stageLabel,
+      nextAction: { kind: "open_lead" as const, label: t("endeavor.inquiry.viewDetails") },
     } : resolvedWorkflow;
     const workflowAction = resolveContractorWorkflowActionTarget({
       action: workflow.nextAction,
-      messagesHref: scopedHref(`/app/jobs/${job.id}?tab=messages`),
+      messagesHref: leadDetailHref(job.id, "messages"),
       phoneHref: job.phoneE164 ? `tel:${job.phoneE164}` : null,
       createEstimateHref: scopedHref(`/app/estimates?create=1&leadId=${encodeURIComponent(job.id)}`),
       latestEstimateHref: latestEstimate
@@ -615,7 +621,7 @@ export default async function JobsPage(props: {
         : null,
       scheduleCalendarHref: scopedHref(`/app/calendar?quickAction=schedule&leadId=${encodeURIComponent(job.id)}`),
       operationalJobHref,
-      invoiceHref: scopedHref(`/app/jobs/${job.id}?tab=invoice`),
+      invoiceHref: leadDetailHref(job.id, "invoice"),
       overviewHref,
     });
 
@@ -912,10 +918,12 @@ export default async function JobsPage(props: {
                     ? job.buyerProject.selectedHomeTitle
                     : null;
                   const location = job.locationLabel === "-" ? null : job.locationLabel;
-                  const urgent = job.workflow.stage === "reply_needed" || job.workflow.stage === "follow_up_overdue";
-                  const action = job.workflow.stage === "reply_needed"
-                    ? t("endeavor.inquiry.reviewReply")
-                    : urgent ? t("endeavor.inquiry.reviewFollowUp") : t("endeavor.staff.reviewInquiry");
+                  const callHref = endeavorLeadCallHref(job.phoneE164);
+                  const attention = job.workflow.stage === "reply_needed" ? t("endeavor.inquiry.reviewReply")
+                    : job.workflow.stage === "follow_up_overdue" ? t("endeavor.inquiry.reviewFollowUp") : null;
+                  const details = t("endeavor.inquiry.viewDetails");
+                  const messages = t("endeavor.inquiry.messages");
+                  const call = t("buttons.call");
                   return (
                     <tr key={job.id}>
                       <th scope="row">{job.displayName}</th>
@@ -924,13 +932,21 @@ export default async function JobsPage(props: {
                         {home && location && <small>{location}</small>}
                       </td>
                       <td>
-                        <Link
-                          href={urgent ? scopedHref(`/app/jobs/${job.id}?tab=messages`) : job.overviewHref}
-                          prefetch={false}
-                          aria-label={t("endeavor.inquiry.actionForBuyer", { action, buyer: job.displayName })}
-                        >
-                          {action} <span aria-hidden="true">→</span>
-                        </Link>
+                        <div className="endeavor-inquiry-actions">
+                          <Link href={job.overviewHref} prefetch={false}
+                            aria-label={t("endeavor.inquiry.actionForBuyer", { action: details, buyer: job.displayName })}>
+                            {details}
+                          </Link>
+                          <div className="endeavor-inquiry-contact">
+                            <Link href={leadDetailHref(job.id, "messages")} prefetch={false}
+                              aria-label={t("endeavor.inquiry.actionForBuyer", { action: messages, buyer: job.displayName })}>
+                              {messages}
+                            </Link>
+                            {callHref ? <a href={callHref}
+                              aria-label={t("endeavor.inquiry.actionForBuyer", { action: call, buyer: job.displayName })}>{call}</a> : null}
+                          </div>
+                          {attention ? <small>{attention}</small> : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1058,19 +1074,22 @@ export default async function JobsPage(props: {
               })}
             </ul>
 
-            <div className="table-wrap desktop-table-only">
-              <table className="data-table">
+            <div className="table-wrap desktop-table-only lead-table-wrap">
+              <table className="data-table lead-table">
+                <colgroup>
+                  <col className="lead-table-lead-col" />
+                  <col className="lead-table-status-col" />
+                  <col className="lead-table-activity-col" />
+                  <col className="lead-table-action-col" />
+                  <col className="lead-table-updated-col" />
+                </colgroup>
                 <thead>
                   <tr>
-                    <th>{t("jobs.table.job")}</th>
-                    <th>{t("jobs.table.status")}</th>
-                    <th>{t("jobs.table.priority")}</th>
-                    <th>{t("jobs.table.invoice")}</th>
-                    <th>{t("jobs.table.folderData")}</th>
-                    <th className={endeavorInquiry ? "lead-location-heading" : undefined}>{t("jobs.table.city")}</th>
-                    <th>{t("jobs.table.type")}</th>
-                    <th>{t("jobs.table.nextStep")}</th>
-                    <th>{t("jobs.table.updated")}</th>
+                    <th scope="col">{t("jobs.table.job")}</th>
+                    <th scope="col">{t("jobs.table.status")}</th>
+                    <th scope="col">{t("jobs.table.folderData")}</th>
+                    <th scope="col">{t("jobs.table.nextStep")}</th>
+                    <th scope="col">{t("jobs.table.updated")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1078,17 +1097,18 @@ export default async function JobsPage(props: {
                     return (
                       <tr key={job.id}>
                         <td>
-                          <Link className="table-link" href={job.overviewHref} prefetch={false}>
+                          <Link className="table-link lead-table-name" href={job.overviewHref} prefetch={false}>
                             {job.displayName}
                           </Link>
-                          <div className="muted" style={{ marginTop: 4 }}>
-                            {t("jobs.workspaceCrm")}
-                          </div>
+                          {job.workTypeLabel || job.locationLabel !== "-" ? (
+                            <div className="lead-table-service muted">
+                              {[job.workTypeLabel, job.locationLabel !== "-" ? job.locationLabel : null]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </div>
+                          ) : null}
                           {isSpam(job.id) ? (
-                            <div
-                              className="portal-empty-actions"
-                              style={{ marginTop: 8 }}
-                            >
+                            <div className="portal-empty-actions lead-table-review-actions">
                               <Link
                                 className="btn secondary"
                                 href={scopedHref(`/app/inbox?leadId=${encodeURIComponent(job.id)}`)}
@@ -1132,47 +1152,35 @@ export default async function JobsPage(props: {
                           ) : null}
                         </td>
                         <td>
-                          <span
-                            className={`badge status-${job.status.toLowerCase()}`}
-                          >
-                            {statusLabel(job.status)}
-                          </span>
-                          {isSpam(job.id) ? (
-                            <span
-                              className="badge status-overdue"
-                              style={{ marginLeft: 6 }}
-                            >
-                              {t("jobs.spamReviewBadge")}
+                          <div className="lead-table-status">
+                            <span className={`badge status-${job.status.toLowerCase()}`}>
+                              {statusLabel(job.status)}
                             </span>
-                          ) : null}
+                            <span className={`badge priority-${job.priority.toLowerCase()}`}>
+                              {priorityLabel(job.priority)}
+                            </span>
+                            {isSpam(job.id) ? (
+                              <span className="badge status-overdue">{t("jobs.spamReviewBadge")}</span>
+                            ) : null}
+                          </div>
+                          <div className="lead-table-meta muted">
+                            {job.invoices[0] ? (
+                              <>
+                                {t("jobs.table.invoice")}{": "}
+                                <span className={`badge status-${job.invoices[0].status.toLowerCase()}`}>
+                                  {statusLabel(job.invoices[0].status)}
+                                </span>
+                              </>
+                            ) : t("jobs.noInvoice")}
+                          </div>
                           {job.failedOutboundCount > 0 ? (
-                            <div className="muted" style={{ marginTop: 6 }}>
-                              {t("jobs.failedSmsCount", {
-                                count: job.failedOutboundCount,
-                              })}
+                            <div className="lead-table-meta muted">
+                              {t("jobs.failedSmsCount", { count: job.failedOutboundCount })}
                             </div>
                           ) : null}
                         </td>
                         <td>
-                          <span
-                            className={`badge priority-${job.priority.toLowerCase()}`}
-                          >
-                            {priorityLabel(job.priority)}
-                          </span>
-                        </td>
-                        <td>
-                          {job.invoices[0] ? (
-                            <span
-                              className={`badge status-${job.invoices[0].status.toLowerCase()}`}
-                            >
-                              {statusLabel(job.invoices[0].status)}
-                            </span>
-                          ) : (
-                            <span className="badge">{t("jobs.noInvoice")}</span>
-                          )}
-                        </td>
-                        <td>
-                          <div className="stack-cell">
+                          <div className="lead-table-activity">
                             <span className="muted">
                               {t("jobs.notesCount", {
                                 count: job._count.leadNotes,
@@ -1190,10 +1198,8 @@ export default async function JobsPage(props: {
                             </span>
                           </div>
                         </td>
-                        <td>{job.locationLabel}</td>
-                        <td>{job.workTypeLabel || "-"}</td>
                         <td>
-                          <div className="stack-cell">
+                          <div className="lead-table-next">
                             <StatusPill
                               tone={getContractorWorkflowTone(
                                 job.workflow.attentionLevel,
@@ -1203,14 +1209,14 @@ export default async function JobsPage(props: {
                             </StatusPill>
                             {job.workflowAction.external ? (
                               <a
-                                className="table-link"
+                                className="btn secondary lead-table-action"
                                 href={job.workflowAction.href}
                               >
                                 {job.workflow.nextAction.label}
                               </a>
                             ) : (
                               <Link
-                                className="table-link"
+                                className="btn secondary lead-table-action"
                                 href={job.workflowAction.href} prefetch={false}
                               >
                                 {job.workflow.nextAction.label}
@@ -1231,7 +1237,9 @@ export default async function JobsPage(props: {
                             ) : null}
                           </div>
                         </td>
-                        <td>{formatDateTime(job.updatedAt)}</td>
+                        <td className="lead-table-date">
+                          <time dateTime={job.updatedAt.toISOString()}>{formatDateTime(job.updatedAt)}</time>
+                        </td>
                       </tr>
                     );
                   })}

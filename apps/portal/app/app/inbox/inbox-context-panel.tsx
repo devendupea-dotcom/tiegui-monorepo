@@ -33,6 +33,7 @@ const LEAD_PRIORITY_OPTIONS = ["HIGH", "MEDIUM", "LOW"] as const;
 export type InboxLeadContext = {
   id: string;
   orgId: string;
+  isDemo?: boolean;
   contactName: string | null;
   businessName: string | null;
   phoneE164: string;
@@ -514,7 +515,10 @@ export default function InboxContextPanel({
         <div className="stack-cell">
           <span className="muted">{copy.estimatedValue}</span>
           <span>
-            ${(currentLeadContext.estimatedRevenueCents / 100).toFixed(0)}
+            {new Intl.NumberFormat(locale, { style: "currency", currency: "USD",
+              maximumFractionDigits: currentLeadContext.estimatedRevenueCents % 100 ? 2 : 0,
+              minimumFractionDigits: currentLeadContext.estimatedRevenueCents % 100 ? 2 : 0,
+            }).format(currentLeadContext.estimatedRevenueCents / 100)}
           </span>
         </div>
       ) : null}
@@ -550,9 +554,9 @@ export default function InboxContextPanel({
         <Link className="btn secondary" href={jobHref}>
           {copy.openJob}
         </Link>
-        <Link className="btn secondary" href={calendarHref}>
+        {!currentLeadContext.isDemo ? <Link className="btn secondary" href={calendarHref}>
           {copy.calendar}
-        </Link>
+        </Link> : null}
         {canManage ? (
           <button
             className="btn secondary"

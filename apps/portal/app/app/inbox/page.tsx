@@ -1,3 +1,4 @@
+import { hasEndeavorInboxDemo } from "@/lib/endeavor-demo";
 import { getPackageEntitlements } from "@/lib/package-entitlements";
 import { prisma } from "@/lib/prisma";
 import {
@@ -56,6 +57,7 @@ export default async function ClientInboxPage(
       messagingReadinessCode={messagingReadiness.code}
       canComposeMessages={!smsDisabledForWorkspace && canComposeManualSms(messagingReadiness.code)}
       smsDisabledForWorkspace={smsDisabledForWorkspace}
+      showDemo={hasEndeavorInboxDemo(scope.orgId)}
       initialLeadId={requestedLeadId}
       initialOpenContextEditor={requestedContext === "edit"}
     />

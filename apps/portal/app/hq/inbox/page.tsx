@@ -216,24 +216,33 @@ export default async function HqInboxPage(
           </p>
         ) : (
           <div className={styles.summaryList}>
-            {visibleLeads.map((lead) => (
-              <a key={lead.id} className={styles.row} href={hqLeadDetailHref(lead.id, currentHref)}>
-                <span>
-                  <strong>{lead.contactName || lead.businessName || "Unnamed lead"}</strong>
-                  <small>{lead.org.name} · {formatLabel(lead.priority)} priority</small>
-                  <span className={`badge status-${lead.status.toLowerCase()}`}>{formatLabel(lead.status)}</span>
-                  <small>{lead.assignedTo?.name || lead.assignedTo?.email || "Unassigned"}{lead.phoneE164 ? ` · ${lead.phoneE164}` : ""}</small>
-                </span>
-                <span className={styles.meta}>
-                  {lead.nextFollowUpAt && isOverdueFollowUp(lead.nextFollowUpAt)
-                    ? <span className="badge status-overdue">Overdue: {formatDateTime(lead.nextFollowUpAt)}</span>
-                    : lead.nextFollowUpAt
-                      ? <>Follow-up: {formatDateTime(lead.nextFollowUpAt)}</>
-                      : <>Added {formatDateTime(lead.createdAt)}</>}
-                  <span aria-hidden="true"> →</span>
-                </span>
-              </a>
-            ))}
+            {visibleLeads.map((lead) => {
+              const overdue = lead.nextFollowUpAt && isOverdueFollowUp(lead.nextFollowUpAt)
+                ? `Overdue follow-up: ${formatDateTime(lead.nextFollowUpAt)}`
+                : null;
+              return (
+                <a key={lead.id} className={overdue ? `${styles.row} ${styles.overdueRow}` : styles.row} href={hqLeadDetailHref(lead.id, currentHref)}>
+                  <span>
+                    <strong>{lead.contactName || lead.businessName || "Unnamed lead"}</strong>
+                    <small>{lead.org.name} · {formatLabel(lead.priority)} priority</small>
+                    <span className={`badge status-${lead.status.toLowerCase()}`}>{formatLabel(lead.status)}</span>
+                    <small>{lead.assignedTo?.name || lead.assignedTo?.email || "Unassigned"}{lead.phoneE164 ? ` · ${lead.phoneE164}` : ""}</small>
+                  </span>
+                  {overdue ? (
+                    <span className={styles.overdueMarker} role="img" aria-label={overdue} title={overdue}>
+                      <span aria-hidden="true">!</span>
+                    </span>
+                  ) : (
+                    <span className={styles.meta}>
+                      {lead.nextFollowUpAt
+                        ? <>Follow-up: {formatDateTime(lead.nextFollowUpAt)}</>
+                        : <>Added {formatDateTime(lead.createdAt)}</>}
+                      <span aria-hidden="true"> →</span>
+                    </span>
+                  )}
+                </a>
+              );
+            })}
           </div>
         )}
         {window.pages > 1 ? <HqInboxPager page={window.page} pages={window.pages} filters={filters} /> : null}

@@ -14,9 +14,11 @@ The redesign may change how a control looks or where it sits. It may not remove 
 | Workflow | Exercise | Pass condition |
 | --- | --- | --- |
 | Navigation | Today → Leads → Customers; drawer and More; logo; Settings; browser Back | Correct route and active item, same organization, no keyboard trap, no stray modal |
+| Phone toolbar and preferences | At 320, 390, and 430 px, open Preferences on a scrolled project page, switch Light/Dark, choose Ocean, and dismiss with Done, Escape, and backdrop. Try Tools and Add Lead in English and Spanish, with and without a quick-action dock. | Sheet stays within the visible screen with browser bars shown and hidden, settings scroll inside it, focus returns to the trigger, and the toolbar is one row with three readable 44 px targets or two if Add Lead is unavailable or in the dock. Opening these controls does not switch workspaces or change a record. |
 | Lead capture | Add Lead from phone dock and desktop; submit synthetic data; reopen lead | Exactly one saved record in the selected workspace; error stays understandable; no provider activity |
 | Lead pipeline | Open Spam Review with one tap, search and reset, open Leads detail | Correct queue/result and same workspace/phone view; no record moved just by opening |
 | Inbox | Search/filter; open the seeded conversation; check reply eligibility; close/back | Existing content and draft are preserved; test runtime has SMS delivery off |
+| Build project | Set the second local fixture workspace to HOMEBUILDER and use its ID for local ENDEAVOR_ORG_ID. Open Dealer Back Room → Build projects → New build project. Check blank validation and Cancel, then save a synthetic draft and return to the list. Open it for editing and check the estimate/material choices. | Every hop stays in the second workspace, database shows exactly one draft there and none in the default, no cross-workspace reference options or sends. Repeat the standard New job entry in the contractor workspace. |
 | Schedule | Dock Schedule and Block time; save synthetic test time; check calendar | Intended editor opens in selected workspace; correct date/time persists after reload |
 | Estimate | Open seeded estimate; start/create a draft; open print/preview | Correct record and persisted draft; no send and no effect on estimate totals or published quote |
 | Invoice | Open seeded invoice and print/preview | Correct customer, status, number and balance; no send or payment attempted |
@@ -30,3 +32,10 @@ The redesign may change how a control looks or where it sits. It may not remove 
 - Separate results: **passed**, **failed**, **not run**, **not applicable**. Build/lint/unit tests are required but do not substitute for workflow or device checks.
 
 No production release while a core flow fails or a required device check is outstanding. Recheck the exact deployment and current workspace after authorized promotion; do not send a real message or payment as part of a UI smoke test.
+
+### Calendar and estimate handoff
+
+- From a non-default workspace, open Schedule on a phone-width screen. Verify the workspace time zone, that the worker filter did not silently assign a second worker, and that the entered date and time persist after saving and reloading. Try an incomplete time and an end before the start; neither should create an event.
+- Open an approved synthetic estimate linked to a lead. Edit a scope field before using Schedule Job. Check that the editor prompts for Save changes rather than scheduling the old scope. Save, return to the estimate after a reload, then open Schedule Job. Back and success links must stay in the selected workspace and retain forced phone mode when used.
+- Book the visit once, verify the displayed job and visit, then reopen the schedule page. It must show the existing visit instead of inviting a duplicate. Check the default workspace separately against its own seeded records.
+- Use synthetic records and a disconnected calendar with no outbound SMS/email credentials. Do not use linked customer calendar sync or a customer send to verify this workflow.

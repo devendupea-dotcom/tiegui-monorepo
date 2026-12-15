@@ -227,6 +227,7 @@ export default async function ClientPortalLayout({
                 internalUser={internalUser}
                 calendarAccessRole={calendarAccessRole}
                 label={endeavorBrand ? (locale.startsWith("es") ? "Añadir consulta" : "Add inquiry") : quickAddButtonLabel}
+                compactLabel={endeavorBrand ? (locale.startsWith("es") ? "Consulta" : "Inquiry") : t("buttons.addLead")}
               />
             </div>
           </header>

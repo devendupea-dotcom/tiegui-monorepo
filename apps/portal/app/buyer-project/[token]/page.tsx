@@ -163,6 +163,7 @@ export default async function BuyerProjectPage(props: {
                 <p className="muted">
                   {t("endeavor.buyer.selectedContext")}
                 </p>
+                <a className="btn secondary buyer-project-reply-action" href="#buyer-project-reply">{t("endeavor.buyer.askAboutHome")}</a>
               </div>
             </div>
 
@@ -199,6 +200,7 @@ export default async function BuyerProjectPage(props: {
                 <p className="muted">
                   {t("endeavor.buyer.journeyBody")}
                 </p>
+                <a className="btn secondary buyer-project-reply-action" href="#buyer-project-reply">{t("endeavor.buyer.askAboutTimeline")}</a>
               </div>
             </div>
 
@@ -217,8 +219,8 @@ export default async function BuyerProjectPage(props: {
             </div>
           </section>
 
-          <section className="estimate-share-section buyer-journey">
-            <h2>{t("endeavor.buyer.updates")}</h2>
+          <section id="buyer-project-reply" className="estimate-share-section buyer-journey" tabIndex={-1} aria-labelledby="buyer-project-reply-title">
+            <h2 id="buyer-project-reply-title">{t("endeavor.buyer.updates")}</h2>
             <p className="muted">
               {t("endeavor.buyer.updatesBody")}
             </p>
@@ -245,6 +247,11 @@ export default async function BuyerProjectPage(props: {
                   {formatProjectDate(update.createdAt.toISOString(), locale)}
                 </p>
                 <p className="journey-update-text">{update.text}</p>
+                {update.kind !== "BUYER" ? (
+                  <a className="btn secondary buyer-project-reply-action" href="#buyer-project-reply">
+                    {t("endeavor.buyer.askAboutUpdate")}
+                  </a>
+                ) : null}
                 {update.reviewedBy ? (
                   <p className="muted">{t("endeavor.buyer.reviewedBy", { name: update.reviewedBy })}</p>
                 ) : null}
@@ -350,6 +357,10 @@ export default async function BuyerProjectPage(props: {
                     project.milestones.find((step) => step.state === "current")
                       ?.buyerPrompt}
                 </span>
+                <a className="btn primary buyer-project-reply-action" href="#buyer-project-reply">
+                  {t("endeavor.buyer.replyToStep")}
+                </a>
+                <span className="muted">{t("endeavor.buyer.replyForReview")}</span>
               </article>
               <article className="estimate-share-panel">
                 <span className="muted">{t("endeavor.buyer.buyerGoal")}</span>

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { needsInboxAttention } from '../lib/inbox-follow-up.ts';
+import { endeavorInboxDemoWhere, isEndeavorInboxDemo } from '../lib/endeavor-demo.ts';
 import * as pagination from '../lib/inbox-conversation-page.ts';
 const code=ts.transpileModule(fs.readFileSync(new URL('../app/api/inbox/conversations/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function setup({ attention = false } = {}){
@@ -17,7 +18,7 @@ function setup({ attention = false } = {}){
   messages:[{createdAt:new Date('2026-09-24'),body:'Already handled',direction:'INBOUND'}],calls:[],events:[],status:'NEW',
  });
  const common={
- ...pagination, needsInboxAttention,
+ ...pagination, needsInboxAttention, endeavorInboxDemoWhere, isEndeavorInboxDemo,
  inboxServerError:(_op,error)=>{throw error;},
  loadInboxFollowUps:async()=>new Map(attention?contacts.map(lead=>[lead.id,{status:lead.id==='new-text'?'waiting_reply':'handled'}]):[]),
  NextResponse:{json:(body)=>body},AppApiError:class extends Error{},

@@ -33,6 +33,7 @@ type ConversationRow = {
   followUp?: { status: "needs_callback" | "waiting_reply" | "replied" | "handled" | "no_action"; throughAt: string | null };
   id: string;
   leadId: string;
+  isDemo?: boolean;
   contactName: string;
   phoneE164: string;
   status: string;
@@ -55,7 +56,7 @@ type ConversationRow = {
   failedOutboundCount: number;
 };
 
-type InboxLane = "all" | "attention" | "sent" | "spam";
+type InboxLane = "all" | "attention" | "sent" | "spam" | "demo";
 
 type SmsSendState = ManualSmsRecordedState | "SUPPRESSED" | "NOT_LIVE";
 
@@ -94,6 +95,7 @@ type UnifiedInboxProps = {
   messagingReadinessCode: TwilioMessagingReadinessCode;
   canComposeMessages: boolean;
   smsDisabledForWorkspace: boolean;
+  showDemo: boolean;
   initialLeadId?: string | null;
   initialOpenContextEditor?: boolean;
 };
@@ -438,6 +440,8 @@ function isOverdue(value: string | null | undefined): boolean {
 }
 
 function matchesInboxLane(row: ConversationRow, lane: InboxLane): boolean {
+  if (lane === "demo") return row.isDemo === true;
+  if (row.isDemo) return false;
   if (lane === "sent") {
     return true;
   }
@@ -581,6 +585,7 @@ export default function UnifiedInbox({
   messagingReadinessCode,
   canComposeMessages,
   smsDisabledForWorkspace,
+  showDemo,
   initialLeadId = null,
   initialOpenContextEditor = false,
 }: UnifiedInboxProps) {
@@ -616,7 +621,7 @@ export default function UnifiedInbox({
   const [activityChannel, setActivityChannel] = useState<"all" | "call" | "sms">("all");
   const sentLane = lane === "sent";
   const boundary = pageBoundaries.at(-1);
-  const listKey = JSON.stringify([orgId, sentLane, lane === "attention", activityChannel, appliedSearch, boundary]);
+  const listKey = JSON.stringify([orgId, sentLane, lane === "attention" || lane === "demo" ? lane : "normal", activityChannel, appliedSearch, boundary]);
   const searchPending = normalizeInboxListQuery(search) !== appliedSearch;
 
   const [updatingFollowUp, setUpdatingFollowUp] = useState(false);
@@ -640,6 +645,9 @@ export default function UnifiedInbox({
   const threadKey = JSON.stringify([orgId, selectedLeadId]);
   const [loadedThread, setLoadedThread] = useState<{ key: string; lead: InboxLeadContext | null; events: TimelineEvent[] } | null>(null);
   const leadContext = loadedThread?.key === threadKey ? loadedThread.lead : null;
+  const isDemoThread = leadContext?.isDemo === true || conversations.some(row => row.leadId === selectedLeadId && row.isDemo);
+  const canSendInThread = Boolean(leadContext && !isDemoThread && canManage && canComposeMessages);
+  const demoLabel = es ? "Ejemplo" : "Demo";
   const serverEvents = loadedThread?.key === threadKey ? loadedThread.events : [];
   function setLeadContext(lead: InboxLeadContext | null) {
     setLoadedThread(current => ({ key: threadKey, lead, events: current?.key === threadKey ? current.events : [] }));
@@ -845,7 +853,7 @@ export default function UnifiedInbox({
     })[status];
   };
   async function updateFollowUp() {
-    if (!selectedLeadId || !selectedFollowUp?.throughAt || updatingFollowUp) return;
+    if (!selectedLeadId || isDemoThread || !selectedFollowUp?.throughAt || updatingFollowUp) return;
     setUpdatingFollowUp(true);
     setFollowUpError(null);
     try {
@@ -863,7 +871,7 @@ export default function UnifiedInbox({
 
   async function fetchConversations(signal?: AbortSignal) {
     const params = new URLSearchParams({ channel: activityChannel });
-    if (lane === "attention") params.set("lane", "attention");
+    if (lane === "attention" || lane === "demo") params.set("lane", lane);
     params.set("orgId", orgId);
     if (appliedSearch) params.set("q", appliedSearch);
     if (boundary) params.set("before", boundary);
@@ -1155,7 +1163,7 @@ export default function UnifiedInbox({
   }, [initialLeadId, isNarrow, selectedLeadId]);
 
   async function handleSend() {
-    if (!selectedLeadId || !canManage || !canComposeMessages) return;
+    if (!selectedLeadId || !canSendInThread) return;
     const attempt = beginSend(createClientMutationId);
     if (!attempt) return;
     const { body, idempotencyKey } = attempt;
@@ -1316,7 +1324,7 @@ export default function UnifiedInbox({
   );
 
   function mobileRowAction(row: ConversationRow) {
-    if (!isNarrow || ["DNC", "NOT_INTERESTED"].includes(row.status) ||
+    if (!isNarrow || row.isDemo || ["DNC", "NOT_INTERESTED"].includes(row.status) ||
         shouldRouteLeadToSpamReview({ potentialSpam: row.potentialSpam, failedOutboundCount: row.failedOutboundCount })) return undefined;
 
     if (row.followUp?.status === "needs_callback" && /^\+[1-9]\d{6,14}$/.test(row.phoneE164)) {
@@ -1480,7 +1488,7 @@ export default function UnifiedInbox({
         </label>
       )}
       <div
-        className="inbox-filter-controls"
+        className={`inbox-filter-controls${showDemo ? " inbox-has-demo" : ""}`}
         role="group"
         aria-label={locale.startsWith("es") ? "Filtrar conversaciones" : "Filter conversations"}
       >
@@ -1516,10 +1524,12 @@ export default function UnifiedInbox({
         >
           {copy.laneSpam}
         </button>
+        {showDemo ? <button className={`btn ${lane === "demo" ? "primary" : "secondary"}`}
+          type="button" aria-pressed={lane === "demo"} onClick={() => selectLane("demo")}>{demoLabel}</button> : null}
       </div>
     </>
   );
-  const laneLabel = { all: copy.laneAll, attention: copy.laneAttention, sent: copy.laneSent, spam: copy.laneSpam }[lane];
+  const laneLabel = { all: copy.laneAll, attention: copy.laneAttention, sent: copy.laneSent, spam: copy.laneSpam, demo: demoLabel }[lane];
   const channelLabel = activityChannel === "call" ? (es ? "Llamadas" : "Calls") : (es ? "Mensajes" : "Texts");
   const activeFilters = [lane !== "all" ? laneLabel : null, !sentLane && activityChannel !== "all" ? channelLabel : null].filter(Boolean).join(" · ");
   const searchLabel = es ? "Buscar" : "Search";
@@ -1679,8 +1689,8 @@ export default function UnifiedInbox({
                         dateLabel={formatRelativeTimestamp(row.lastEventAt, locale, copy)}
                         dateTime={row.lastEventAt}
                         snippet={row.lastSnippet || copy.noMessagesYet}
-                        unreadLabel={row.unreadCount > 0 ? (es ? `${row.unreadCount} sin leer` : `${row.unreadCount} unread`) : undefined}
-                        signal={inboxRowSignal({
+                        unreadLabel={!row.isDemo && row.unreadCount > 0 ? (es ? `${row.unreadCount} sin leer` : `${row.unreadCount} unread`) : undefined}
+                        signal={row.isDemo || lane === "demo" ? { label: demoLabel, tone: "quiet" } : inboxRowSignal({
                           lane,
                           followUp: row.followUp?.status,
                           overdue: isOverdue(row.nextFollowUpAt),
@@ -1734,8 +1744,8 @@ export default function UnifiedInbox({
 
                 <div className="thread-header-copy">
                   <strong>{leadTitle || copy.thread}</strong>
-                  <span className="muted">{leadContext?.phoneE164 || ""}</span>
-                  {selectedFollowUp && <span role="status">{followUpLabel(selectedFollowUp.status)}</span>}
+                  <span className="muted">{isDemoThread ? (es ? "Conversación de ejemplo" : "Sample conversation") : leadContext?.phoneE164 || ""}</span>
+                  {!isDemoThread && selectedFollowUp && <span role="status">{followUpLabel(selectedFollowUp.status)}</span>}
                   {followUpError && <span role="alert">{followUpError}</span>}
                 </div>
 
@@ -1753,14 +1763,14 @@ export default function UnifiedInbox({
                       {es ? "Ir a lo más reciente" : "Jump to latest"}
                     </button>
                   ) : null}
-                  {canManage && selectedFollowUp?.throughAt && (
+                  {!isDemoThread && canManage && selectedFollowUp?.throughAt && (
                     <button type="button" className="btn secondary" disabled={updatingFollowUp} onClick={updateFollowUp}>
                       {updatingFollowUp ? "…" : selectedFollowUp.status === "handled"
                         ? (locale.startsWith("es") ? "Deshacer" : "Undo handled")
                         : (locale.startsWith("es") ? "Marcar resuelto" : "Mark handled")}
                     </button>
                   )}
-                  {leadContext?.phoneE164 ? (
+                  {!isDemoThread && leadContext?.phoneE164 ? (
                     <a
                       className="btn secondary"
                       href={`tel:${leadContext.phoneE164}`}
@@ -1834,7 +1844,7 @@ export default function UnifiedInbox({
                         locale,
                       );
                       const statusLabel =
-                        !inbound && event.status
+                        isDemoThread ? (es ? " • Ejemplo" : " • Sample") : !inbound && event.status
                           ? ` • ${formatSmsStatus(event.status, locale)}`
                           : "";
 
@@ -1860,6 +1870,11 @@ export default function UnifiedInbox({
               </div>
 
               <div className="unified-thread-compose" ref={threadReplyRef} tabIndex={-1}>
+                {isDemoThread || !canSendInThread ? (
+                  <p className="inbox-compose-notice" role="status">{isDemoThread
+                    ? (es ? "Solo un ejemplo. No se envían mensajes." : "Demo only. No real texts were sent.")
+                    : leadContext ? composerNotice || copy.readOnlyBody : (es ? "Abre una conversación." : "Open a conversation.")}</p>
+                ) : <>
                 <div className="template-pills">
                   <button
                     type="button"
@@ -1954,6 +1969,7 @@ export default function UnifiedInbox({
                 {sendStatus ? (
                   <p className="form-status" role="status" aria-live="polite">{sendStatus}</p>
                 ) : null}
+                </>}
               </div>
             </section>
           )}
@@ -1972,7 +1988,7 @@ export default function UnifiedInbox({
               <div className="unified-inbox-panel-scroll context-scroll">
                 <InboxContextPanel
                   leadContext={leadContext}
-                  canManage={canManage}
+                  canManage={canManage && !isDemoThread}
                   jobHref={jobHref}
                   calendarHref={calendarHref}
                   initialEditing={Boolean(
@@ -2011,7 +2027,7 @@ export default function UnifiedInbox({
             <div className="inbox-context-drawer-body">
               <InboxContextPanel
                 leadContext={leadContext}
-                canManage={canManage}
+                canManage={canManage && !isDemoThread}
                 jobHref={jobHref}
                 calendarHref={calendarHref}
                 initialEditing={Boolean(

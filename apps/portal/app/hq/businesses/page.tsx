@@ -39,17 +39,20 @@ export default async function HqBusinessesPage(props: { searchParams?: Promise<R
       <section className={styles.panel} data-workspace-no-fade>
         <h2>{sorted.length} {sorted.length === 1 ? "company" : "companies"}</h2>
         <div className={styles.summaryList}>
-          {sorted.length ? sorted.map(org => (
-            <article className={`${styles.row} ${styles.company}`} key={org.id}>
-              <span><strong><a className="table-link" href={`/hq/businesses/${encodeURIComponent(org.id)}`}>{org.name}</a></strong><small>{org._count.leads} total leads · {dueByOrg.get(org.id) ?? 0} follow-ups due</small></span>
-              <div className={styles.actions}>
-                <a className={styles.action} href={`/hq/inbox?orgId=${encodeURIComponent(org.id)}`}>Leads<span className="sr-only"> for {org.name}</span></a>
-                <a className={styles.action} href={`${org.portalVertical === "HOMEBUILDER" ? "/app/builder" : "/app"}?orgId=${encodeURIComponent(org.id)}`}>{org.portalVertical === "HOMEBUILDER" ? "Back Room" : "Portal"}<span className="sr-only"> for {org.name}</span></a>
-                <a className={styles.action} href={`/hq/businesses/${encodeURIComponent(org.id)}/analytics`}>Analytics &amp; social<span className="sr-only"> for {org.name}</span></a>
-                <a className={styles.action} href={`/hq/businesses/${encodeURIComponent(org.id)}`}>Settings<span className="sr-only"> for {org.name}</span></a>
-              </div>
-            </article>
-          )) : <p className={styles.meta}>{search ? "No companies match that name." : "No companies have been added yet."}</p>}
+          {sorted.length ? sorted.map(org => {
+            const portalLabel = org.portalVertical === "HOMEBUILDER" ? "Back Room" : "Portal";
+            return (
+              <article className={`${styles.row} ${styles.company}`} key={org.id}>
+                <span><strong><a className="table-link" href={`/hq/businesses/${encodeURIComponent(org.id)}`}>{org.name}</a></strong><small>{org._count.leads} total leads · {dueByOrg.get(org.id) ?? 0} follow-ups due</small></span>
+                <div className={styles.actions}>
+                  <a className={styles.action} href={`/hq/inbox?orgId=${encodeURIComponent(org.id)}`} aria-label={`Leads for ${org.name}`}>Leads</a>
+                  <a className={styles.action} href={`${org.portalVertical === "HOMEBUILDER" ? "/app/builder" : "/app"}?orgId=${encodeURIComponent(org.id)}`} aria-label={`${portalLabel} for ${org.name}`}>{portalLabel}</a>
+                  <a className={styles.action} href={`/hq/businesses/${encodeURIComponent(org.id)}/analytics`} aria-label={`Analytics & social for ${org.name}`}>Analytics &amp; social</a>
+                  <a className={styles.action} href={`/hq/businesses/${encodeURIComponent(org.id)}`} aria-label={`Settings for ${org.name}`}>Settings</a>
+                </div>
+              </article>
+            );
+          }) : <p className={styles.meta}>{search ? "No companies match that name." : "No companies have been added yet."}</p>}
         </div>
       </section>
     </>

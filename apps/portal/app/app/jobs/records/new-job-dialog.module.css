@@ -1,0 +1,81 @@
+.dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 24px));
+  max-height: min(44rem, calc(100dvh - 28px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--surface-card-border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 20px 64px rgb(0 0 0 / 28%);
+  overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+  background: rgb(15 22 26 / 56%);
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+  padding: clamp(14px, 4.5vw, 24px);
+}
+
+.form header h2,
+.form header p,
+.error {
+  margin: 0;
+}
+
+.form header p {
+  margin-top: 4px;
+}
+
+.form label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.form label small {
+  font-weight: 400;
+}
+
+.form input,
+.form textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid var(--surface-input-border);
+  border-radius: 10px;
+  background: var(--surface-input-bg);
+  color: inherit;
+  font: inherit;
+  font-size: max(1rem, 16px);
+  font-weight: 400;
+}
+
+.form textarea {
+  resize: vertical;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.actions button {
+  min-height: 44px;
+  flex: 1 1 8rem;
+}
+
+.error {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid currentColor;
+  font-weight: 600;
+}

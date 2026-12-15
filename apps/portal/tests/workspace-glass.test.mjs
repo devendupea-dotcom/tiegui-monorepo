@@ -50,10 +50,12 @@ test("lead actions and the saved-lead link retain their validated workspace", ()
   const jobs = read("app/jobs/page.tsx");
   const detail = read("app/jobs/[jobId]/page.tsx");
   const quickAdd = read("app/quick-add-lead-button.tsx");
-  assert.match(jobs, /const overviewHref = scopedHref\(`\/app\/jobs\/\$\{job\.id\}`\)/);
-  assert.match(jobs, /messagesHref: scopedHref\(`\/app\/jobs\/\$\{job\.id\}\?tab=messages`\)/);
-  assert.match(detail, /const backHref = scopedHref\("\/app\/jobs"\)/);
-  assert.match(detail, /const photosHref = scopedHref\(/);
+  assert.match(jobs, /const overviewHref = leadDetailHref\(job\.id, "overview"\)/);
+  assert.match(jobs, /messagesHref: leadDetailHref\(job\.id, "messages"\)/);
+  assert.match(jobs, /const leadDetailHref = [^\n]+\n\s+scopedHref\(/);
+  assert.match(detail, /const navigationContext = \{ orgId: scope\.orgId/);
+  assert.match(detail, /const backHref = leadQueueReturnHref\(searchParams\?\.fromLeads, navigationContext\)/);
+  assert.match(detail, /const photosHref = detailHref\("photos"\)/);
   assert.match(quickAdd, /href: buildWorkspaceHref\(nextPath,\s*\{\s*orgId: resolvedOrgId/);
   assert.match(read("app/owner-command-center.tsx"), /buildWorkspaceHref\(path, \{ orgId: scope\.orgId, mobile \}\)/);
 });
@@ -67,4 +69,71 @@ test("finance and inbox lists are never loaded using a different default workspa
     assert.match(inbox, new RegExp(`params\\.set\\("orgId", orgId\\);[\\s\\S]*fetch\\(\x60/api/inbox/${resource}`));
   }
   assert.match(inbox, /const query = `\?orgId=\$\{encodeURIComponent\(orgId\)\}`;/);
+});
+
+test("Today shortcuts keep the same scoped destinations and a visibly actionable layout", () => {
+  const today = read("app/owner-today-view.tsx");
+  const rail = today.match(/<nav className="today-action-rail"[\s\S]*?<\/nav>/)?.[0];
+  assert.ok(rail);
+  for (const link of ["estimates", "fieldNotes", "invoices"]) {
+    assert.ok(rail.includes(`href={links.${link}}`), link);
+  }
+  const css = read("workspace-glass.css");
+  assert.match(css, /\.today-action-rail > a \{[^}]*min-height: 48px;[^}]*border: 1px solid/);
+  assert.match(read("workspace-accent-coherence.css"), /\[data-workspace-accent="ocean"\] \.today-action-rail > \.today-action-scan \{[^}]*linear-gradient\(168deg, #06152f 8%, #163675 42%, #2457b4 100%\)/);
+  assert.match(css, /\.today-action-rail > a:focus-visible \{\s*outline: 2px solid/);
+  assert.match(css, /@media \(max-width: 680px\) \{\s*\.portal-shell\[data-workspace-appearance\] \.today-workspace \.today-action-rail \{\s*grid-template-columns: minmax\(0, 1fr\)/);
+});
+
+test("desktop lead pipeline pairs five sized columns with five scoped headers", () => {
+  const jobs = read("app/jobs/page.tsx");
+  const start = jobs.indexOf('<table className="data-table lead-table">');
+  const end = jobs.indexOf("</table>", start);
+  assert.ok(start >= 0 && end > start);
+  const table = jobs.slice(start, end);
+  assert.equal([...table.matchAll(/<col className=/g)].length, 5);
+  assert.equal([...table.matchAll(/<th scope="col">/g)].length, 5);
+  assert.equal([...table.matchAll(/<td(?:\s|>)/g)].length, 5);
+  assert.match(table, /className="lead-table-service muted"[\s\S]*job\.workTypeLabel[\s\S]*job\.locationLabel/);
+  assert.equal([...table.matchAll(/className="btn secondary lead-table-action"\s+href=\{job\.workflowAction\.href\}/g)].length, 2);
+
+  const css = read("workspace-design.css");
+  const columns = [...css.matchAll(/\.lead-table-[a-z]+-col \{ width: (\d+)%; \}/g)];
+  assert.equal(columns.reduce((sum, col) => sum + Number(col[1]), 0), 100);
+  assert.match(css, /\.portal-shell \.lead-table \{\s*table-layout: fixed/);
+  assert.match(css, /@container lead-results \(max-width: 48rem\) \{\s*\.lead-workspace-results \.lead-table-wrap \{ display: none; \}\s*\.lead-workspace-results \.mobile-list-cards\.lead-queue-list \{ display: grid/);
+});
+
+test("desktop lead actions are compact glass without shrinking touch or losing keyboard focus", () => {
+  const css = read("workspace-design.css");
+  const skin = css.match(/\.portal-shell \.lead-table \.lead-table-action \{([^}]+)\}/)?.[1];
+  assert.ok(skin);
+  assert.match(skin, /min-height: 32px/);
+  assert.match(skin, /border-radius: 999px/);
+  assert.match(skin, /radial-gradient.+--lead-glass-glint/);
+  assert.match(skin, /linear-gradient[\s\S]+--lead-glass-tint/);
+  assert.match(skin, /color: var\(--lead-glass-ink\)/);
+  assert.match(css, /:root\[data-theme="dark"\][^{}]+lead-table-action\s*\{\s*--lead-glass-ink: #f7fbff/);
+  assert.match(css, /@media \(any-pointer: coarse\) \{\s*\.portal-shell \.lead-table \.lead-table-action \{ min-height: 44px/);
+  assert.match(css, /\.lead-table-action:focus-visible \{\s*outline: 2px solid/);
+  assert.match(css, /@media \(forced-colors: active\) \{\s*\.portal-shell \.lead-table \.lead-table-action \{[\s\S]*color: ButtonText/);
+});
+
+test("Ocean's lead action uses a blue fade with contrast throughout the glossy fill", () => {
+  const css = read("workspace-design.css");
+  const ocean = css.match(/:root \.portal-shell\[data-workspace-accent="ocean"\] \.lead-table \.lead-table-action \{([^}]+)\}/)?.[1];
+  assert.ok(ocean);
+  const hex = (part) => ocean.match(new RegExp(`--lead-glass-${part}: #([a-f\\d]+);`))[1].match(/../g).map((byte) => parseInt(byte, 16));
+  const luma = (rgb) => rgb.slice(0, 3).map((channel) => {
+    const x = channel / 255;
+    return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+  }).reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index], 0);
+  const glint = hex("glint");
+  const alpha = glint[3] / 255;
+  const stops = ["top", "mid", "tint"].map(hex);
+  assert.ok(luma(stops[0]) < luma(stops[1]) && luma(stops[1]) < luma(stops[2]));
+  for (const stop of stops) {
+    const worstCase = stop.map((channel, index) => channel * (1 - alpha) + glint[index] * alpha);
+    assert.ok((luma(hex("ink")) + .05) / (luma(worstCase) + .05) >= 4.5);
+  }
 });

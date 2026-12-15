@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { normalizeEnvValue } from "./env";
 
 const seededLeadIdentities = new Map([
@@ -13,6 +14,36 @@ const explicitTestNames = new Set([
 ]);
 
 const seedStages = ["website-inquiry", "land-financing", "active-contract"];
+
+const demoPhones = Array.from(seededLeadIdentities.values());
+const demoSources = seedStages.map(stage => `endeavor-demo-flow:${stage}`);
+
+export function hasEndeavorInboxDemo(orgId: string, configured = process.env.ENDEAVOR_ORG_ID) {
+  const endeavorId = normalizeEnvValue(configured);
+  return Boolean(endeavorId && orgId === endeavorId);
+}
+
+export function isEndeavorInboxDemo(
+  orgId: string, lead: { phoneE164: string; sourceDetail: string | null },
+  configured = process.env.ENDEAVOR_ORG_ID,
+) {
+  return hasEndeavorInboxDemo(orgId, configured) &&
+    (demoPhones.includes(lead.phoneE164) || (lead.sourceDetail !== null && demoSources.includes(lead.sourceDetail)));
+}
+
+export function endeavorInboxDemoWhere(
+  orgId: string, demo: boolean, configured = process.env.ENDEAVOR_ORG_ID,
+): Prisma.LeadWhereInput {
+  if (!hasEndeavorInboxDemo(orgId, configured)) return demo ? { id: { in: [] } } : {};
+  return demo ? { OR: [
+    { phoneE164: { in: demoPhones } },
+    { sourceDetail: { in: demoSources } },
+  ] } : {
+    // SQL NOT IN drops NULL. Keep genuine website/phone leads without a source marker.
+    phoneE164: { notIn: demoPhones },
+    OR: [{ sourceDetail: null }, { sourceDetail: { notIn: demoSources } }],
+  };
+}
 
 export function endeavorDemoLeadName(
   orgId: string,

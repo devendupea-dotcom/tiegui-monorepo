@@ -97,6 +97,62 @@
     outline: 2px solid var(--polish-focus, currentColor);
     outline-offset: -2px;
   }
+  /* These three links are actions, not plain rows in a data list. */
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail {
+    width: min(100%, 52rem);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .portal-shell[data-workspace-appearance] .today-action-rail > a {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 8px;
+    min-height: 48px;
+    padding: 8px 12px;
+    border: 1px solid var(--work-glass-hairline);
+    border-radius: 12px;
+    background: var(--work-glass-control);
+    box-shadow: var(--work-glass-sheen), 0 4px 8px -7px #10263266;
+    color: var(--foreground, var(--text));
+  }
+  .portal-shell[data-workspace-appearance] .today-action-rail > a > span:not(.today-action-icon, .today-ai-badge) {
+    min-width: 0;
+    font-size: .875rem;
+    font-weight: 650;
+    overflow-wrap: break-word;
+  }
+  .portal-shell[data-workspace-appearance] .today-action-rail > .today-action-scan {
+    --scan-ink: var(--foreground, var(--text));
+    --scan-rim: color-mix(in srgb, var(--brand-gold) 50%, var(--work-glass-hairline));
+    --scan-fill: linear-gradient(155deg, var(--work-glass-paper), color-mix(in srgb, var(--work-glass-paper) 86%, var(--brand-gold)));
+    background: var(--scan-fill);
+    border-color: var(--scan-rim);
+    color: var(--scan-ink);
+  }
+  .portal-shell[data-workspace-appearance] .today-action-scan :is(small, .today-action-icon, .today-ai-badge) {
+    color: var(--scan-ink);
+  }
+  .portal-shell[data-workspace-appearance] .today-action-scan .today-ai-badge {
+    border-color: color-mix(in srgb, currentColor 33%, transparent);
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .portal-shell[data-workspace-appearance] .today-action-rail > a:focus-visible {
+    outline: 2px solid var(--polish-focus, currentColor);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    .portal-shell[data-workspace-appearance] .today-action-rail > a:hover {
+      background: var(--scan-fill, var(--work-glass-control));
+      border-color: var(--polish-focus, currentColor);
+      text-decoration: underline;
+      text-underline-offset: .18em;
+    }
+  }
+  @media (max-width: 680px) {
+    .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+  }
   .portal-shell[data-workspace-appearance] .workspace-customer-results .dashboard-list-row { padding: 0; }
   .portal-shell[data-workspace-appearance] .customer-directory-link {
     display: grid;

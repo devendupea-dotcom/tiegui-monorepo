@@ -67,6 +67,22 @@
 }
 .row strong, .row small { display: block; }
 .row small { color: var(--text-muted); }
+.overdueRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.overdueRow > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.overdueMarker {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--tone-danger-border, #e29393);
+  border-radius: 50%;
+  background: var(--tone-danger-surface, #fff0f0);
+  color: var(--tone-danger-text, #a61919);
+  font-size: .8rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .summaryList { display: grid; gap: 7px; }
 .summaryList a:hover, .nav a:hover, .action:hover { border-color: #a87528; }
 .form { display: flex; gap: 6px; align-items: end; flex-wrap: wrap; }
@@ -97,11 +113,13 @@
 .company { overflow-wrap: anywhere; }
 .company > * { min-width: 0; }
 .company .actions { gap: 6px; }
+.company .action { min-width: 0; overflow-wrap: normal; line-height: 1.25; }
 @media (max-width: 520px) {
   .shell, .content { gap: 10px; }
   .panel, .header { border-radius: 17px; }
   .hero { border-radius: 19px; padding: 17px 14px; gap: 10px; }
   .hero .actions, .company .actions { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .company .actions { align-items: stretch; }
   .company { gap: 10px; }
   .company > :first-child { flex-basis: 100%; }
   .sectionHead { gap: 5px 10px; }

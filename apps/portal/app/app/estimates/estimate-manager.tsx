@@ -1284,6 +1284,7 @@ export default function EstimateManager({
   );
   const [saving, setSaving] = useState(false);
   const creatingEstimateLock = useRef(false);
+  const savingEstimateLock = useRef(false);
   const [sending, setSending] = useState(false);
   const [converting, setConverting] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -1417,6 +1418,7 @@ export default function EstimateManager({
       return;
     }
 
+    const estimateId = selectedEstimateId;
     let cancelled = false;
 
     async function loadEstimate() {
@@ -1424,10 +1426,10 @@ export default function EstimateManager({
       setError(null);
 
       try {
-        const response = await fetch(`/api/estimates/${selectedEstimateId}`, {
-          method: "GET",
-          cache: "no-store",
-        });
+        const response = await fetch(
+          buildWorkspaceHref(`/api/estimates/${encodeURIComponent(estimateId)}`, { orgId, mobile: false }),
+          { method: "GET", cache: "no-store" },
+        );
         const payload = (await response
           .json()
           .catch(() => null)) as EstimateDetailResponse;
@@ -1462,7 +1464,7 @@ export default function EstimateManager({
     return () => {
       cancelled = true;
     };
-  }, [copy, selectedEstimateId]);
+  }, [copy, orgId, selectedEstimateId]);
 
   useEffect(() => {
     setLatestShareUrl(null);
@@ -1543,6 +1545,7 @@ export default function EstimateManager({
   );
 
   const closeWorkspace = useCallback(() => {
+    if (savingEstimateLock.current || creatingEstimateLock.current) return;
     setWorkspaceOpen(false);
     setStartingEstimate(false);
     if (
@@ -1818,7 +1821,7 @@ export default function EstimateManager({
   }
 
   async function handleSaveEstimate() {
-    if (!selectedEstimateId) {
+    if (!selectedEstimateId || savingEstimateLock.current) {
       return;
     }
 
@@ -1840,9 +1843,11 @@ export default function EstimateManager({
       return;
     }
 
+    savingEstimateLock.current = true;
     setSaving(true);
     setError(null);
     setNotice(null);
+    const submitted = form;
 
     try {
       const response = await fetch(`/api/estimates/${selectedEstimateId}`, {
@@ -1850,7 +1855,7 @@ export default function EstimateManager({
         headers: {
           "content-type": "application/json",
         },
-        body: JSON.stringify(buildEstimatePayload(form)),
+        body: JSON.stringify(buildEstimatePayload(submitted)),
       });
       const payload = (await response
         .json()
@@ -1859,9 +1864,11 @@ export default function EstimateManager({
         throw new Error(payload?.error || copy.messages.failedSave);
       }
 
-      setSelectedEstimate(payload.estimate);
-      setForm(estimateToForm(payload.estimate));
-      setNotice(copy.messages.saved(payload.estimate.estimateNumber));
+      const savedEstimate = payload.estimate;
+      setSelectedEstimate(savedEstimate);
+      // If the user kept typing during the request, show their newer edits as unsaved.
+      setForm((current) => current === submitted ? estimateToForm(savedEstimate) : current);
+      setNotice(copy.messages.saved(savedEstimate.estimateNumber));
       setRefreshToken((current) => current + 1);
     } catch (saveError) {
       setError(
@@ -1870,6 +1877,7 @@ export default function EstimateManager({
           : copy.messages.failedSave,
       );
     } finally {
+      savingEstimateLock.current = false;
       setSaving(false);
     }
   }
@@ -2289,6 +2297,10 @@ export default function EstimateManager({
     ["DRAFT", "SENT", "VIEWED", "EXPIRED"].includes(selectedEstimate.status) &&
     savedCustomerFacingIssues.length === 0,
   );
+  const hasUnsavedEstimateChanges = useMemo(
+    () => Boolean(selectedEstimate && JSON.stringify(form) !== JSON.stringify(estimateToForm(selectedEstimate))),
+    [form, selectedEstimate],
+  );
   const canScheduleJob = Boolean(
     canManage &&
     selectedEstimate &&
@@ -2686,8 +2698,12 @@ export default function EstimateManager({
               </div>
             ) : !selectedEstimate ? (
               <div className="portal-empty-state estimate-module-empty">
-                <strong>{copy.workspace.emptyTitle}</strong>
-                <p className="muted">{copy.workspace.emptyBody}</p>
+                {error ? <p className="form-status" role="alert">{error}</p> : (
+                  <>
+                    <strong>{copy.workspace.emptyTitle}</strong>
+                    <p className="muted">{copy.workspace.emptyBody}</p>
+                  </>
+                )}
               </div>
             ) : (
               <>
@@ -2754,12 +2770,22 @@ export default function EstimateManager({
                       <strong>{nextStepTitle}</strong>
                       <span className="muted">{nextStepDetail}</span>
                       {canScheduleJob ? (
-                        <Link
-                          className="btn primary"
-                          href={`/app/estimates/${encodeURIComponent(selectedEstimate.id)}/schedule?orgId=${encodeURIComponent(orgId)}`}
-                        >
-                          {copy.actions.scheduleJob}
-                        </Link>
+                        hasUnsavedEstimateChanges || saving ? (
+                          <>
+                            <p className="muted" role="status">{locale.startsWith("es") ? "Guarda estos cambios antes de agendar." : "Save these changes before scheduling."}</p>
+                            <button className="btn primary" type="button" disabled={saving} onClick={() => void handleSaveEstimate()}>
+                              {saving ? copy.actions.saving : copy.actions.save}
+                            </button>
+                            {error ? <p className="form-status" role="alert">{error}</p> : null}
+                          </>
+                        ) : (
+                          <Link
+                            className="btn primary"
+                            href={buildWorkspaceHref(`/app/estimates/${encodeURIComponent(selectedEstimate.id)}/schedule`, { orgId, mobile: mobileMode })}
+                          >
+                            {copy.actions.scheduleJob}
+                          </Link>
+                        )
                       ) : null}
                       <div className="estimate-proposal-status-inline">
                         <span className="badge">
