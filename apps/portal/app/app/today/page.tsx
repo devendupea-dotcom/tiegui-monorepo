@@ -1,5 +1,6 @@
 import DirectionsLink from "@/app/_components/directions-link";
 import Link from "next/link";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
@@ -172,12 +173,8 @@ export default async function AppTodayMobilePage(
   const scope = await resolveAppScope({ nextPath: "/app/today", requestedOrgId });
   const mobileMode = getParam(searchParams?.mobile) === "1";
 
-  if (!mobileMode) {
-    redirect(withOrgQuery("/app", scope.orgId, scope.internalUser));
-  }
-
-  if (scope.internalUser) {
-    redirect(withOrgQuery("/app/calendar", scope.orgId, true));
+  if (!mobileMode || scope.internalUser) {
+    redirect(buildWorkspaceHref("/app", { orgId: scope.orgId, mobile: mobileMode }));
   }
 
   const viewer = await requireAppPageViewer({

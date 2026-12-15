@@ -6,7 +6,7 @@ import { getRequestTranslator } from "@/lib/i18n";
 import { isNextNavigationSignal } from "@/lib/next-navigation-signal";
 import OwnerCommandCenter from "./owner-command-center";
 import WorkerOpsDashboard from "./worker-ops-dashboard";
-import { getParam, resolveAppScope, withOrgQuery } from "./_lib/portal-scope";
+import { getParam, resolveAppScope } from "./_lib/portal-scope";
 import { requireAppPageViewer } from "./_lib/portal-viewer";
 
 export const dynamic = "force-dynamic";
@@ -23,19 +23,13 @@ export default async function AppHomePage(
     const requestedOrgId = getParam(searchParams?.orgId);
     const scope = await resolveAppScope({ nextPath: "/app", requestedOrgId });
 
-    const endeavor = isEndeavorPortal(scope.orgId);
-    const previewingEndeavor = endeavor && requestedOrgId === scope.orgId;
-    if (scope.internalUser && !previewingEndeavor) {
-      redirect(withOrgQuery("/app/calendar", scope.orgId, true));
-    }
-
     const viewer = await requireAppPageViewer({
       nextPath: "/app",
       orgId: scope.orgId,
     });
 
-    if (viewer.calendarAccessRole === "OWNER" || viewer.calendarAccessRole === "ADMIN") {
-      if (endeavor && !scope.internalUser) {
+    if (viewer.internalUser || viewer.calendarAccessRole === "OWNER" || viewer.calendarAccessRole === "ADMIN") {
+      if (!viewer.internalUser && isEndeavorPortal(scope.orgId)) {
         const destination = getParam(searchParams?.quickAdd) === "1" ? "/app/builder?quickAdd=1" : "/app/builder";
         redirect(buildWorkspaceHref(destination, { orgId: scope.orgId, mobile: getParam(searchParams?.mobile) === "1" }));
       }

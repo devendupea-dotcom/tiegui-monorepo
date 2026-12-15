@@ -181,3 +181,12 @@ test("Endeavor owners can reach all four quick actions in their current workspac
   }
   assert.match(read("app/builder/endeavor-desk.module.css"), /\.shortcuts a \{[^}]*min-height: 60px/);
 });
+
+test("HQ Today uses the selected command center on desktop and the legacy mobile route", () => {
+  const home = read("app/page.tsx");
+  const legacy = read("app/today/page.tsx");
+  assert.doesNotMatch(home + legacy, /redirect\([^;]*\/app\/calendar/);
+  assert.match(home, /if \(viewer.internalUser \|\| viewer.calendarAccessRole === "OWNER"[^]*return <OwnerCommandCenter scope=\{scope\}/);
+  assert.match(home, /!viewer.internalUser && isEndeavorPortal\(scope.orgId\)/);
+  assert.match(legacy, /if \(!mobileMode \|\| scope.internalUser\) \{\s*redirect\(buildWorkspaceHref\("\/app", \{ orgId: scope.orgId, mobile: mobileMode \}\)\)/);
+});
