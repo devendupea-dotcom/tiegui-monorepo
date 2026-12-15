@@ -15,5 +15,5 @@ export default async function FieldNotesPage(
     requestedOrgId,
   });
 
-  return <FieldNotesScanner orgId={scope.orgId} orgName={scope.orgName} internalUser={scope.internalUser} />;
+  return <FieldNotesScanner orgId={scope.orgId} orgName={scope.orgName} internalUser={scope.internalUser} mobile={getParam(searchParams?.mobile) === "1"} />;
 }

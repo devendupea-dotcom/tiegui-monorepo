@@ -10,6 +10,7 @@ import type {
   ParsedFieldNotes,
 } from "@/lib/field-notes";
 import { createEmptyParsedFieldNotes } from "@/lib/field-notes";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { validateImageUpload } from "@/lib/image-upload-validation";
 import { isDefinitiveFieldNoteSaveRejection } from "./save-recovery";
 import styles from "./photo-notes.module.css";
@@ -18,6 +19,7 @@ type FieldNotesScannerProps = {
   orgId: string;
   orgName: string;
   internalUser: boolean;
+  mobile: boolean;
 };
 
 type ParseResponse = {
@@ -319,6 +321,7 @@ export default function FieldNotesScanner({
   orgId,
   orgName,
   internalUser,
+  mobile,
 }: FieldNotesScannerProps) {
   const locale = useLocale();
   const copy = useMemo(() => getFieldNotesCopy(locale), [locale]);
@@ -557,9 +560,7 @@ export default function FieldNotesScanner({
       controller.signal.throwIfAborted();
       const formData = new FormData();
       formData.set("image", photo);
-      if (internalUser) {
-        formData.set("orgId", orgId);
-      }
+      formData.set("orgId", orgId);
 
       const response = await fetch("/api/ai/parse-field-notes", {
         method: "POST",
@@ -609,7 +610,7 @@ export default function FieldNotesScanner({
     const priorAttempt = saveAttempt.current;
     if (recover && !priorAttempt) return;
     const body = recover && priorAttempt ? priorAttempt.body : JSON.stringify({
-      ...(internalUser ? { orgId } : {}),
+      orgId,
       mode,
       phone,
       email,
@@ -660,7 +661,7 @@ export default function FieldNotesScanner({
       }
       setSaveUnconfirmed(false);
       setSavedLeadId(payload.leadId);
-      setSavedRedirectTo(payload.redirectTo);
+      setSavedRedirectTo(buildWorkspaceHref(payload.redirectTo, { orgId, mobile }));
       setSavedMode(payload.saveMode || attempt.mode);
       setFocusTarget("result");
     } catch {

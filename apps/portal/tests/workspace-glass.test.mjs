@@ -190,3 +190,11 @@ test("HQ Today uses the selected command center on desktop and the legacy mobile
   assert.match(home, /!viewer.internalUser && isEndeavorPortal\(scope.orgId\)/);
   assert.match(legacy, /if \(!mobileMode \|\| scope.internalUser\) \{\s*redirect\(buildWorkspaceHref\("\/app", \{ orgId: scope.orgId, mobile: mobileMode \}\)\)/);
 });
+
+test("field note scan, save and record link stay in the selected client workspace", () => {
+  const scanner = read("app/field-notes/field-notes-scanner.tsx");
+  assert.match(scanner, /formData.set\("orgId", orgId\)/);
+  assert.match(scanner, /JSON.stringify\(\{\s*orgId,\s*mode,/);
+  assert.doesNotMatch(scanner, /if \(internalUser\) \{\s*formData.set/);
+  assert.match(scanner, /buildWorkspaceHref\(payload.redirectTo, \{ orgId, mobile \}\)/);
+});
