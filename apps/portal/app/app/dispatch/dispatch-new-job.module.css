@@ -1,0 +1,169 @@
+/* Dispatch doesn't use the quick-add lead grid: it has its own header and footer. */
+.dialog {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  inline-size: min(42rem, calc(100% - 2rem));
+  max-inline-size: none;
+  max-block-size: calc(100dvh - 2rem);
+  max-block-size: calc(var(--dispatch-visible-height, 100dvh) - 2rem);
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface-float);
+  border: 1px solid var(--workspace-line, var(--surface-card-border));
+  border-radius: 20px;
+  box-shadow: var(--workspace-shadow, var(--surface-float-shadow));
+}
+
+.dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+:global(html):has(.dialog[open]) {
+  overflow: hidden;
+}
+
+.dialog::backdrop {
+  background: var(--overlay-backdrop, rgb(5 7 10 / 60%));
+}
+
+.heading,
+.footer {
+  background: var(--surface-float);
+}
+
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--workspace-line, var(--surface-card-border));
+}
+
+.heading h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+/* Programmatic focus announces the heading; it is not a tab stop. */
+.heading h2:focus {
+  outline: none;
+}
+
+.heading > button {
+  flex: 0 0 auto;
+  min-block-size: 44px;
+  padding-inline: 12px;
+}
+
+.dialog .form {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+  min-block-size: 0;
+}
+
+.inlineFields {
+  display: contents;
+}
+
+.fields {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 14px;
+  padding: 14px 20px;
+}
+
+.fields :is(label, input, select, textarea) {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.fields :is(input, select, textarea) {
+  min-block-size: 44px;
+  font-size: 1rem;
+  font-size: max(1rem, 16px);
+}
+
+.fields input:is([type="date"], [type="time"]) {
+  text-align: left;
+}
+
+.recordLink {
+  min-inline-size: 0;
+  border: 1px solid var(--workspace-line, var(--surface-card-border));
+  border-radius: 12px;
+  padding-inline: 12px;
+}
+
+.recordLink summary {
+  cursor: pointer;
+  padding-block: 10px;
+  min-block-size: 44px;
+  font-weight: 600;
+}
+
+.recordLink > div {
+  padding-block-end: 12px;
+}
+
+.footer {
+  display: grid;
+  gap: 8px;
+  padding: 10px 20px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--workspace-line, var(--surface-card-border));
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.actions > button {
+  min-block-size: 44px;
+}
+
+.error {
+  margin: 0;
+  color: var(--foreground);
+  border-inline-start: 3px solid var(--tone-danger-border, #d83b3b);
+  overflow-wrap: anywhere;
+  padding-inline-start: 10px;
+}
+
+@media (max-width: 640px) {
+  .dialog {
+    inset: var(--dispatch-visible-top, 0px) 0 auto;
+    inline-size: 100%;
+    block-size: var(--dispatch-visible-height, 100dvh);
+    max-block-size: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .heading {
+    padding: max(8px, env(safe-area-inset-top)) 16px 8px;
+  }
+
+  .fields,
+  .footer {
+    padding-inline: 16px;
+  }
+
+  .actions > button {
+    inline-size: 100%;
+    justify-content: center;
+  }
+}

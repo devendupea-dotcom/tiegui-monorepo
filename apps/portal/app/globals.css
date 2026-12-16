@@ -2026,6 +2026,8 @@ button:focus-visible {
 }
 
 .dispatch-picker-field {
+  display: grid;
+  gap: 6px;
   align-content: start;
 }
 

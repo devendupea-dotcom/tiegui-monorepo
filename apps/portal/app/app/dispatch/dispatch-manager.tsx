@@ -5,6 +5,8 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -29,6 +31,7 @@ import DispatchJobForm, {
   createDispatchJobFormState,
   type DispatchJobFormState,
 } from "./dispatch-job-form";
+import styles from "./dispatch-new-job.module.css";
 
 type DispatchManagerProps = {
   orgId: string;
@@ -119,7 +122,7 @@ type DispatchManagerCopy = {
   crews: string;
   smsUpdates: string;
   newJob: string;
-  newJobBody: (date: string) => string;
+  saveNewJob: string;
   totalJobs: string;
   completed: string;
   overdue: string;
@@ -255,7 +258,7 @@ function getDispatchManagerCopy(locale: string): DispatchManagerCopy {
       crews: "Cuadrillas",
       smsUpdates: "Actualizaciones SMS",
       newJob: "Nuevo trabajo",
-      newJobBody: (date) => `Crea un trabajo listo para despacho para ${date}.`,
+      saveNewJob: "Guardar trabajo",
       totalJobs: "Trabajos totales",
       completed: "Completados",
       overdue: "Vencidos",
@@ -398,7 +401,7 @@ function getDispatchManagerCopy(locale: string): DispatchManagerCopy {
     crews: "Crews",
     smsUpdates: "SMS Updates",
     newJob: "New Job",
-    newJobBody: (date) => `Create a dispatch-ready job for ${date}.`,
+    saveNewJob: "Save job",
     totalJobs: "Total jobs",
     completed: "Completed",
     overdue: "Overdue",
@@ -774,7 +777,12 @@ export default function DispatchManager({
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
 
+  const newJobDialog = useRef<HTMLDialogElement>(null);
+  const newJobHeading = useRef<HTMLHeadingElement>(null);
+  const newJobTitleId = useId();
+  const creatingJob = useRef(false);
   const [showNewJob, setShowNewJob] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [newJobForm, setNewJobForm] = useState(() =>
     createDispatchJobFormState(normalizedInitialDate || ""),
   );
@@ -1054,11 +1062,52 @@ export default function DispatchManager({
     snapshot?.jobs.find((job) => job.id === selectedJobId) || null;
   const activeCrews = (snapshot?.crews || []).filter((crew) => crew.active);
 
+  useEffect(() => {
+    if (!showNewJob) return;
+    const dialog = newJobDialog.current;
+    const viewport = window.visualViewport;
+    if (!dialog || !viewport) return;
+
+    // Safari can shrink the visible area for the keyboard without changing 100dvh.
+    function fitVisibleViewport() {
+      if (!dialog || !viewport) return;
+      dialog.style.setProperty("--dispatch-visible-height", `${viewport.height}px`);
+      dialog.style.setProperty("--dispatch-visible-top", `${viewport.offsetTop}px`);
+    }
+
+    fitVisibleViewport();
+    viewport.addEventListener("resize", fitVisibleViewport);
+    viewport.addEventListener("scroll", fitVisibleViewport);
+    return () => {
+      viewport.removeEventListener("resize", fitVisibleViewport);
+      viewport.removeEventListener("scroll", fitVisibleViewport);
+      dialog.style.removeProperty("--dispatch-visible-height");
+      dialog.style.removeProperty("--dispatch-visible-top");
+    };
+  }, [showNewJob]);
+
+  function openNewJob() {
+    const dialog = newJobDialog.current;
+    if (!dialog || dialog.open) return;
+    setNewJobForm(createDispatchJobFormState(selectedDate));
+    setCreateError(null);
+    setShowNewJob(true);
+    dialog.showModal();
+    newJobHeading.current?.focus();
+  }
+
+  function closeNewJob() {
+    newJobDialog.current?.close();
+    setShowNewJob(false);
+  }
+
   async function handleCreateJob(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (creatingJob.current) return;
+    creatingJob.current = true;
     setCreating(true);
     setNotice(null);
-    setError(null);
+    setCreateError(null);
 
     try {
       const response = await fetch("/api/dispatch/jobs", {
@@ -1080,15 +1129,16 @@ export default function DispatchManager({
         throw new Error(payload?.error || copy.errors.createJob);
       }
 
-      setShowNewJob(false);
+      closeNewJob();
       setSelectedJobId(payload.job.id);
       setNotice(copy.notices.jobCreated);
       setRefreshToken((token) => token + 1);
     } catch (saveError) {
-      setError(
+      setCreateError(
         saveError instanceof Error ? saveError.message : copy.errors.createJob,
       );
     } finally {
+      creatingJob.current = false;
       setCreating(false);
     }
   }
@@ -1490,10 +1540,8 @@ export default function DispatchManager({
               <button
                 className="btn primary"
                 type="button"
-                onClick={() => {
-                  setShowNewJob(true);
-                  setNewJobForm(createDispatchJobFormState(selectedDate));
-                }}
+                aria-haspopup="dialog"
+                onClick={openNewJob}
               >
                 {copy.newJob}
               </button>
@@ -1812,10 +1860,8 @@ export default function DispatchManager({
                   <button
                     className="btn primary"
                     type="button"
-                    onClick={() => {
-                      setNewJobForm(createDispatchJobFormState(selectedDate));
-                      setShowNewJob(true);
-                    }}
+                    aria-haspopup="dialog"
+                    onClick={openNewJob}
                   >
                     {copy.newJob}
                   </button>
@@ -1826,51 +1872,46 @@ export default function DispatchManager({
         </section>
       )}
 
-      {showNewJob ? (
-        <div className="quicklead-backdrop" role="dialog" aria-modal>
-          <div className="quicklead-modal dispatch-modal">
-            <header className="dispatch-modal-head">
-              <div>
-                <h3>{copy.newJob}</h3>
-                <p className="muted">{copy.newJobBody(selectedDate)}</p>
-              </div>
-              <button
-                className="btn secondary"
-                type="button"
-                onClick={() => setShowNewJob(false)}
-                disabled={creating}
-              >
-                {copy.close}
-              </button>
-            </header>
+      <dialog
+        className={styles.dialog}
+        ref={newJobDialog}
+        aria-labelledby={newJobTitleId}
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!creatingJob.current) closeNewJob();
+        }}
+      >
+        <header className={styles.heading}>
+          <h2 ref={newJobHeading} id={newJobTitleId} tabIndex={-1}>{copy.newJob}</h2>
+          <button
+            className="btn secondary"
+            type="button"
+            onClick={closeNewJob}
+            disabled={creating}
+          >
+            {copy.close}
+          </button>
+        </header>
 
-            <DispatchJobForm
-              orgId={orgId}
-              internalUser={internalUser}
-              form={newJobForm}
-              crews={activeCrews}
-              onChange={(patch) =>
-                setNewJobForm((current) => ({ ...current, ...patch }))
-              }
-              onSubmit={handleCreateJob}
-              submitLabel={copy.save}
-              submitBusyLabel={copy.saving}
-              isSubmitting={creating}
-              disabled={creating}
-              secondaryActions={
-                <button
-                  className="btn secondary"
-                  type="button"
-                  onClick={() => setShowNewJob(false)}
-                  disabled={creating}
-                >
-                  {copy.cancel}
-                </button>
-              }
-            />
-          </div>
-        </div>
-      ) : null}
+        {showNewJob ? (
+          <DispatchJobForm
+            orgId={orgId}
+            internalUser={internalUser}
+            form={newJobForm}
+            crews={activeCrews}
+            onChange={(patch) =>
+              setNewJobForm((current) => ({ ...current, ...patch }))
+            }
+            onSubmit={handleCreateJob}
+            submitLabel={copy.saveNewJob}
+            submitBusyLabel={copy.saving}
+            isSubmitting={creating}
+            disabled={creating}
+            layout="dialog"
+            submissionError={createError}
+          />
+        ) : null}
+      </dialog>
 
       {showCrewManager ? (
         <div className="quicklead-backdrop" role="dialog" aria-modal>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEventHandler, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEventHandler, type ReactNode } from "react";
 import { useLocale } from "next-intl";
 import {
   dispatchPriorityValues,
@@ -9,6 +9,7 @@ import {
   type DispatchLeadLookupItem,
   type DispatchStatusValue,
 } from "@/lib/dispatch";
+import styles from "./dispatch-new-job.module.css";
 
 export type DispatchJobFormState = {
   customerId: string;
@@ -45,6 +46,8 @@ type DispatchJobFormProps = {
   submitBusyLabel?: string;
   isSubmitting?: boolean;
   secondaryActions?: ReactNode;
+  layout?: "inline" | "dialog";
+  submissionError?: string | null;
   onChange: (patch: Partial<DispatchJobFormState>) => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
 };
@@ -61,6 +64,7 @@ type LookupResponse =
 type DispatchJobFormCopy = {
   clear: string;
   customer: string;
+  linkRecord: string;
   customerOptional: string;
   customerPlaceholder: string;
   customerSearching: string;
@@ -98,6 +102,7 @@ function getDispatchJobFormCopy(locale: string): DispatchJobFormCopy {
     return {
       clear: "Borrar",
       customer: "Cliente",
+      linkRecord: "Vincular cliente o lead",
       customerOptional: "Opcional. Vincula un cliente existente.",
       customerPlaceholder: "Buscar clientes por nombre o teléfono",
       customerSearching: "Buscando clientes...",
@@ -146,6 +151,7 @@ function getDispatchJobFormCopy(locale: string): DispatchJobFormCopy {
   return {
     clear: "Clear",
     customer: "Customer",
+    linkRecord: "Link customer or lead",
     customerOptional: "Optional. Link an existing customer record.",
     customerPlaceholder: "Search customers by name or phone",
     customerSearching: "Searching customers...",
@@ -251,10 +257,15 @@ export default function DispatchJobForm({
   submitBusyLabel,
   isSubmitting = false,
   secondaryActions,
+  layout = "inline",
+  submissionError,
   onChange,
   onSubmit,
 }: DispatchJobFormProps) {
   const locale = useLocale();
+  const customerSearchId = useId();
+  const leadSearchId = useId();
+  const inDialog = layout === "dialog";
   const copy = getDispatchJobFormCopy(locale);
   const [customerQuery, setCustomerQuery] = useState("");
   const [customerResults, setCustomerResults] = useState<DispatchCustomerLookupItem[]>([]);
@@ -354,259 +365,280 @@ export default function DispatchJobForm({
     };
   }, [copy.leadSearchError, copy.typeAtLeastTwo, internalUser, leadQuery, orgId]);
 
-  return (
-    <form className="dispatch-job-form" onSubmit={onSubmit}>
-      <div className="dispatch-form-grid dispatch-form-grid--records">
-        <label className="dispatch-picker-field">
-          {copy.customer}
-          {form.customerId ? (
-            <SelectedRecordChip
-              label={form.customerLabel || form.customerName}
-              clearLabel={copy.clear}
-              onClear={() => onChange({ customerId: "", customerLabel: "" })}
-              disabled={disabled}
-            />
-          ) : (
-            <span className="muted">{copy.customerOptional}</span>
-          )}
-          <input
-            value={customerQuery}
-            onChange={(event) => setCustomerQuery(event.target.value)}
-            placeholder={copy.customerPlaceholder}
+  const recordPickers = (
+    <div className="dispatch-form-grid dispatch-form-grid--records">
+      <div className="dispatch-picker-field">
+        <label htmlFor={customerSearchId}>{copy.customer}</label>
+        {form.customerId ? (
+          <SelectedRecordChip
+            label={form.customerLabel || form.customerName}
+            clearLabel={copy.clear}
+            onClear={() => onChange({ customerId: "", customerLabel: "" })}
             disabled={disabled}
           />
-          {customerLookupLoading ? <span className="muted">{copy.customerSearching}</span> : null}
-          {customerLookupError ? <span className="muted text-danger">{customerLookupError}</span> : null}
-          {!customerLookupLoading && customerResults.length > 0 ? (
-            <div className="dispatch-picker-results">
-              {customerResults.map((customer) => (
-                <button
-                  key={customer.id}
-                  type="button"
-                  className="dispatch-picker-option"
-                  onClick={() => {
-                    onChange({
-                      customerId: customer.id,
-                      customerLabel: customer.name,
-                      customerName: customer.name || form.customerName,
-                      phone: customer.phone || form.phone,
-                      address: customer.address || form.address,
-                    });
-                    setCustomerQuery("");
-                    setCustomerResults([]);
-                  }}
-                  disabled={disabled}
-                >
-                  <strong>{customer.name}</strong>
-                  <span className="muted">
-                    {[customer.phone, customer.address].filter(Boolean).join(" · ") || copy.noExtraDetails}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </label>
-
-        <label className="dispatch-picker-field">
-          {copy.lead}
-          {form.leadId ? (
-            <SelectedRecordChip
-              label={form.leadLabel || form.customerName}
-              clearLabel={copy.clear}
-              onClear={() => onChange({ leadId: "", leadLabel: "" })}
-              disabled={disabled}
-            />
-          ) : (
-            <span className="muted">{copy.leadOptional}</span>
-          )}
-          <input
-            value={leadQuery}
-            onChange={(event) => setLeadQuery(event.target.value)}
-            placeholder={copy.leadPlaceholder}
-            disabled={disabled}
-          />
-          {leadLookupLoading ? <span className="muted">{copy.leadSearching}</span> : null}
-          {leadLookupError ? <span className="muted text-danger">{leadLookupError}</span> : null}
-          {!leadLookupLoading && leadResults.length > 0 ? (
-            <div className="dispatch-picker-results">
-              {leadResults.map((lead) => (
-                <button
-                  key={lead.id}
-                  type="button"
-                  className="dispatch-picker-option"
-                  onClick={() => {
-                    onChange({
-                      leadId: lead.id,
-                      leadLabel: lead.label,
-                      customerName: lead.label || form.customerName,
-                      phone: lead.phone || form.phone,
-                      serviceType: lead.serviceType || form.serviceType,
-                      address: lead.address || form.address,
-                      ...(lead.customerId
-                        ? {
-                            customerId: lead.customerId,
-                            customerLabel: lead.customerName || form.customerLabel || lead.label,
-                          }
-                        : {}),
-                    });
-                    setLeadQuery("");
-                    setLeadResults([]);
-                  }}
-                  disabled={disabled}
-                >
-                  <strong>{lead.label}</strong>
-                  <span className="muted">
-                    {[lead.serviceType, lead.phone, lead.address].filter(Boolean).join(" · ") || copy.noExtraDetails}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </label>
+        ) : (
+          !inDialog ? <span className="muted">{copy.customerOptional}</span> : null
+        )}
+        <input
+          id={customerSearchId}
+          value={customerQuery}
+          onChange={(event) => setCustomerQuery(event.target.value)}
+          placeholder={copy.customerPlaceholder}
+          disabled={disabled}
+        />
+        {customerLookupLoading ? <span className="muted">{copy.customerSearching}</span> : null}
+        {customerLookupError ? <span className="muted text-danger">{customerLookupError}</span> : null}
+        {!customerLookupLoading && customerResults.length > 0 ? (
+          <div className="dispatch-picker-results">
+            {customerResults.map((customer) => (
+              <button
+                key={customer.id}
+                type="button"
+                className="dispatch-picker-option"
+                onClick={() => {
+                  onChange({
+                    customerId: customer.id,
+                    customerLabel: customer.name,
+                    customerName: customer.name || form.customerName,
+                    phone: customer.phone || form.phone,
+                    address: customer.address || form.address,
+                  });
+                  setCustomerQuery("");
+                  setCustomerResults([]);
+                }}
+                disabled={disabled}
+              >
+                <strong>{customer.name}</strong>
+                <span className="muted">
+                  {[customer.phone, customer.address].filter(Boolean).join(" · ") || copy.noExtraDetails}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
-      <div className="dispatch-form-grid">
-        <label>
-          {copy.customerName}
-          <input
-            value={form.customerName}
-            onChange={(event) => onChange({ customerName: event.target.value })}
-            placeholder={copy.customerNamePlaceholder}
-            disabled={disabled}
-            required
-          />
-        </label>
-
-        <label>
-          {copy.phone}
-          <input
-            value={form.phone}
-            onChange={(event) => onChange({ phone: event.target.value })}
-            placeholder="+12065550101"
+      <div className="dispatch-picker-field">
+        <label htmlFor={leadSearchId}>{copy.lead}</label>
+        {form.leadId ? (
+          <SelectedRecordChip
+            label={form.leadLabel || form.customerName}
+            clearLabel={copy.clear}
+            onClear={() => onChange({ leadId: "", leadLabel: "" })}
             disabled={disabled}
           />
-        </label>
-
-        <label>
-          {copy.serviceType}
-          <input
-            value={form.serviceType}
-            onChange={(event) => onChange({ serviceType: event.target.value })}
-            placeholder={copy.serviceTypePlaceholder}
-            disabled={disabled}
-            required
-          />
-        </label>
-
-        <label>
-          {copy.address}
-          <input
-            value={form.address}
-            onChange={(event) => onChange({ address: event.target.value })}
-            placeholder={copy.addressPlaceholder}
-            disabled={disabled}
-            required
-          />
-        </label>
-
-        <label>
-          {copy.scheduledDate}
-          {scheduleHint ? <span className="muted">{scheduleHint}</span> : null}
-          <input
-            type="date"
-            value={form.scheduledDate}
-            onChange={(event) => onChange({ scheduledDate: event.target.value })}
-            disabled={disabled || disableScheduleFields}
-            required
-          />
-        </label>
-
-        <label>
-          {copy.assignedCrew}
-          <select
-            value={form.assignedCrewId}
-            onChange={(event) => onChange({ assignedCrewId: event.target.value })}
-            disabled={disabled}
-          >
-            <option value="">{copy.unassigned}</option>
-            {crews.map((crew) => (
-              <option key={crew.id} value={crew.id}>
-                {crew.name}
-              </option>
+        ) : (
+          !inDialog ? <span className="muted">{copy.leadOptional}</span> : null
+        )}
+        <input
+          id={leadSearchId}
+          value={leadQuery}
+          onChange={(event) => setLeadQuery(event.target.value)}
+          placeholder={copy.leadPlaceholder}
+          disabled={disabled}
+        />
+        {leadLookupLoading ? <span className="muted">{copy.leadSearching}</span> : null}
+        {leadLookupError ? <span className="muted text-danger">{leadLookupError}</span> : null}
+        {!leadLookupLoading && leadResults.length > 0 ? (
+          <div className="dispatch-picker-results">
+            {leadResults.map((lead) => (
+              <button
+                key={lead.id}
+                type="button"
+                className="dispatch-picker-option"
+                onClick={() => {
+                  onChange({
+                    leadId: lead.id,
+                    leadLabel: lead.label,
+                    customerName: lead.label || form.customerName,
+                    phone: lead.phone || form.phone,
+                    serviceType: lead.serviceType || form.serviceType,
+                    address: lead.address || form.address,
+                    ...(lead.customerId
+                      ? {
+                          customerId: lead.customerId,
+                          customerLabel: lead.customerName || form.customerLabel || lead.label,
+                        }
+                      : {}),
+                  });
+                  setLeadQuery("");
+                  setLeadResults([]);
+                }}
+                disabled={disabled}
+              >
+                <strong>{lead.label}</strong>
+                <span className="muted">
+                  {[lead.serviceType, lead.phone, lead.address].filter(Boolean).join(" · ") || copy.noExtraDetails}
+                </span>
+              </button>
             ))}
-          </select>
-        </label>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
 
-        <label>
-          {copy.startTime}
-          <input
-            type="time"
-            value={form.scheduledStartTime}
-            onChange={(event) => onChange({ scheduledStartTime: event.target.value })}
-            disabled={disabled || disableScheduleFields}
-          />
-        </label>
+  return (
+    <form
+      className={inDialog ? `dispatch-job-form ${styles.form}` : "dispatch-job-form"}
+      onSubmit={onSubmit}
+      aria-busy={isSubmitting}
+    >
+      <div className={inDialog ? styles.fields : styles.inlineFields}>
+        {inDialog ? (
+          <details className={styles.recordLink}>
+            <summary>{copy.linkRecord}</summary>
+            {recordPickers}
+          </details>
+        ) : recordPickers}
 
-        <label>
-          {copy.endTime}
-          <input
-            type="time"
-            value={form.scheduledEndTime}
-            onChange={(event) => onChange({ scheduledEndTime: event.target.value })}
-            disabled={disabled || disableScheduleFields}
-          />
-        </label>
-
-        <label>
-          {copy.priority}
-          <select
-            value={form.priority}
-            onChange={(event) => onChange({ priority: event.target.value })}
-            disabled={disabled}
-          >
-            <option value="">{copy.none}</option>
-            {dispatchPriorityValues.map((value) => (
-              <option key={value} value={value}>
-                {copy.priorityLabels[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {includeStatus ? (
+        <div className="dispatch-form-grid">
           <label>
-            {copy.status}
+            {copy.customerName}
+            <input
+              value={form.customerName}
+              onChange={(event) => onChange({ customerName: event.target.value })}
+              placeholder={copy.customerNamePlaceholder}
+              disabled={disabled}
+              required
+            />
+          </label>
+
+          <label>
+            {copy.phone}
+            <input
+              type="tel"
+              value={form.phone}
+              onChange={(event) => onChange({ phone: event.target.value })}
+              placeholder="+12065550101"
+              disabled={disabled}
+            />
+          </label>
+
+          <label>
+            {copy.serviceType}
+            <input
+              value={form.serviceType}
+              onChange={(event) => onChange({ serviceType: event.target.value })}
+              placeholder={copy.serviceTypePlaceholder}
+              disabled={disabled}
+              required
+            />
+          </label>
+
+          <label>
+            {copy.address}
+            <input
+              value={form.address}
+              onChange={(event) => onChange({ address: event.target.value })}
+              placeholder={copy.addressPlaceholder}
+              disabled={disabled}
+              required
+            />
+          </label>
+
+          <label>
+            {copy.scheduledDate}
+            {scheduleHint ? <span className="muted">{scheduleHint}</span> : null}
+            <input
+              type="date"
+              value={form.scheduledDate}
+              onChange={(event) => onChange({ scheduledDate: event.target.value })}
+              disabled={disabled || disableScheduleFields}
+              required
+            />
+          </label>
+
+          <label>
+            {copy.assignedCrew}
             <select
-              value={form.status}
-              onChange={(event) => onChange({ status: event.target.value as DispatchStatusValue })}
-              disabled={disabled || disableStatusField}
+              value={form.assignedCrewId}
+              onChange={(event) => onChange({ assignedCrewId: event.target.value })}
+              disabled={disabled}
             >
-              {dispatchStatusValues.map((value) => (
-                <option key={value} value={value}>
-                  {copy.statusLabels[value]}
+              <option value="">{copy.unassigned}</option>
+              {crews.map((crew) => (
+                <option key={crew.id} value={crew.id}>
+                  {crew.name}
                 </option>
               ))}
             </select>
           </label>
-        ) : null}
+
+          <label>
+            {copy.startTime}
+            <input
+              type="time"
+              value={form.scheduledStartTime}
+              onChange={(event) => onChange({ scheduledStartTime: event.target.value })}
+              disabled={disabled || disableScheduleFields}
+            />
+          </label>
+
+          <label>
+            {copy.endTime}
+            <input
+              type="time"
+              value={form.scheduledEndTime}
+              onChange={(event) => onChange({ scheduledEndTime: event.target.value })}
+              disabled={disabled || disableScheduleFields}
+            />
+          </label>
+
+          <label>
+            {copy.priority}
+            <select
+              value={form.priority}
+              onChange={(event) => onChange({ priority: event.target.value })}
+              disabled={disabled}
+            >
+              <option value="">{copy.none}</option>
+              {dispatchPriorityValues.map((value) => (
+                <option key={value} value={value}>
+                  {copy.priorityLabels[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {includeStatus ? (
+            <label>
+              {copy.status}
+              <select
+                value={form.status}
+                onChange={(event) => onChange({ status: event.target.value as DispatchStatusValue })}
+                disabled={disabled || disableStatusField}
+              >
+                {dispatchStatusValues.map((value) => (
+                  <option key={value} value={value}>
+                    {copy.statusLabels[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+
+        <label>
+          {copy.notes}
+          <textarea
+            value={form.notes}
+            onChange={(event) => onChange({ notes: event.target.value })}
+            placeholder={copy.notesPlaceholder}
+            rows={4}
+            disabled={disabled}
+          />
+        </label>
       </div>
 
-      <label>
-        {copy.notes}
-        <textarea
-          value={form.notes}
-          onChange={(event) => onChange({ notes: event.target.value })}
-          placeholder={copy.notesPlaceholder}
-          rows={4}
-          disabled={disabled}
-        />
-      </label>
-
-      <div className="dispatch-form-actions">
-        {secondaryActions}
-        <button className="btn primary" type="submit" disabled={disabled || isSubmitting}>
-          {isSubmitting ? submitBusyLabel || submitLabel : submitLabel}
-        </button>
+      <div className={inDialog ? styles.footer : styles.inlineFields}>
+        {submissionError ? <p className={styles.error} role="alert">{submissionError}</p> : null}
+        <div className={inDialog ? styles.actions : "dispatch-form-actions"}>
+          {secondaryActions}
+          <button className="btn primary" type="submit" disabled={disabled || isSubmitting}>
+            {isSubmitting ? submitBusyLabel || submitLabel : submitLabel}
+          </button>
+        </div>
       </div>
     </form>
   );
