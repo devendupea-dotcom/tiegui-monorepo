@@ -83,7 +83,7 @@ async function collectExportRows(orgId: string): Promise<ExportRows> {
       },
     }),
     prisma.leadNote.findMany({
-      where: { orgId },
+      where: { orgId, contactMethod: null },
       orderBy: { createdAt: "desc" },
       select: {
         id: true,

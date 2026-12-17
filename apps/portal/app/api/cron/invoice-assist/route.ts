@@ -165,6 +165,7 @@ async function handleInvoiceAssistCron(req: Request) {
       invoiceDueAt: true,
       invoiceLastAutoTaskAt: true,
       leadNotes: {
+        where: { contactMethod: null },
         orderBy: { createdAt: "desc" },
         take: 6,
         select: { body: true },

@@ -95,6 +95,7 @@ export default async function EndeavorDesk({ orgId, viewerId, orgName, mobile, a
             {staffWorkspace && <p className={styles.intro}>{t("endeavor.staff.deskIntro")}</p>}
             <div className={styles.heroActions}>
               <a className={staffWorkspace ? `${styles.primary} endeavor-primary` : styles.primary} href={scoped("/app/jobs?openOnly=1")}>{t("endeavor.staff.openInquiries")} <span aria-hidden="true">↗</span></a>
+              {staffWorkspace && <a className={styles.projectLink} href={scoped("/app/jobs?openOnly=1&mine=1")}>{t("endeavor.contact.mine")}</a>}
               <a className={styles.projectLink} href={scoped("/app/builder/workboard")}>{t("endeavor.staff.activeProjects")} <span aria-hidden="true">→</span></a>
             </div>
           </div>

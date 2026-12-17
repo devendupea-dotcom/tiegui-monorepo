@@ -2264,6 +2264,10 @@ model MarketingSpend {
 }
 
 model LeadNote {
+  /// Manual staff outreach. Historical handoff labels survive staff changes.
+  contactMethod   String?
+  nextOwnerName   String?
+  nextInstruction String?
   id              String   @id @default(uuid())
   orgId           String
   leadId          String

@@ -6,11 +6,11 @@ import { leadQueueReturnHref } from "../lib/lead-queue-navigation.ts";
 const scope = { orgId: "endeavor-fixture", mobile: true };
 
 test("Back to Leads keeps queue filters and page while pinning the active workspace", () => {
-  const value = "/app/jobs?lane=spam&openOnly=0&q=demo+buyer&page=3&due=1&orgId=other&mobile=0&saved=spam-blocked";
+  const value = "/app/jobs?lane=spam&openOnly=0&q=demo+buyer&page=3&due=1&mine=1&orgId=other&mobile=0&saved=spam-blocked";
   const href = new URL(leadQueueReturnHref(value, scope), "https://example.test");
   assert.equal(href.pathname, "/app/jobs");
   assert.deepEqual(Object.fromEntries(href.searchParams), {
-    openOnly: "0", lane: "spam", q: "demo buyer", page: "3", due: "1", orgId: "endeavor-fixture", mobile: "1",
+    openOnly: "0", lane: "spam", q: "demo buyer", page: "3", due: "1", mine: "1", orgId: "endeavor-fixture", mobile: "1",
   });
 });
 

@@ -50,7 +50,7 @@ test("lead actions and the saved-lead link retain their validated workspace", ()
   const jobs = read("app/jobs/page.tsx");
   const detail = read("app/jobs/[jobId]/page.tsx");
   const quickAdd = read("app/quick-add-lead-button.tsx");
-  assert.match(jobs, /const overviewHref = leadDetailHref\(job\.id, "overview"\)/);
+  assert.match(jobs, /const overviewHref = leadDetailHref\(job\.id, handoffs \? "contact" : "overview"\)/);
   assert.match(jobs, /messagesHref: leadDetailHref\(job\.id, "messages"\)/);
   assert.match(jobs, /const leadDetailHref = [^\n]+\n\s+scopedHref\(/);
   assert.match(detail, /const navigationContext = \{ orgId: scope\.orgId/);

@@ -1,7 +1,7 @@
 import { buildWorkspaceHref } from "./workspace-tools";
 
 const leadQueuePath = "/app/jobs";
-const allowedFilters = ["status", "priority", "openOnly", "lane", "q", "page", "due"] as const;
+const allowedFilters = ["status", "priority", "openOnly", "lane", "q", "page", "due", "mine"] as const;
 
 export function leadQueueReturnHref(value: unknown, context: { orgId: string; mobile: boolean }) {
   const filters = new URLSearchParams();

@@ -1,3 +1,4 @@
+import { contactMethod, currentStaffStep, contactTime, latestStaffContact } from "@/lib/staff-contact";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { leadQueueOrder } from "@/lib/lead-queue-order";
 import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
@@ -14,7 +15,7 @@ import {
   activeBookingEventStatuses, bookingEventTypes, deriveLeadBookingProjection,
 } from "@/lib/booking-read-model";
 import { collectLeadQueueSignals, getLeadQueuePage } from "@/lib/lead-queue-pagination";
-import { getRequestTranslator } from "@/lib/i18n";
+import { getRequestLocale, getRequestTranslator } from "@/lib/i18n";
 import { sanitizeLeadBusinessTypeLabel } from "@/lib/lead-display";
 import { blockLeadAsSpam } from "@/lib/lead-spam";
 import {
@@ -297,11 +298,15 @@ export default async function JobsPage(props: {
     nextPath: "/app/jobs",
     orgId: scope.orgId,
   });
+  const handoffs = endeavorInquiry && !viewer.internalUser && canManageAnyOrgJobs(viewer);
+  const mine = handoffs && getParam(searchParams?.mine) === "1";
+  const locale = await getRequestLocale();
   const workerScoped = isWorkerScopedPageViewer(viewer);
   const workerId = workerScoped ? viewer.id : null;
 
   const where: Prisma.LeadWhereInput = {
     orgId: scope.orgId,
+    ...(mine && { assignedToUserId: viewer.id }),
     ...(workerScoped
       ? {
           OR: [
@@ -429,6 +434,20 @@ export default async function JobsPage(props: {
     requestedPage,
   );
 
+  const staffContacts = handoffs && simpleInquiryQueue && pageResults.rows.length
+    ? await prisma.lead.findMany({
+        where: { AND: [where, { id: { in: pageResults.rows.map(row => row.id) } }] },
+        select: {
+          id: true, leadNotes: latestStaffContact(scope.orgId),
+          assignedTo: { select: {
+            name: true, email: true, organizationMemberships: {
+              where: { organizationId: scope.orgId, status: "ACTIVE" }, select: { id: true }, take: 1,
+            },
+          } },
+        },
+      })
+    : [];
+  const contactsByLead = new Map(staffContacts.map(row => [row.id, row]));
   const jobs = pageResults.rows.length ? await prisma.lead.findMany({
     where: { AND: [where, { id: { in: pageResults.rows.map((row) => row.id) } }] },
     select: {
@@ -439,7 +458,9 @@ export default async function JobsPage(props: {
       businessName: true,
       phoneE164: true,
       sourceDetail: true,
-      buyerProject: simpleInquiryQueue && { select: { orgId: true, selectedHomeTitle: true } },
+      buyerProject: simpleInquiryQueue && { select: {
+        orgId: true, selectedHomeTitle: true, internalNextStep: handoffs, journeyCompletedAt: handoffs,
+      } },
       city: true,
       intakeLocationText: true,
       businessType: true,
@@ -521,7 +542,7 @@ export default async function JobsPage(props: {
   const activeEventsByLead = new Map(absentActiveEvents.map((event) => [event.leadId, event]));
   const buildJobsHref = (
     overrides: Partial<
-      Record<"status" | "priority" | "openOnly" | "lane" | "q" | "page" | "due", string>
+      Record<"status" | "priority" | "openOnly" | "lane" | "q" | "page" | "due" | "mine", string>
     >,
   ) => {
     const params = new URLSearchParams();
@@ -532,6 +553,7 @@ export default async function JobsPage(props: {
       lane,
       q: query,
       due: dueOnly ? "1" : "",
+      mine: mine ? "1" : "",
       ...overrides,
     };
 
@@ -584,7 +606,7 @@ export default async function JobsPage(props: {
       null;
     const latestInvoice = job.invoices[0] || null;
     const spamReview = spamReviewByLead.get(job.id);
-    const overviewHref = leadDetailHref(job.id, "overview");
+    const overviewHref = leadDetailHref(job.id, handoffs ? "contact" : "overview");
     const operationalJobHref = operationalJob?.id
       ? scopedHref(`/app/jobs/records/${operationalJob.id}`)
       : null;
@@ -742,6 +764,7 @@ export default async function JobsPage(props: {
           <input type="hidden" name="orgId" value={scope.orgId} />
           {mobileMode ? <input type="hidden" name="mobile" value="1" /> : null}
           <input type="hidden" name="lane" value={lane} />
+          {mine && <input type="hidden" name="mine" value="1" />}
           {dueOnly && <input type="hidden" name="due" value="1" />}
           <div className="lead-search-row workspace-glass-search">
             <input
@@ -758,6 +781,8 @@ export default async function JobsPage(props: {
           </div>
           <div className="lead-search-refine">
             <nav className="quick-links lead-queue-shortcuts" aria-label={t("jobs.queueShortcuts")}>
+              {handoffs && <Link className={`btn ${mine ? "primary" : "secondary"}`} aria-current={mine ? "true" : undefined}
+                href={buildJobsHref({ mine: mine ? "" : "1", page: "" })}>{t("endeavor.contact.mine")}</Link>}
               <Link className={`btn ${dueOnly ? "primary" : "secondary"}`} aria-current={dueOnly ? "true" : undefined} prefetch={false}
                 href={buildJobsHref({ due: dueOnly ? "" : "1" })}>
                 {t("jobs.dueOnly")}
@@ -909,6 +934,7 @@ export default async function JobsPage(props: {
                 <tr>
                   <th scope="col">{t("endeavor.inquiry.buyer")}</th>
                   <th scope="col">{t("endeavor.inquiry.homeOrLocation")}</th>
+                  {handoffs && <th scope="col">{t("endeavor.contact.latest")}</th>}
                   <th scope="col">{t("endeavor.inquiry.nextStep")}</th>
                 </tr>
               </thead>
@@ -924,14 +950,25 @@ export default async function JobsPage(props: {
                   const details = t("endeavor.inquiry.viewDetails");
                   const messages = t("endeavor.inquiry.messages");
                   const call = t("buttons.call");
+                  const contact = contactsByLead.get(job.id);
+                  const latest = contact?.leadNotes[0];
+                  const method = contactMethod(latest?.contactMethod);
+                  const project = job.buyerProject?.orgId === scope.orgId ? job.buyerProject : null;
+                  const step = currentStaffStep(project, latest);
+                  const owner = contact?.assignedTo?.organizationMemberships.length ? contact.assignedTo : null;
                   return (
                     <tr key={job.id}>
-                      <th scope="row">{job.displayName}</th>
+                      <th scope="row">{handoffs ? <Link href={job.overviewHref}>{job.displayName}</Link> : job.displayName}</th>
                       <td>
                         {home || location || job.workTypeLabel || t("endeavor.inquiry.detailsPending")}
                         {home && location && <small>{location}</small>}
                       </td>
+                      {handoffs && <td>{latest && method ? <>
+                        {t(`endeavor.contact.${method}`)} · {latest.createdBy?.name || latest.createdBy?.email || t("endeavor.contact.team")}
+                        <small>{contactTime(latest.createdAt, locale)}</small>
+                      </> : t("endeavor.contact.none")}</td>}
                       <td>
+                        {handoffs && step && <><strong>{owner?.name || owner?.email || t("endeavor.contact.unassigned")}</strong><small>{step}</small></>}
                         <div className="endeavor-inquiry-actions">
                           <Link href={job.overviewHref} prefetch={false}
                             aria-label={t("endeavor.inquiry.actionForBuyer", { action: details, buyer: job.displayName })}>

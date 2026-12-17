@@ -477,7 +477,11 @@ export async function resolveBuyerProjectLink(token: string) {
               website: true,
             },
           },
-          contractProject: true,
+          contractProject: { select: {
+            orgId: true, contractStatus: true, changeOrderStatus: true, paymentStatus: true,
+            contractDocumentUrl: true, contractDocumentLabel: true, depositDueCents: true,
+            contractSignedAt: true, depositPaidAt: true, activeStartedAt: true, completedAt: true,
+          } },
         },
       },
     },
@@ -532,7 +536,7 @@ export async function getBuyerProjectByToken(
       modelSeries: project.selectedHomeModelSeries,
       url: project.selectedHomeUrl,
     },
-    contractProject: project.contractProject
+    contractProject: project.contractProject?.orgId === project.orgId
       ? {
           statusLabel: formatContractProjectStatusLabel(
             project.contractProject.contractStatus,

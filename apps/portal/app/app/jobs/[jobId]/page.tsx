@@ -1,4 +1,5 @@
 import { leadQueueReturnHref } from "@/lib/lead-queue-navigation";
+import StaffContact from "./staff-contact";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
@@ -584,6 +585,11 @@ export default async function ClientJobDetailPage(
     orgId: scope.orgId,
   });
 
+  if (endeavorInquiry && !viewer.internalUser && canManageAnyOrgJobs(viewer) && (!getParam(searchParams?.tab) || getParam(searchParams?.tab) === "contact")) {
+    return <StaffContact backHref={backHref} orgId={scope.orgId} leadId={params.jobId} viewerId={viewer.id}
+      saved={saved} error={error} page={getParam(searchParams?.historyPage)} mobile={getParam(searchParams?.mobile) === "1"} />;
+  }
+
   if (!viewer.internalUser && viewer.calendarAccessRole === "WORKER") {
     const workerAllowed = await prisma.lead.findFirst({
       where: {
@@ -705,6 +711,7 @@ export default async function ClientJobDetailPage(
         take: 30,
       },
       leadNotes: {
+        where: { orgId: scope.orgId },
         select: {
           id: true,
           body: true,
