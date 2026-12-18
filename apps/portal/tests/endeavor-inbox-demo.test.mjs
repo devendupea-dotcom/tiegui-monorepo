@@ -30,3 +30,16 @@ test("the Inbox scopes samples before paging and never gives a sample thread rea
   assert.match(inbox, /!isDemoThread && canManage && canComposeMessages/);
   assert.match(inbox, /isDemoThread \? \(es \? " • Ejemplo" : " • Sample"\)/);
 });
+
+test("project samples match both seed markers in one configured workspace", async () => {
+  const { endeavorSampleProjects } = await import("../lib/endeavor-demo.ts");
+  assert.deepEqual(endeavorSampleProjects("other", ei), {id: {in: []}});
+  assert.deepEqual(endeavorSampleProjects(ei, ""), {id: {in: []}});
+  const filter = endeavorSampleProjects(ei, ei);
+  assert.equal(filter.orgId, ei);
+  assert.equal(filter.OR.length, 3);
+  for (const row of filter.OR) {
+    const stage = row.sourcePath.split("/").at(-1);
+    assert.deepEqual(row.lead.is, {orgId: ei, sourceDetail: "endeavor-demo-flow:" + stage, deletedAt: null});
+  }
+});

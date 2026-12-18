@@ -3119,6 +3119,19 @@ html[data-mobile-mode="1"] .workspace-preferences-trigger > span {
     radial-gradient(ellipse at 88% 0%, var(--workspace-warmth), transparent 62%),
     var(--workspace-glass);
 }
+.invoice-register .invoice-create {
+  margin-block: 12px;
+  min-width: 0;
+}
+.invoice-register .invoice-create summary.btn {
+  display: inline-flex;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.invoice-register .invoice-create summary::-webkit-details-marker {
+  display: none;
+}
 .invoice-register-total {
   display: grid;
   gap: 3px;

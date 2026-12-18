@@ -1,3 +1,4 @@
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import InvoiceContractsPanel from "@/components/invoices/invoice-contracts-panel";
 import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import Link from "next/link";
@@ -56,7 +57,6 @@ import {
   getParam,
   requireAppOrgActor,
   resolveAppScope,
-  withOrgQuery,
 } from "../../_lib/portal-scope";
 import { requireAppPageViewer } from "../../_lib/portal-viewer";
 import InvoicePreview from "../../_components/invoice-preview";
@@ -836,16 +836,12 @@ export default async function InvoiceDetailPage(props: RouteParams) {
     }
   }
 
-  const invoicePath = withOrgQuery(
-    `/app/invoices/${invoice.id}`,
-    scope.orgId,
-    scope.internalUser,
-  );
-  const invoicesPath = withOrgQuery(
-    "/app/invoices",
-    scope.orgId,
-    scope.internalUser,
-  );
+  const context = {
+    orgId: scope.internalUser || viewer.accessibleOrgCount > 1 ? scope.orgId : null,
+    mobile: getParam(searchParams?.mobile) === "1",
+  };
+  const invoicePath = buildWorkspaceHref(`/app/invoices/${invoice.id}`, context);
+  const invoicesPath = buildWorkspaceHref("/app/invoices", context);
   const pdfDownloadPath = `/api/invoices/${invoice.id}/pdf`;
   const pdfPreviewPath = `${pdfDownloadPath}?inline=1`;
   const jobContext = getInvoiceReadJobContext({
@@ -855,17 +851,15 @@ export default async function InvoiceDetailPage(props: RouteParams) {
     sourceJob: invoice.sourceJob,
   });
   const operationalJobPath = jobContext.operationalJobId
-    ? withOrgQuery(
+    ? buildWorkspaceHref(
         `/app/jobs/records/${jobContext.operationalJobId}`,
-        scope.orgId,
-        scope.internalUser,
+        context,
       )
     : null;
   const crmJobPath = jobContext.crmLeadId
-    ? withOrgQuery(
+    ? buildWorkspaceHref(
         `/app/jobs/${jobContext.crmLeadId}?tab=invoice`,
-        scope.orgId,
-        scope.internalUser,
+        context,
       )
     : null;
   const paymentDefault = Number(

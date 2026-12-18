@@ -1,3 +1,4 @@
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { getRequestLocale } from "@/lib/i18n";
 import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import Link from "next/link";
@@ -61,6 +62,8 @@ export default async function BuilderJourneyPage({
   const lead = project.lead?.orgId === project.orgId ? project.lead : null;
   const customer = project.customer?.orgId === project.orgId ? project.customer : null;
   const projectOrgId = project.orgId;
+  const fromDemo = query?.from === "demo" && endeavorDemoProjectName(scope.orgId, project) !== project.projectName;
+  const mobile = query?.mobile === "1";
   const updatesView = getBuyerUpdateView(query?.updates);
   const reviewWhere = getBuyerUpdateWhere(project.id, "review");
   const historyWhere = getBuyerUpdateWhere(project.id, "all");
@@ -82,6 +85,8 @@ export default async function BuilderJourneyPage({
   });
   function updatesHref(view: "all" | "review", page = 1) {
     const search = new URLSearchParams({ updates: view });
+    if (fromDemo) search.set("from", "demo");
+    if (mobile) search.set("mobile", "1");
     if (page > 1) search.set("updatesPage", String(page));
     return withOrgQuery(`${path}?${search}#buyer-updates`, projectOrgId, scopeLinks);
   }
@@ -96,9 +101,11 @@ export default async function BuilderJourneyPage({
       <header className="field-work-hero">
         <Link
           className="fieldboard-link"
-          href={withOrgQuery("/app/builder", project.orgId, scopeLinks)}
+          href={buildWorkspaceHref(fromDemo ? "/app/builder/workboard?view=demo" : "/app/builder", {
+            orgId: scopeLinks ? project.orgId : null, mobile,
+          })}
         >
-          {tr("← Builder workspace", "← Proyectos")}
+          {fromDemo ? tr("← Demo projects", "← Proyectos de ejemplo") : tr("← Builder workspace", "← Proyectos")}
         </Link>
         <h1>{endeavorDemoProjectName(scope.orgId, project)}</h1>
         <p className="muted">

@@ -72,6 +72,7 @@ export default async function HqLayout({
           <details className={styles.tools}>
             <summary>More tools</summary>
             <div className={styles.actions}>
+              <a className={styles.action} href="/contractor-demo">Contractor demo</a>
               <a className={styles.action} href="/hq/messaging">Texting settings</a>
               <a className={styles.action} href="/hq/integrations/google/health">Google Calendar connection</a>
             </div>

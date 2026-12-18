@@ -1,3 +1,5 @@
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
+import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import DisclosureReport from "@/components/reports/disclosure-report";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -329,22 +331,26 @@ async function createStandaloneInvoiceAction(formData: FormData) {
 
   const now = new Date();
   const createdInvoice = await prisma.$transaction(async (tx) => {
-    const existingCustomer = await tx.customer.findFirst({
-      where: {
-        orgId,
-        phoneE164: customerPhone,
-      },
-      select: { id: true },
+    const matches = await tx.customer.findMany({
+      where: { orgId, phoneE164: customerPhone },
+      select: { id: true, name: true, email: true },
+      take: 2,
     });
-    const customer = existingCustomer
-      ? await tx.customer.update({
-          where: { id: existingCustomer.id },
-          data: {
-            name: customerName,
-            email: customerEmail || null,
-          },
-          select: { id: true },
-        })
+    const existing = matches[0];
+    // A draft must never change the recipient on other invoices.
+    if (matches.length > 1 || (existing && (
+      existing.name.trim().toLowerCase() !== customerName.toLowerCase() ||
+      (customerEmail && existing.email && existing.email.trim().toLowerCase() !== customerEmail)
+    ))) return null;
+
+    const customer = existing
+      ? customerEmail && !existing.email
+        ? await tx.customer.update({
+            where: { id: existing.id, orgId },
+            data: { email: customerEmail },
+            select: { id: true },
+          })
+        : existing
       : await tx.customer.create({
           data: {
             orgId,
@@ -394,13 +400,15 @@ async function createStandaloneInvoiceAction(formData: FormData) {
     return invoice;
   });
 
+  if (!createdInvoice) {
+    redirect(appendQuery(returnPath, "error", "invoice-contact"));
+  }
   revalidatePath("/app/invoices");
   redirect(
-    withOrgQuery(
-      `/app/invoices/${createdInvoice.id}?saved=created`,
-      orgId,
-      actor.internalUser || actor.accessibleOrgs.length > 1,
-    ),
+    buildWorkspaceHref(`/app/invoices/${createdInvoice.id}?saved=created`, {
+      orgId: actor.internalUser || actor.accessibleOrgs.length > 1 ? orgId : null,
+      mobile: formData.get("mobile") === "1",
+    }),
   );
 }
 
@@ -419,7 +427,9 @@ export default async function InvoicesPage(props: {
   const aging = getParam(searchParams?.aging).toLowerCase();
   const query = normalizeInvoiceRegisterSearch(getParam(searchParams?.q));
   const requestedPage = getParam(searchParams?.page);
-  const registerCopy = locale.startsWith("es")
+  const mobile = getParam(searchParams?.mobile) === "1";
+  const es = locale.startsWith("es");
+  const registerCopy = es
     ? {
         search: "Buscar facturas",
         placeholder: "Número de factura, cliente o correo",
@@ -864,11 +874,10 @@ export default async function InvoicesPage(props: {
     },
   );
   const visibleRows = rows.map((row) => {
-    const invoiceHref = withOrgQuery(
-      `/app/invoices/${row.id}`,
-      scope.orgId,
-      includeOrgQuery,
-    );
+    const invoiceHref = buildWorkspaceHref(`/app/invoices/${row.id}`, {
+      orgId: includeOrgQuery ? scope.orgId : null,
+      mobile,
+    });
     const pdfPreviewHref = `/api/invoices/${row.id}/pdf?inline=1`;
     const sendHref = `/api/invoices/${row.id}/send`;
     const jobContext = getInvoiceReadJobContext({
@@ -1045,6 +1054,105 @@ export default async function InvoicesPage(props: {
         <p className="fieldboard-kicker">{t("invoices.billingKicker")}</p>
         <h1>{t("invoices.title")}</h1>
         <p className="muted">{t("invoices.subtitle")}</p>
+        {canCreateStandaloneInvoice ? (
+          <details
+            className="invoice-create"
+            key={scope.orgId}
+            open={error === "invoice-create" || error === "invoice-contact"}
+            id="create-invoice"
+          >
+            <summary className="btn primary">
+              {es ? "+ Nueva factura" : "+ New invoice"}
+            </summary>
+            <p className="muted">
+              {scope.orgName} · {es ? "Guarda el borrador para revisarlo antes de enviarlo." : "Save a draft to review before sending."}
+            </p>
+            {error === "invoice-create" ? (
+              <p className="form-status" role="alert">
+                {es ? "Revisa el nombre, teléfono, concepto e importe. El importe debe ser mayor que cero." : "Check the customer name, phone, line item and amount. Enter an amount above zero."}
+              </p>
+            ) : null}
+            {error === "invoice-contact" ? (
+              <p className="form-status" role="alert">
+                {es ? "Revisa este teléfono en Clientes. Usa los datos guardados de un solo cliente." : "Check that phone number in Customers. It must match just one customer with the same name and email."}
+              </p>
+            ) : null}
+            <form
+              action={createStandaloneInvoiceAction}
+              className="filters invoice-create-fields"
+              style={{ marginTop: 16, alignItems: "flex-end" }}
+            >
+              <input type="hidden" name="orgId" value={scope.orgId} />
+              <input type="hidden" name="returnPath" value={mobile ? appendQuery(workspacePath, "mobile", "1") : workspacePath} />
+              {mobile && <input type="hidden" name="mobile" value="1" />}
+              <label>
+                {es ? "Facturar a" : "Bill to"}
+                <input
+                  name="customerName"
+                  placeholder={es ? "Empresa o cliente" : "Organization or customer"}
+                  maxLength={160}
+                  required
+                />
+              </label>
+              <label>
+                {es ? "Correo" : "Email"}
+                <input
+                  name="customerEmail"
+                  type="email"
+                  placeholder="billing@example.com"
+                  maxLength={240}
+                />
+              </label>
+              <label>
+                {es ? "Teléfono" : "Phone"}
+                <input
+                  name="customerPhone"
+                  type="tel"
+                  placeholder="+12065550100"
+                  required
+                />
+              </label>
+              <label>
+                {es ? "Concepto" : "Line item"}
+                <input
+                  name="description"
+                  placeholder={es ? "Servicio o producto" : "Service or product"}
+                  maxLength={240}
+                  required
+                />
+              </label>
+              <label>
+                {es ? "Importe" : "Amount"}
+                <input
+                  name="amount"
+                  inputMode="decimal"
+                  placeholder="500.00"
+                  required
+                />
+              </label>
+              <label>
+                {es ? "Plazo" : "Terms"}
+                <select name="terms" defaultValue="NET_15">
+                  <option value="DUE_ON_RECEIPT">{es ? "Al recibir" : "Due on receipt"}</option>
+                  <option value="NET_7">{es ? "7 días" : "Net 7"}</option>
+                  <option value="NET_15">{es ? "15 días" : "Net 15"}</option>
+                  <option value="NET_30">{es ? "30 días" : "Net 30"}</option>
+                </select>
+              </label>
+              <label>
+                {es ? "Notas" : "Notes"}
+                <input
+                  name="notes"
+                  placeholder={es ? "Nota opcional" : "Optional invoice note"}
+                  maxLength={1000}
+                />
+              </label>
+              <PendingSubmitButton>
+                {es ? "Guardar borrador" : "Save draft"}
+              </PendingSubmitButton>
+            </form>
+          </details>
+        ) : null}
         <div className="invoice-register-total">
           <span>{t("invoices.collections.outstandingLabel")}</span>
           <strong>{formatCurrency(collectionsSummary.outstandingTotal)}</strong>
@@ -1380,12 +1488,6 @@ export default async function InvoicesPage(props: {
             {t("invoices.collections.workerPermissionError")}
           </p>
         ) : null}
-        {error === "invoice-create" ? (
-          <p className="form-status" style={{ marginTop: 10 }}>
-            Check the customer name, phone, line item, and amount before
-            creating the invoice.
-          </p>
-        ) : null}
         {accessibleOrganizations.length > 1 ? (
           <form className="filters" method="get" style={{ marginTop: 16 }}>
             <label>
@@ -1494,103 +1596,22 @@ export default async function InvoicesPage(props: {
       <section className="card invoice-card" id="invoice-list">
         <h2>Invoice register</h2>
         {reviewedInvoiceCandidates.length ? (
-          <aside className="portal-empty-state" aria-label="Invoices to review">
-            <strong>Invoices to review with Cesar</strong>
-            <p>Possible duplicate $0 invoices and a reported QA payment. Verify each before acting. Nothing was voided, refunded, or removed.</p>
+          <details className="invoice-detail-tools">
+            <summary>Review flagged invoices ({reviewedInvoiceCandidates.length})</summary>
+            <p>Check possible duplicate invoices and test payments with the account owner before making changes.</p>
             <ul>
               {reviewedInvoiceCandidates.map((invoice) => (
                 <li key={invoice.id}>
                   <Link href={withOrgQuery(`/app/invoices/${invoice.id}`, scope.orgId, includeOrgQuery)}>
                     {invoice.invoiceNumber}
                   </Link>{": "}
-                  {Number(invoice.total) === 0 ? "$0.00 sent · possible duplicate" : "$205.00 paid · reported QA"}
+                  {Number(invoice.total) === 0 ? "$0.00 sent · possible duplicate" : "$205.00 paid · reported test payment"}
                 </li>
               ))}
             </ul>
-          </aside>
+          </details>
         ) : null}
         <div className="invoice-register-controls">
-          {canCreateStandaloneInvoice ? (
-            <details
-              className="invoice-detail-tools invoice-create"
-              id="create-invoice"
-            >
-              <summary>New invoice</summary>
-              <form
-                action={createStandaloneInvoiceAction}
-                className="filters invoice-create-fields"
-                style={{ marginTop: 16, alignItems: "flex-end" }}
-              >
-                <input type="hidden" name="orgId" value={scope.orgId} />
-                <input type="hidden" name="returnPath" value={workspacePath} />
-                <label>
-                  Bill to
-                  <input
-                    name="customerName"
-                    placeholder="Organization or customer"
-                    maxLength={160}
-                    required
-                  />
-                </label>
-                <label>
-                  Email
-                  <input
-                    name="customerEmail"
-                    type="email"
-                    placeholder="billing@example.com"
-                    maxLength={240}
-                  />
-                </label>
-                <label>
-                  Phone
-                  <input
-                    name="customerPhone"
-                    type="tel"
-                    placeholder="+12065550100"
-                    required
-                  />
-                </label>
-                <label>
-                  Line item
-                  <input
-                    name="description"
-                    placeholder="Patio installation deposit"
-                    maxLength={240}
-                    required
-                  />
-                </label>
-                <label>
-                  Amount
-                  <input
-                    name="amount"
-                    inputMode="decimal"
-                    placeholder="500.00"
-                    required
-                  />
-                </label>
-                <label>
-                  Terms
-                  <select name="terms" defaultValue="NET_15">
-                    <option value="DUE_ON_RECEIPT">Due on receipt</option>
-                    <option value="NET_7">Net 7</option>
-                    <option value="NET_15">Net 15</option>
-                    <option value="NET_30">Net 30</option>
-                  </select>
-                </label>
-                <label>
-                  Notes
-                  <input
-                    name="notes"
-                    placeholder="Optional invoice note"
-                    maxLength={1000}
-                  />
-                </label>
-                <button className="btn primary" type="submit">
-                  New Invoice
-                </button>
-              </form>
-            </details>
-          ) : null}
           <form
             className="filters invoice-register-filters"
             method="get"

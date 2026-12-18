@@ -1,6 +1,7 @@
 import { isEndeavorTeamConversationEnabled, unseenTeamMessages } from "@/lib/buyer-team-conversation";
 import { getRequestLocale } from "@/lib/i18n";
-import { endeavorDemoProjectName } from "@/lib/endeavor-demo";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
+import { endeavorSampleProjects, endeavorDemoProjectName } from "@/lib/endeavor-demo";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
@@ -15,7 +16,7 @@ import styles from "./workboard.module.css";
 export const dynamic = "force-dynamic";
 const path = "/app/builder/workboard";
 const stages = ["COMPARE_HOMES", "FINANCING_BUDGET", "LAND_FEASIBILITY", "ORDER_DELIVERY", "SETUP_FINISH", "MOVE_IN"] as const;
-const views = ["all", "attention", "buyer_review", "team_unseen", "completed", "any"] as const;
+const views = ["all", "attention", "buyer_review", "team_unseen", "completed", "any", "demo"] as const;
 const pageSize = 18;
 
 async function requireManager(orgId: string) {
@@ -35,6 +36,7 @@ async function saveInternalStep(form: FormData) {
   const raw=form.get("internalNextStep");
   const next=typeof raw==="string"?raw.trim():null;
   const params=new URLSearchParams();
+  if (form.get("mobile") === "1") params.set("mobile", "1");
   const view=String(form.get("view")??"all");
   if (views.some(x=>x===view)) params.set("view",view);
   const stage=String(form.get("stage")??"");
@@ -63,6 +65,8 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
   const scope=await resolveAppScope({nextPath:path,requestedOrgId:getParam(params?.orgId)});
   const actor = await requireManager(scope.orgId);
   const scopeLinks = actor.internalUser || actor.accessibleOrgs.length > 1;
+  const mobile = getParam(params?.mobile) === "1";
+  const link = (url: string) => buildWorkspaceHref(url, { orgId: scopeLinks ? scope.orgId : null, mobile });
   const showTeam = isEndeavorTeamConversationEnabled(scope.orgId);
   const locale = await getRequestLocale();
   const tr = (en: string, es: string) => locale === "es" ? es : en;
@@ -77,8 +81,8 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
   const teamReview = { orgId: scope.orgId, teamMessages: { some: unseenTeamMessages(actor.id) } } as const;
   const where:Prisma.BuyerProjectWhereInput={
     orgId:scope.orgId,
-    ...(view==="buyer_review"?{journeyUpdates: buyerReview.journeyUpdates}:view==="team_unseen"?{teamMessages:teamReview.teamMessages}:view==="completed"?{journeyCompletedAt:{not:null}}:view==="any"?{}:{journeyCompletedAt:null}),
-    ...(view==="attention"?{AND:[needsAttention]}:{}),
+    ...(view==="buyer_review"?{journeyUpdates: buyerReview.journeyUpdates}:view==="team_unseen"?{teamMessages:teamReview.teamMessages}:view==="completed"?{journeyCompletedAt:{not:null}}:view==="demo"?{}:view==="any"?{}:{journeyCompletedAt:null}),
+    ...(view==="demo"?{AND:[endeavorSampleProjects(scope.orgId)]}:view==="attention"?{AND:[needsAttention]}:{}),
     ...(stage?{currentStage:stage}:{}),
     ...(q?{OR:[{buyerName:{contains:q,mode:"insensitive"}},{projectName:{contains:q,mode:"insensitive"}},{buildZip:{startsWith:q}},{selectedHomeTitle:{contains:q,mode:"insensitive"}},{buildCity:{contains:q,mode:"insensitive"}},{email:{contains:q,mode:"insensitive"}}]}:{})
   };
@@ -109,13 +113,13 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
     if (stage) search.set("stage",stage);
     if(q) search.set("q",q);
     if(nextPage>1) search.set("page",String(nextPage));
-    return withOrgQuery(`${path}?${search.toString()}`,scope.orgId,scopeLinks);
+    return link(`${path}?${search.toString()}`);
   }
 
   return (
     <div className={styles.board}>
       <header className={styles.hero} data-workspace-no-fade>
-        <a href={withOrgQuery("/app/builder",scope.orgId,scopeLinks)}>{scope.internalUser ? "← Back Room" : tr("← Projects", "← Proyectos")}</a>
+        <a href={link("/app/builder")}>{scope.internalUser ? "← Back Room" : tr("← Projects", "← Proyectos")}</a>
         <h1>{scope.internalUser ? "Dealer Workboard" : tr("Home projects", "Proyectos de vivienda")}</h1>
         <p>{tr("Track each buyer from home selection to move-in and leave the team a clear next step.", "Sigue cada proyecto desde la selección de la vivienda hasta la mudanza y define el próximo paso.")}</p>
       </header>
@@ -128,14 +132,17 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
             {showTeam && <a className={`btn ${view==="team_unseen"?"primary":"secondary"}`} aria-current={view==="team_unseen"?"page":undefined} href={href("team_unseen")}>{tr("Unseen team messages", "Mensajes del equipo sin ver")} · {teamPending}</a>}
             <a className={`btn ${view==="completed"?"primary":"secondary"}`} aria-current={view==="completed"?"page":undefined} href={href("completed")}>{tr("Completed", "Completados")} · {complete}</a>
             <a className={`btn ${view==="any"?"primary":"secondary"}`} aria-current={view==="any"?"page":undefined} href={href("any")}>{tr("All projects", "Todos los proyectos")}</a>
+            <a className={`btn ${view==="demo"?"primary":"secondary"}`} aria-current={view==="demo"?"page":undefined} href={href("demo")}>{tr("Demo projects", "Proyectos de ejemplo")}</a>
           </nav>
+          {view==="demo" && <p className="muted">{tr("Only sample projects are shown. Changes to these projects are saved.", "Solo se muestran ejemplos. Los cambios se guardan.")}</p>}
           <form action={path} method="get" className={styles.filters}>
             {scopeLinks?<input type="hidden" name="orgId" value={scope.orgId}/>:null}
+            {mobile && <input type="hidden" name="mobile" value="1"/>}
             <input type="hidden" name="view" value={view}/>
             <label>{tr("Find buyer, email, model, city or ZIP", "Buscar por comprador, correo, modelo, ciudad o código postal")}<input name="q" type="search" defaultValue={q} maxLength={100}/></label>
             <label>{tr("Stage", "Etapa")}<select name="stage" defaultValue={stage??""}><option value="">{tr("All stages", "Todas las etapas")}</option>{stages.map(value=><option key={value} value={value}>{formatBuyerProjectStageLabel(value, locale)}</option>)}</select></label>
             <button type="submit" className="btn secondary">{tr("Apply filters", "Aplicar filtros")}</button>
-            {q || stage ? <a className="btn secondary" href={withOrgQuery(`${path}?view=${view}`,scope.orgId,scopeLinks)}>{tr("Clear filters", "Borrar filtros")}</a> : null}
+            {q || stage ? <a className="btn secondary" href={link(`${path}?view=${view}`)}>{tr("Clear filters", "Borrar filtros")}</a> : null}
           </form>
         </div>
         <p className="muted">{total} {total===1?tr("project", "proyecto"):tr("projects", "proyectos")} · {tr("Most recently updated first.", "Más recientes primero.")}</p>
@@ -157,8 +164,8 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
               <header><h2>{endeavorDemoProjectName(scope.orgId, row)}</h2><p className="muted">{row.buyerName} · {formatBuyerProjectStageLabel(row.currentStage, locale)}</p></header>
               <div><strong>{tr("Internal next step", "Próximo paso del equipo")}</strong><p className={styles.step}>{row.internalNextStep||tr("No next step recorded.", "Sin próximo paso.")}</p></div>
               <div className={styles.filters}>
-                <a className="btn secondary" href={withOrgQuery(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "buyer_review" ? "?updates=review#buyer-updates" : view === "team_unseen" ? "?teamView=unseen#team-conversation" : ""}`,scope.orgId,scopeLinks)}>{view === "buyer_review" ? tr("Review buyer update", "Revisar novedad") : view === "team_unseen" ? tr("Open team conversation", "Abrir conversación del equipo") : tr("Open project", "Abrir proyecto")}</a>
-                {lead?<a className="btn secondary" href={withOrgQuery(`/app/jobs/${encodeURIComponent(lead.id)}`,scope.orgId,scopeLinks)}>{tr("Open lead", "Abrir consulta")}</a>:null}
+                <a className="btn secondary" href={link(`/app/builder/projects/${encodeURIComponent(row.id)}${view === "demo" ? "?from=demo" : view === "buyer_review" ? "?updates=review#buyer-updates" : view === "team_unseen" ? "?teamView=unseen#team-conversation" : ""}`)}>{view === "buyer_review" ? tr("Review buyer update", "Revisar novedad") : view === "team_unseen" ? tr("Open team conversation", "Abrir conversación del equipo") : tr("Open project", "Abrir proyecto")}</a>
+                {lead?<a className="btn secondary" href={link(`/app/jobs/${encodeURIComponent(lead.id)}`)}>{tr("Open lead", "Abrir consulta")}</a>:null}
               </div>
               <details className={styles.projectDetails}>
                 <summary>{tr("Project details", "Detalles del proyecto")}</summary>
@@ -180,7 +187,8 @@ export default async function DealerWorkboard({searchParams}: {searchParams?:Pro
                   <input type="hidden" name="orgId" value={scope.orgId}/>
                   <input type="hidden" name="id" value={row.id}/>
                   <input type="hidden" name="updatedAt" value={row.updatedAt.toISOString()}/>
-                  <input type="hidden" name="view" value={view}/><input type="hidden" name="stage" value={stage??""}/><input type="hidden" name="q" value={q}/><input type="hidden" name="page" value={page}/>
+                  {mobile && <input type="hidden" name="mobile" value="1"/>}
+            <input type="hidden" name="view" value={view}/><input type="hidden" name="stage" value={stage??""}/><input type="hidden" name="q" value={q}/><input type="hidden" name="page" value={page}/>
                   <label>{tr("Next step for the team", "Próximo paso del equipo")}<textarea name="internalNextStep" defaultValue={row.internalNextStep??""} rows={3} maxLength={600}/></label>
                   <p className="muted">{tr("Team only. Saving doesn't notify the buyer or change the buyer's journey.", "Solo para el equipo. Guardar no avisa al comprador ni cambia la etapa del proyecto.")}</p>
                   <button className="btn primary" type="submit">{tr("Save next step", "Guardar próximo paso")}</button>

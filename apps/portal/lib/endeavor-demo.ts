@@ -72,3 +72,15 @@ export function endeavorDemoProjectName(
     seedStages.some((stage) => project.sourcePath === `/demo/endeavor-flow/${stage}`);
   return isDemo ? `Demo · ${project.projectName}` : project.projectName;
 }
+
+// Require the matching project and lead markers, even when a real buyer shares a sample name.
+export function endeavorSampleProjects(orgId: string, configured = process.env.ENDEAVOR_ORG_ID): Prisma.BuyerProjectWhereInput {
+  if (!hasEndeavorInboxDemo(orgId, configured)) return { id: { in: [] } };
+  return {
+    orgId,
+    OR: seedStages.map(stage => ({
+      sourcePath: `/demo/endeavor-flow/${stage}`,
+      lead: { is: { orgId, sourceDetail: `endeavor-demo-flow:${stage}`, deletedAt: null } },
+    })),
+  };
+}

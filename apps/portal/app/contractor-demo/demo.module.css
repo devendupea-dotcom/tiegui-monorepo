@@ -1,0 +1,284 @@
+.page {
+  min-height: 100dvh;
+  padding: 0 24px 40px;
+  color: #123444;
+  background:
+    radial-gradient(ellipse at top right, #ceeee9, transparent 58%),
+    linear-gradient(158deg, #f9fbff, #e1edf6);
+  font-size: 16px;
+  line-height: 1.48;
+  color-scheme: light;
+}
+.shell {
+  max-width: 1040px;
+  margin: auto;
+}
+.header,
+.heading,
+.contact,
+.footer,
+.total,
+.trades {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.header,
+.heading,
+.footer,
+.total {
+  justify-content: space-between;
+}
+.header {
+  padding: 24px 0;
+  border-bottom: 1px solid #12344420;
+}
+.header > span:last-child {
+  border-radius: 100px;
+  background: #ffffffba;
+  padding: 7px 14px;
+  font-size: 13px;
+  color: #12645d;
+  font-weight: 650;
+}
+.heading {
+  margin: 32px 0 20px;
+}
+.page :is(h1, h2, p, small, strong, label) {
+  margin: 0;
+  color: inherit;
+}
+.page h1 {
+  font-size: clamp(1.7rem, 4vw, 2.8rem);
+  letter-spacing: -0.045em;
+  line-height: 1.07;
+}
+.page h2 {
+  font-size: 1.45rem;
+  letter-spacing: -0.035em;
+  line-height: 1.17;
+}
+.page button {
+  padding: 10px 16px;
+  min-height: 44px;
+  border: 1px solid #23485825;
+  border-radius: 14px;
+  background: #ffffffcf;
+  color: #103b51;
+  font: inherit;
+  font-weight: 630;
+  cursor: pointer;
+}
+.page button:hover {
+  box-shadow: 0 2px 10px #16476520;
+}
+.page button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.heading button {
+  flex: none;
+}
+.trades {
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.trades button {
+  font-size: 14px;
+  border-radius: 50px;
+}
+.trades button[aria-pressed="true"] {
+  background: #143d53;
+  color: white;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+.grid > article {
+  min-width: 0;
+  padding: 26px;
+  border-radius: 25px;
+  background: #ffffffea;
+  box-shadow:
+    0 16px 52px #143d5310,
+    0 1px 4px #143d5310;
+  border: 1px solid white;
+}
+.contact {
+  padding-bottom: 17px;
+  border-bottom: 1px solid #12344415;
+}
+.contact h2 {
+  font-size: 1.2rem;
+}
+.page small,
+.footer,
+.panel p {
+  color: #496477;
+}
+.page small {
+  font-size: 14px;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 48px;
+  height: 48px;
+  font-weight: 700;
+  color: #106460;
+  background: #d7f3eb;
+}
+.chat,
+.panel {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.call {
+  justify-self: center;
+  padding-top: 15px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #9b4422;
+}
+.chat > div {
+  padding: 12px 16px;
+  max-width: 85%;
+  overflow-wrap: anywhere;
+}
+.out {
+  justify-self: end;
+  background: linear-gradient(135deg, #136392, #095479);
+  color: white;
+  border-radius: 20px 20px 5px 20px;
+}
+.out small {
+  display: block;
+  font-size: 12px;
+  font-weight: 620;
+  color: #c2f3ff;
+  margin-bottom: 4px;
+}
+.received {
+  justify-self: start;
+  background: #edf2f7;
+  border-radius: 20px 20px 20px 5px;
+}
+.steps,
+.fields {
+  display: flex;
+  gap: 8px;
+}
+.steps span,
+.fields label {
+  flex: 1;
+  min-width: 0;
+}
+.steps span {
+  font-size: 13px;
+  color: #516c79;
+  border-top: 4px solid #dce7ee;
+  padding-top: 6px;
+}
+.steps [data-active="true"] {
+  border-color: #128074;
+  color: #006454;
+  font-weight: 700;
+}
+.panel label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.panel :is(textarea, select, input) {
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.4;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  color: #123444;
+  background: #f6fafd;
+  border: 1px solid #c3d4dc;
+  border-radius: 12px;
+}
+.page .primary {
+  background: #076d65;
+  color: white;
+  min-height: 50px;
+}
+.total {
+  flex-wrap: wrap;
+  border-top: 1px solid #d5e0e9;
+  padding-top: 12px;
+}
+.total strong {
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.footer {
+  flex-wrap: wrap;
+  padding: 20px 0;
+  font-size: 14px;
+}
+.footer a {
+  font-weight: 650;
+  text-decoration: underline;
+  color: #095479;
+  padding: 10px 0;
+}
+@media (max-width: 740px) {
+  .page {
+    padding: 0 12px 30px;
+  }
+  .header {
+    padding: 12px 0;
+  }
+  .header > span:last-child {
+    font-size: 12px;
+    padding: 5px 9px;
+  }
+  .heading {
+    margin: 18px 0 14px;
+  }
+  .heading button {
+    font-size: 14px;
+    padding: 8px;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .grid > article {
+    padding: 16px;
+    border-radius: 19px;
+  }
+  .chat {
+    gap: 9px;
+    font-size: 15px;
+  }
+  .chat > div {
+    max-width: 92%;
+    padding: 10px 13px;
+  }
+  .trades {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+  .trades button {
+    font-size: 13px;
+    line-height: 1.2;
+    padding: 7px 3px;
+    border-radius: 12px;
+    min-height: 48px;
+  }
+}
