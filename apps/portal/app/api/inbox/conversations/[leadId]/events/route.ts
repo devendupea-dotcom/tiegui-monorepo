@@ -1,3 +1,4 @@
+import { failedSampleNudge } from "@/lib/contractor-practice";
 import { isEndeavorInboxDemo } from "@/lib/endeavor-demo";
 import { inboxServerError } from "@/lib/inbox-api-error";
 import { resolveInboxDeliveryStatus } from "@/lib/inbox-delivery-status";
@@ -341,7 +342,7 @@ export async function GET(req: Request, props: RouteContext) {
     const limit = Math.max(20, Math.min(240, requestedLimit));
 
     const communicationEventsDesc = await prisma.communicationEvent.findMany({
-      where: { orgId: lead.orgId, leadId: lead.id },
+      where: { orgId: lead.orgId, leadId: lead.id, NOT:{message:{is:failedSampleNudge}} },
       select: {
         id: true,
         type: true,
@@ -382,6 +383,7 @@ export async function GET(req: Request, props: RouteContext) {
           where: {
             orgId: lead.orgId,
             leadId: lead.id,
+            NOT: failedSampleNudge,
             ...(communicationMessageIds.length > 0
               ? {
                   id: {
@@ -438,6 +440,7 @@ export async function GET(req: Request, props: RouteContext) {
             leadId: lead.id,
             direction: "OUTBOUND",
             status: "FAILED",
+            NOT: failedSampleNudge,
           },
         }),
       ]);

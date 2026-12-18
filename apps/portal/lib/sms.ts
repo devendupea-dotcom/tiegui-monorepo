@@ -1,3 +1,4 @@
+import { practiceWorkspace } from "@/lib/contractor-practice";
 import type { MessageStatus } from "@prisma/client";
 import { normalizeEnvValue } from "./env";
 import { prisma } from "@/lib/prisma";
@@ -106,8 +107,14 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
 
   const messagingMode = await prisma.organization.findUnique({
     where: { id: input.orgId },
-    select: { package: true, messagingLaunchMode: true },
+    select: { package: true, messagingLaunchMode: true, licenseNumber:true, email:true },
   });
+  if (messagingMode?.licenseNumber === practiceWorkspace.licenseNumber && messagingMode.email === practiceWorkspace.email) {
+    return {
+      providerMessageSid:null, status:"FAILED", resolvedFromNumberE164:null,
+      suppressed:true, notice:"This sample account does not send real texts.",
+    };
+  }
   const packageEntitlements = getPackageEntitlements(messagingMode?.package);
 
   if (

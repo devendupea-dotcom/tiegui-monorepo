@@ -95,6 +95,8 @@ async function handleGhostBusterCron(req: Request) {
     const organizations = await prisma.organization.findMany({
       where: {
         ghostBustingEnabled: true,
+        messagingLaunchMode: "LIVE_SMS",
+        twilioConfig: { is: { status: "ACTIVE" } },
       },
       select: {
         id: true,

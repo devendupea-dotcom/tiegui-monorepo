@@ -54,6 +54,8 @@ test("pagination never loads more than 30 customers per request", () => {
 test("customer detail reads only within the resolved workspace and checks the viewer first", async () => {
   const calls=[];
   const view=load("app/app/customers/[customerId]/page.tsx",{
+    "./profile.module.css":{default:{}},
+    "@/lib/contractor-practice":{failedSampleNudge:{}},
     "next/link":{default:"link"},
     "next/navigation":{notFound:()=>{throw Error("not found");}},
     "react/jsx-runtime":{},

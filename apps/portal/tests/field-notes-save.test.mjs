@@ -62,9 +62,24 @@ function harness({
       },
     },
     lead: {
+      findFirst: async ({ where }) => {
+        assert.equal(transaction, true);
+        assert.equal(where.orgId, "org-1");
+        assert.equal(where.deletedAt, null);
+        assert.equal(where.customer.orgId, where.orgId);
+        assert.equal(where.customer.phoneE164, where.phoneE164);
+        assert.equal(where.customer.name, "Sample Customer");
+        return where.id === "linked"
+          ? { id: "linked", orgId: where.orgId, customerId: "customer-1" }
+          : null;
+      },
       create: async (input) => {
         write("lead", input.data);
-        return { id: "lead-1", orgId: "org-1", customerId: input.data.customerId };
+        return {
+          id: "lead-1",
+          orgId: "org-1",
+          customerId: input.data.customerId,
+        };
       },
       update: async (input) => {
         write("leadStats", input.data);
@@ -104,6 +119,9 @@ function harness({
     normalizeE164: (value) => (value === "2535550123" ? "+12535550123" : null),
     requireAppApiActor: async () => ({ id: "actor-1", internalUser: internal }),
     resolveActorOrgId: async () => "org-1",
+    assertCanMutateLeadJob: async () => {
+      if (denied) throw new AppApiError("Forbidden", 403);
+    },
     assertCanCreateOrganicLead: async () => {},
     assertOrgWriteAccess: () => {
       if (denied) throw new AppApiError("Forbidden", 403);
@@ -146,6 +164,7 @@ function harness({
       quote = "4850",
       phone = "2535550123",
       key = "scan-1",
+      linkedLeadId,
     } = {}) {
       return exports.POST(
         new Request("https://example.test/api/ai/field-notes/save", {
@@ -156,6 +175,7 @@ function harness({
           },
           body: JSON.stringify({
             mode,
+            linkedLeadId,
             phone,
             data: {
               customer_name: "Sample Customer",
@@ -239,7 +259,10 @@ test("one matching customer is reused instead of being duplicated", async () => 
   const response = await h.save({ mode: "lead" });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).customerId, "known-customer");
-  assert.equal(h.writes.some((row) => row.type === "customer"), false);
+  assert.equal(
+    h.writes.some((row) => row.type === "customer"),
+    false,
+  );
 });
 test("internal estimate redirects preserve organization context", async () => {
   assert.equal(
@@ -269,4 +292,39 @@ test("quote parsing retains all digits and cents and rejects ambiguous amounts",
     "99999999999999999999",
   ])
     assert.equal(notes.parseQuoteAmountToCents(input), null);
+});
+
+test("a scan from a profile attaches notes and an estimate without creating a second lead", async () => {
+  const h = harness();
+  const first = await h.save({ linkedLeadId: "linked" });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).leadId, "linked");
+  const count = h.writes.length;
+  assert.equal((await h.save({ linkedLeadId: "linked" })).status, 200);
+  assert.equal(h.writes.length, count);
+  assert.ok(!h.writes.some((x) => ["lead", "customer"].includes(x.type)));
+  assert.equal(h.writes.find((x) => x.type === "note").data.leadId, "linked");
+  assert.equal(
+    h.writes.find((x) => x.type === "estimate").data.leadId,
+    "linked",
+  );
+  assert.equal(
+    h.writes.find((x) => x.type === "leadStats").data.estimateCount.increment,
+    1,
+  );
+});
+test("a forbidden, stale or cross-workspace lead cannot become a new lead through scanning", async () => {
+  for (const [linkedLeadId, denied, expected] of [
+    ["other", false, 422],
+    ["linked", true, 403],
+    ["", false, 400],
+  ]) {
+    const h = harness({ denied });
+    assert.equal(
+      (await h.save({ linkedLeadId, mode: "lead" })).status,
+      expected,
+    );
+    assert.equal(h.writes.length, 0);
+  }
+  assert.equal((await harness().save({ quote: "999999999" })).status, 422);
 });

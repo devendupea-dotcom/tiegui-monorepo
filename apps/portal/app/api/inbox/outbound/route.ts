@@ -1,3 +1,4 @@
+import { failedSampleNudge } from "@/lib/contractor-practice";
 import { encodeInboxPageBoundary, escapeInboxLike, inboxIdentityFilter, normalizeInboxListQuery, parseInboxPageBoundary } from "@/lib/inbox-conversation-page";
 import { endeavorInboxDemoWhere } from "@/lib/endeavor-demo";
 import { inboxServerError } from "@/lib/inbox-api-error";
@@ -55,6 +56,7 @@ export async function GET(req: Request) {
       where: {
         orgId,
         direction: "OUTBOUND",
+        NOT: failedSampleNudge,
         lead: {
           orgId,
           deletedAt: null,

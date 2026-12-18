@@ -1,5 +1,6 @@
 "use client";
 
+import { isPracticeNumber, sampleReply } from "@/lib/contractor-practice";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 
 import Link from "next/link";
@@ -95,6 +96,7 @@ type UnifiedInboxProps = {
   messagingReadinessCode: TwilioMessagingReadinessCode;
   canComposeMessages: boolean;
   smsDisabledForWorkspace: boolean;
+  practice?: boolean;
   showDemo: boolean;
   initialLeadId?: string | null;
   initialOpenContextEditor?: boolean;
@@ -585,13 +587,16 @@ export default function UnifiedInbox({
   messagingReadinessCode,
   canComposeMessages,
   smsDisabledForWorkspace,
+  practice = false,
   showDemo,
   initialLeadId = null,
   initialOpenContextEditor = false,
 }: UnifiedInboxProps) {
   const locale = useLocale();
   const copy = getInboxCopy(locale);
-  const composerNotice = smsDisabledForWorkspace
+  const composerNotice = practice
+    ? (locale.startsWith("es") ? "Conversación de práctica. No se envían mensajes reales." : "Practice conversation. Replies stay in this tab. No SMS is sent.")
+    : smsDisabledForWorkspace
     ? (locale.startsWith("es") ? "Este espacio no tiene SMS activado." : "Texting isn’t enabled for this workspace.")
     : getMessagingComposerNotice(locale, messagingReadinessCode);
   const workspaceMessagingNotice = smsDisabledForWorkspace ? (composerNotice ?? "") : getMessagingWorkspaceNotice(
@@ -646,7 +651,7 @@ export default function UnifiedInbox({
   const [loadedThread, setLoadedThread] = useState<{ key: string; lead: InboxLeadContext | null; events: TimelineEvent[] } | null>(null);
   const leadContext = loadedThread?.key === threadKey ? loadedThread.lead : null;
   const isDemoThread = leadContext?.isDemo === true || conversations.some(row => row.leadId === selectedLeadId && row.isDemo);
-  const canSendInThread = Boolean(leadContext && !isDemoThread && canManage && canComposeMessages);
+  const canSendInThread = Boolean(leadContext && (!practice || isPracticeNumber(leadContext.phoneE164)) && !isDemoThread && canManage && canComposeMessages);
   const demoLabel = es ? "Ejemplo" : "Demo";
   const serverEvents = loadedThread?.key === threadKey ? loadedThread.events : [];
   function setLeadContext(lead: InboxLeadContext | null) {
@@ -666,6 +671,21 @@ export default function UnifiedInbox({
   function setPendingEvents(change: (current: TimelineEvent[]) => TimelineEvent[]) {
     setPendingByThread(current => ({ ...current, [threadKey]: change(current[threadKey] || []) }));
   }
+  const practiceKey = "tiegui:practice:" + threadKey;
+  useEffect(() => {
+    if (!practice || !selectedLeadId) return;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(practiceKey) || "[]");
+      if (!Array.isArray(stored) || !stored.length) return;
+      const history = stored.slice(-40).filter((event) =>
+        event?.leadId === selectedLeadId && event.type === "message" &&
+        typeof event.id === "string" && event.id.startsWith("sample-") &&
+        typeof event.body === "string" && Number.isFinite(Date.parse(event.createdAt)));
+      setPendingByThread(current => ({ ...current, [threadKey]: history }));
+    } catch {
+      // Session storage may be disabled. In-memory practice still works.
+    }
+  }, [practice, practiceKey, selectedLeadId, threadKey]);
   const { draft, setDraft, sending, status: sendStatus, beginSend, finishSend } = useInboxComposer(threadKey);
   const [showContextDrawer, setShowContextDrawer] = useState(false);
 
@@ -1167,6 +1187,28 @@ export default function UnifiedInbox({
     const attempt = beginSend(createClientMutationId);
     if (!attempt) return;
     const { body, idempotencyKey } = attempt;
+    if (practice) {
+      // Resolve locally before entering the delivery flow, including on storage errors.
+      const date = Date.now();
+      const outbound: TimelineEvent = {
+        id:"sample-out-"+idempotencyKey, type:"message", channel:"sms", leadId:selectedLeadId,
+        body, direction:"outbound", createdAt:new Date(date).toISOString(),
+      };
+      const reply: TimelineEvent = {
+        ...outbound,id:"sample-in-"+idempotencyKey, body:sampleReply(body),
+        direction:"inbound",createdAt:new Date(date+1).toISOString(),
+      };
+      const history = [...pendingEvents,outbound,reply].slice(-40);
+      try {
+        sessionStorage.setItem(practiceKey, JSON.stringify(history));
+      } catch { /* In-memory only. */ }
+      shouldStickThreadToBottomRef.current = true;
+      setPendingEvents(() => history);
+      setConversations(current => current.map(row => row.leadId === selectedLeadId ?
+        {...row,lastEventAt:reply.createdAt,lastSnippet:reply.body || row.lastSnippet,unreadCount:0} : row));
+      finishSend(attempt, locale.startsWith("es") ? "Respuesta simulada." : "Simulated reply. No SMS was sent.", true);
+      return;
+    }
     const optimisticId = `temp-${idempotencyKey}`;
     const now = new Date().toISOString();
     const optimisticEvent: TimelineEvent = {
@@ -1745,7 +1787,7 @@ export default function UnifiedInbox({
                 <div className="thread-header-copy">
                   <strong>{leadTitle || copy.thread}</strong>
                   <span className="muted">{isDemoThread ? (es ? "Conversación de ejemplo" : "Sample conversation") : leadContext?.phoneE164 || ""}</span>
-                  {!isDemoThread && selectedFollowUp && <span role="status">{followUpLabel(selectedFollowUp.status)}</span>}
+                  {!practice && !isDemoThread && selectedFollowUp && <span role="status">{followUpLabel(selectedFollowUp.status)}</span>}
                   {followUpError && <span role="alert">{followUpError}</span>}
                 </div>
 
@@ -1763,14 +1805,18 @@ export default function UnifiedInbox({
                       {es ? "Ir a lo más reciente" : "Jump to latest"}
                     </button>
                   ) : null}
-                  {!isDemoThread && canManage && selectedFollowUp?.throughAt && (
+                  {!practice && !isDemoThread && canManage && selectedFollowUp?.throughAt && (
                     <button type="button" className="btn secondary" disabled={updatingFollowUp} onClick={updateFollowUp}>
                       {updatingFollowUp ? "…" : selectedFollowUp.status === "handled"
                         ? (locale.startsWith("es") ? "Deshacer" : "Undo handled")
                         : (locale.startsWith("es") ? "Marcar resuelto" : "Mark handled")}
                     </button>
                   )}
-                  {!isDemoThread && leadContext?.phoneE164 ? (
+                  {leadContext?.customer?.id && practice ? (
+                    <Link className="btn secondary" href={withOrgQuery("/app/customers/"+leadContext.customer.id)}>
+                      {es ? "Perfil" : "Profile"}
+                    </Link>
+                  ) : !practice && !isDemoThread && leadContext?.phoneE164 ? (
                     <a
                       className="btn secondary"
                       href={`tel:${leadContext.phoneE164}`}
@@ -1844,7 +1890,7 @@ export default function UnifiedInbox({
                         locale,
                       );
                       const statusLabel =
-                        isDemoThread ? (es ? " • Ejemplo" : " • Sample") : !inbound && event.status
+                        practice || isDemoThread ? (es ? " • Ejemplo" : " • Sample") : !inbound && event.status
                           ? ` • ${formatSmsStatus(event.status, locale)}`
                           : "";
 
@@ -1957,7 +2003,7 @@ export default function UnifiedInbox({
                       !canComposeMessages
                     }
                   >
-                    {messagingReadinessCode === "SEND_DISABLED"
+                    {practice ? (sending ? (es ? "Guardando…" : "Saving…") : (es ? "Simular respuesta" : "Simulate reply")) : messagingReadinessCode === "SEND_DISABLED"
                       ? (sending ? (locale.startsWith("es") ? "Guardando…" : "Saving…") : (locale.startsWith("es") ? "Guardar sin enviar" : "Save without sending"))
                       : (sending ? (locale.startsWith("es") ? "Enviando…" : "Sending…") : copy.send)}
                   </button>

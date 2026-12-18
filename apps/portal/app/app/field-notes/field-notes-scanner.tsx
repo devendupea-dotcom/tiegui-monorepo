@@ -11,7 +11,13 @@ import type {
 } from "@/lib/field-notes";
 import { createEmptyParsedFieldNotes } from "@/lib/field-notes";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
-import { validateImageUpload } from "@/lib/image-upload-validation";
+import {
+  isScanPhoto,
+  prepareScanPhoto,
+  readPrintedPhoto,
+} from "@/lib/scan-photo";
+import { parsePrintedNotes, lineTotalCents } from "@/lib/printed-field-notes";
+import { sampleNote } from "./sample-note";
 import { isDefinitiveFieldNoteSaveRejection } from "./save-recovery";
 import styles from "./photo-notes.module.css";
 
@@ -20,6 +26,16 @@ type FieldNotesScannerProps = {
   orgName: string;
   internalUser: boolean;
   mobile: boolean;
+  linked: {
+    leadId: string;
+    id: string;
+    name: string;
+    phoneE164: string;
+    email: string | null;
+    addressLine: string | null;
+  } | null;
+  practice: boolean;
+  cloud: boolean;
 };
 
 type ParseResponse = {
@@ -36,50 +52,6 @@ type SaveResponse = {
   saveMode?: "lead" | "estimate";
   error?: string;
 } | null;
-
-const scanUploadLimit = 4 * 1024 * 1024;
-const scanSourceLimit = 25 * 1024 * 1024;
-
-async function prepareScanPhoto(file: File): Promise<File> {
-  if (
-    file.size <= scanUploadLimit &&
-    !validateImageUpload(file, "field-notes")
-  ) {
-    return file;
-  }
-
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new window.Image();
-    image.src = url;
-    await image.decode();
-    const longestSide = Math.max(image.naturalWidth, image.naturalHeight);
-    const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d");
-    if (!longestSide || !context) throw new Error("Cannot decode photo");
-
-    for (const { maxSide, quality } of [
-      { maxSide: 2560, quality: 0.9 },
-      { maxSide: 2048, quality: 0.82 },
-    ]) {
-      const scale = Math.min(1, maxSide / longestSide);
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      context.fillStyle = "#fff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const result = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", quality),
-      );
-      if (result && result.size <= scanUploadLimit) {
-        return new File([result], "field-notes.jpg", { type: "image/jpeg" });
-      }
-    }
-    throw new Error("Cannot resize photo");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 function createEmptyMeasurement(): FieldNoteMeasurement {
   return {
@@ -322,6 +294,9 @@ export default function FieldNotesScanner({
   orgName,
   internalUser,
   mobile,
+  linked,
+  practice,
+  cloud,
 }: FieldNotesScannerProps) {
   const locale = useLocale();
   const copy = useMemo(() => getFieldNotesCopy(locale), [locale]);
@@ -338,7 +313,11 @@ export default function FieldNotesScanner({
   >(null);
   const requestLock = useRef(false);
   const scanController = useRef<AbortController | null>(null);
-  const saveAttempt = useRef<{ body: string; key: string; mode: "lead" | "estimate" } | null>(null);
+  const saveAttempt = useRef<{
+    body: string;
+    key: string;
+    mode: "lead" | "estimate";
+  } | null>(null);
   const recoveryRef = useRef<HTMLHeadingElement>(null);
   const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -346,8 +325,10 @@ export default function FieldNotesScanner({
   const [parseError, setParseError] = useState<string | null>(null);
   const [parsedData, setParsedData] = useState<ParsedFieldNotes | null>(null);
 
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState(linked?.phoneE164 || "");
+  const [email, setEmail] = useState(linked?.email || "");
+  const [sample, setSample] = useState(false);
+  const [scanHint, setScanHint] = useState("");
   const [savingMode, setSavingMode] = useState<"lead" | "estimate" | null>(
     null,
   );
@@ -380,15 +361,12 @@ export default function FieldNotesScanner({
     [],
   );
 
-  function selectFile(file: File | null) {
+  function selectFile(file: File | null, isSample = false) {
     if (requestLock.current) return;
     resetParsedState();
-    const issue =
-      file &&
-      (!file.size ||
-        file.size > scanSourceLimit ||
-        (!/^(image\/(jpeg|png|webp|heic|heif))$/i.test(file.type) &&
-          !(!file.type && /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name))));
+    setSample(isSample);
+    setScanHint("");
+    const issue = file && !isScanPhoto(file);
     if (issue) {
       setSelectedFile(null);
       setParseError(
@@ -422,8 +400,10 @@ export default function FieldNotesScanner({
   function startOver() {
     if (requestLock.current) return;
     setSelectedFile(null);
-    setPhone("");
-    setEmail("");
+    setPhone(linked?.phoneE164 || "");
+    setEmail(linked?.email || "");
+    setSample(false);
+    setScanHint("");
     resetParsedState();
     setFocusTarget("start");
   }
@@ -530,7 +510,22 @@ export default function FieldNotesScanner({
     });
   }
 
-  async function handleAnalyze() {
+  function review(data: ParsedFieldNotes, hint = "") {
+    setScanHint(hint);
+    setParsedData(
+      linked
+        ? {
+            ...data,
+            customer_name: linked.name,
+            site_address: data.site_address || linked.addressLine || "",
+          }
+        : data,
+    );
+    setParseError(null);
+    setFocusTarget("review");
+  }
+
+  async function handleAnalyze(local = sample || !cloud) {
     if (requestLock.current) return;
     if (!selectedFile) {
       setParseError(copy.errors.chooseFile);
@@ -550,6 +545,46 @@ export default function FieldNotesScanner({
     resetSaveState();
 
     try {
+      if (local) {
+        const text = await readPrintedPhoto(
+          selectedFile,
+          controller.signal,
+        ).catch(() => {
+          throw new Error(
+            spanish
+              ? "Prueba una foto JPG o escribe los detalles."
+              : "Try a JPG photo or enter the details below.",
+          );
+        });
+        controller.signal.throwIfAborted();
+        if (!/[a-zA-Z]{3}/.test(text))
+          throw new Error(
+            spanish
+              ? "No se pudo leer. Prueba otra foto."
+              : "No clear text found. Try a brighter, closer photo or enter the details.",
+          );
+        const { data, quantity, unit, rate } = parsePrintedNotes(text);
+        const total =
+          rate && quantity
+            ? lineTotalCents(quantity, (rate / 100).toFixed(2))
+            : null;
+        if (total) data.quote_amount = (total / 100).toFixed(2);
+        review(
+          data,
+          total && rate
+            ? quantity +
+                " " +
+                unit +
+                " × $" +
+                (rate / 100).toFixed(2) +
+                " = $" +
+                (total / 100).toFixed(2)
+            : spanish
+              ? "Comprueba el texto y los precios."
+              : "Check the printed text and prices before saving.",
+        );
+        return;
+      }
       const photo = await prepareScanPhoto(selectedFile).catch(() => {
         throw new Error(
           spanish
@@ -575,8 +610,7 @@ export default function FieldNotesScanner({
         throw new Error(payload?.error || copy.errors.analyze);
       }
 
-      setParsedData(payload.data);
-      setFocusTarget("review");
+      review(payload.data);
     } catch (error) {
       if (controller.signal.aborted && !timedOut) {
         setFocusTarget(parsedData ? "review" : "photo");
@@ -601,28 +635,40 @@ export default function FieldNotesScanner({
   }
 
   async function handleSave(mode: "lead" | "estimate", recover = false) {
-    if (requestLock.current || savedLeadId || saveUnconfirmed !== recover) return;
-    if (!recover && saveFormRef.current && !saveFormRef.current.reportValidity()) return;
+    if (requestLock.current || savedLeadId || saveUnconfirmed !== recover)
+      return;
+    if (
+      !recover &&
+      saveFormRef.current &&
+      !saveFormRef.current.reportValidity()
+    )
+      return;
     if (!parsedData) {
       setSaveError(copy.errors.saveBeforeScan);
       return;
     }
     const priorAttempt = saveAttempt.current;
     if (recover && !priorAttempt) return;
-    const body = recover && priorAttempt ? priorAttempt.body : JSON.stringify({
-      orgId,
-      mode,
-      phone,
-      email,
-      data: parsedData,
-    });
+    const body =
+      recover && priorAttempt
+        ? priorAttempt.body
+        : JSON.stringify({
+            orgId,
+            mode,
+            linkedLeadId: linked?.leadId,
+            phone,
+            email,
+            data: parsedData,
+          });
     if (saveAttempt.current?.body !== body) {
       saveAttempt.current = {
         body,
         mode,
-        key: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : `scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+        key:
+          typeof crypto !== "undefined" &&
+          typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
       };
     }
     const attempt = saveAttempt.current;
@@ -644,7 +690,11 @@ export default function FieldNotesScanner({
         body: attempt.body,
       });
       const payload = (await response.json().catch(() => null)) as SaveResponse;
-      if (!response.ok && payload?.ok === false && isDefinitiveFieldNoteSaveRejection(response.status)) {
+      if (
+        !response.ok &&
+        payload?.ok === false &&
+        isDefinitiveFieldNoteSaveRejection(response.status)
+      ) {
         // A rejection on retry does not prove the earlier unconfirmed request failed.
         if (recover && response.status !== 422 && response.status !== 400) {
           setSaveError(payload.error || copy.errors.saveReviewed);
@@ -655,13 +705,20 @@ export default function FieldNotesScanner({
         setFocusTarget("review");
         return;
       }
-      if (!response.ok || !payload?.ok || !payload.leadId || !payload.redirectTo ||
-          (attempt.mode === "estimate" && !payload.estimateId)) {
+      if (
+        !response.ok ||
+        !payload?.ok ||
+        !payload.leadId ||
+        !payload.redirectTo ||
+        (attempt.mode === "estimate" && !payload.estimateId)
+      ) {
         throw new Error("Unconfirmed save");
       }
       setSaveUnconfirmed(false);
       setSavedLeadId(payload.leadId);
-      setSavedRedirectTo(buildWorkspaceHref(payload.redirectTo, { orgId, mobile }));
+      setSavedRedirectTo(
+        buildWorkspaceHref(payload.redirectTo, { orgId, mobile }),
+      );
       setSavedMode(payload.saveMode || attempt.mode);
       setFocusTarget("result");
     } catch {
@@ -681,12 +738,29 @@ export default function FieldNotesScanner({
           <span className={styles.dot} aria-hidden="true" />
           {spanish ? "HERRAMIENTAS DE OBRA" : "FIELD TOOLS"}
         </div>
+        {linked && (
+          <Link
+            className={styles.quiet}
+            href={buildWorkspaceHref("/app/customers/" + linked.id, {
+              orgId,
+              mobile,
+            })}
+          >
+            ← {linked.name}
+          </Link>
+        )}
         <h1>{spanish ? "Notas de obra" : "Photo notes"}</h1>
         <p>
           {spanish
             ? "Convierte una foto en un lead o un estimado."
             : "Turn a photo of your notes into a lead or estimate."}
         </p>
+        {linked && (
+          <strong>
+            {spanish ? "Se guardará en " : "Saving to "}
+            {linked.name}
+          </strong>
+        )}
         {internalUser ? <p className={styles.workspace}>{orgName}</p> : null}
       </header>
 
@@ -766,6 +840,17 @@ export default function FieldNotesScanner({
                   unoptimized
                 />
               ) : null}
+              {cloud && !sample && (
+                <button
+                  className={styles.secondary}
+                  type="button"
+                  onClick={() => void handleAnalyze(true)}
+                >
+                  {spanish
+                    ? "Leer texto impreso en el dispositivo"
+                    : "Read printed notes on device"}
+                </button>
+              )}
               <p className={styles.fileName}>{selectedFile.name}</p>
               <div className={styles.actions}>
                 <button
@@ -774,7 +859,13 @@ export default function FieldNotesScanner({
                   type="button"
                   onClick={() => void handleAnalyze()}
                 >
-                  {spanish ? "Leer notas" : "Read notes"}
+                  {sample || !cloud
+                    ? spanish
+                      ? "Leer texto impreso"
+                      : "Read printed notes"
+                    : spanish
+                      ? "Leer notas"
+                      : "Read notes"}
                 </button>
                 <button
                   className={styles.quiet}
@@ -829,6 +920,19 @@ export default function FieldNotesScanner({
                   {spanish ? "Elegir foto" : "Choose photo"}
                 </button>
               </div>
+              {practice && (
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  onClick={() =>
+                    void sampleNote()
+                      .then((file) => selectFile(file, true))
+                      .catch(() => setParseError(copy.errors.chooseFile))
+                  }
+                >
+                  {spanish ? "Usar nota de ejemplo" : "Use Elena’s site note"}
+                </button>
+              )}
               <p className={styles.hint}>
                 {spanish
                   ? "También puedes arrastrar una foto aquí. Hasta 25 MB."
@@ -836,11 +940,23 @@ export default function FieldNotesScanner({
               </p>
             </>
           )}
+          {!processing && selectedFile && (
+            <button
+              type="button"
+              className={styles.quiet}
+              onClick={() => review(createEmptyParsedFieldNotes())}
+            >
+              {spanish ? "Escribir detalles" : "Enter details by hand"}
+            </button>
+          )}
         </section>
       ) : null}
 
       {saveUnconfirmed && !savedLeadId ? (
-        <section className={styles.surface} aria-labelledby="field-note-save-recovery">
+        <section
+          className={styles.surface}
+          aria-labelledby="field-note-save-recovery"
+        >
           <h2 id="field-note-save-recovery" ref={recoveryRef} tabIndex={-1}>
             {spanish ? "Guardado sin confirmar" : "Save not confirmed"}
           </h2>
@@ -849,12 +965,27 @@ export default function FieldNotesScanner({
               ? "Es posible que ya se haya guardado. Comprueba la solicitud original antes de iniciar otra."
               : "This may already be saved. Check the original request before starting a new one."}
           </p>
-          {saveError ? <p role="alert" className={styles.error}>{saveError}</p> : null}
-          <button className={styles.primary} type="button" disabled={Boolean(savingMode)}
-            onClick={() => { if (saveAttempt.current) void handleSave(saveAttempt.current.mode, true); }}>
+          {saveError ? (
+            <p role="alert" className={styles.error}>
+              {saveError}
+            </p>
+          ) : null}
+          <button
+            className={styles.primary}
+            type="button"
+            disabled={Boolean(savingMode)}
+            onClick={() => {
+              if (saveAttempt.current)
+                void handleSave(saveAttempt.current.mode, true);
+            }}
+          >
             {savingMode
-              ? (spanish ? "Comprobando…" : "Checking…")
-              : (spanish ? "Comprobar guardado" : "Check original save")}
+              ? spanish
+                ? "Comprobando…"
+                : "Checking…"
+              : spanish
+                ? "Comprobar guardado"
+                : "Check original save"}
           </button>
         </section>
       ) : null}
@@ -869,6 +1000,7 @@ export default function FieldNotesScanner({
               <span className={styles.eyebrow}>
                 {spanish ? "REVISIÓN" : "REVIEW"}
               </span>
+              {scanHint && <strong>{scanHint}</strong>}
               <h2 ref={reviewRef} tabIndex={-1}>
                 {spanish ? "Revisa tus notas" : "Check your notes"}
               </h2>
@@ -935,6 +1067,7 @@ export default function FieldNotesScanner({
                 <label>
                   {copy.edit.customerName}
                   <input
+                    readOnly={Boolean(linked)}
                     value={parsedData.customer_name}
                     onChange={(event) =>
                       updateParsedField(
@@ -1271,9 +1404,13 @@ export default function FieldNotesScanner({
               </span>
               <h2>{spanish ? "Guarda tus notas" : "Save your notes"}</h2>
               <p>
-                {spanish
-                  ? "Agrega un teléfono. El estimado queda como borrador."
-                  : "Add a phone number. Estimates stay as drafts."}
+                {linked
+                  ? spanish
+                    ? "Se agregará a la ficha existente."
+                    : "This adds notes to the existing lead. Estimates stay as drafts."
+                  : spanish
+                    ? "Agrega un teléfono. El estimado queda como borrador."
+                    : "Add a phone number. Estimates stay as drafts."}
               </p>
             </div>
 
@@ -1289,6 +1426,7 @@ export default function FieldNotesScanner({
                   <input
                     type="tel"
                     autoComplete="tel"
+                    readOnly={Boolean(linked)}
                     value={phone}
                     onChange={(event) => {
                       setPhone(event.currentTarget.value);
@@ -1304,6 +1442,7 @@ export default function FieldNotesScanner({
                   <input
                     type="email"
                     autoComplete="email"
+                    readOnly={Boolean(linked)}
                     value={email}
                     onChange={(event) => {
                       setEmail(event.currentTarget.value);
@@ -1327,7 +1466,11 @@ export default function FieldNotesScanner({
                 >
                   {savingMode === "lead"
                     ? copy.save.savingLead
-                    : copy.save.saveLead}
+                    : linked
+                      ? spanish
+                        ? "Guardar en el lead"
+                        : "Save to lead"
+                      : copy.save.saveLead}
                 </button>
 
                 <button
@@ -1364,7 +1507,11 @@ export default function FieldNotesScanner({
           <h2>
             {savedMode === "estimate"
               ? copy.save.successEstimate
-              : copy.save.successLead}
+              : linked
+                ? spanish
+                  ? "Notas guardadas"
+                  : "Notes saved"
+                : copy.save.successLead}
           </h2>
           <div className={styles.actions}>
             <Link

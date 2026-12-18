@@ -18,6 +18,7 @@ import { capturePortalError, trackPortalEvent } from "@/lib/telemetry";
 import {
   AppApiError,
   assertCanCreateOrganicLead,
+  assertCanMutateLeadJob,
   assertOrgWriteAccess,
   requireAppApiActor,
   resolveActorOrgId,
@@ -28,6 +29,7 @@ export const dynamic = "force-dynamic";
 
 type SaveFieldNotesPayload = {
   orgId?: unknown;
+  linkedLeadId?: unknown;
   mode?: unknown;
   phone?: unknown;
   email?: unknown;
@@ -108,7 +110,12 @@ export async function POST(req: Request) {
         typeof payload.orgId === "string" ? payload.orgId : undefined,
     });
 
-    await assertCanCreateOrganicLead(actor, orgId);
+    const linkedLeadId = normalizeOptionalText(payload.linkedLeadId, 128);
+    if (payload.linkedLeadId !== undefined && !linkedLeadId)
+      throw new AppApiError("Invalid lead.", 400);
+    if (linkedLeadId)
+      await assertCanMutateLeadJob({ actor, orgId, leadId: linkedLeadId });
+    else await assertCanCreateOrganicLead(actor, orgId);
 
     const mode = normalizeSaveMode(payload.mode);
     if (mode === "estimate") assertOrgWriteAccess(actor, orgId);
@@ -135,6 +142,11 @@ export async function POST(req: Request) {
 
     const leadSummary = buildFieldNotesLeadSummary(data);
     const estimatedRevenueCents = parseQuoteAmountToCents(data.quote_amount);
+    if (estimatedRevenueCents !== null && estimatedRevenueCents > 2147483647)
+      throw new AppApiError(
+        "Check the quote. Amounts over $21,474,836.47 cannot be saved.",
+        422,
+      );
     const invoiceDraftText =
       mode === "estimate"
         ? buildFieldNotesEstimateDraft({
@@ -162,69 +174,95 @@ export async function POST(req: Request) {
             "This scan is already saving. Please wait and retry.",
             409,
           );
-        if (mode === "estimate" && (estimatedRevenueCents === null || estimatedRevenueCents <= 0)) {
-          throw new AppApiError("Enter a reviewed price above $0 to save an estimate, or save these notes as a lead.", 422);
+        if (
+          mode === "estimate" &&
+          (estimatedRevenueCents === null || estimatedRevenueCents <= 0)
+        ) {
+          throw new AppApiError(
+            "Enter a reviewed price above $0 to save an estimate, or save these notes as a lead.",
+            422,
+          );
         }
 
         // Resolve inside the transaction and only after checking for a completed replay.
         // Shared numbers are intentional in some workspaces; never choose a customer by recency.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${phoneE164}))`;
-        const matches = await tx.customer.findMany({
-          where: { orgId, phoneE164 },
-          take: 2,
-          select: { id: true, name: true },
-        });
-        if (matches.length > 1) {
-          throw new AppApiError(
-            "More than one customer uses this phone number. Check the number or open the existing customer's lead in the CRM.",
-            422,
-          );
-        }
-        const customer =
-          matches[0] ||
-          (await tx.customer.create({
+        let lead: { id: string; orgId: string; customerId: string | null };
+        if (linkedLeadId) {
+          const existing = await tx.lead.findFirst({
+            where: {
+              id: linkedLeadId,
+              orgId,
+              phoneE164,
+              deletedAt: null,
+              customer: { orgId, phoneE164, name: customerName },
+            },
+            select: { id: true, orgId: true, customerId: true },
+          });
+          if (!existing)
+            throw new AppApiError(
+              "The customer or lead changed. Reopen the profile before saving.",
+              422,
+            );
+          lead = existing;
+        } else {
+          const matches = await tx.customer.findMany({
+            where: { orgId, phoneE164 },
+            take: 2,
+            select: { id: true, name: true },
+          });
+          if (matches.length > 1) {
+            throw new AppApiError(
+              "More than one customer uses this phone number. Check the number or open the existing customer's lead in the CRM.",
+              422,
+            );
+          }
+          const customer =
+            matches[0] ||
+            (await tx.customer.create({
+              data: {
+                orgId,
+                createdByUserId: actor.id,
+                name: customerName,
+                phoneE164,
+                email,
+                addressLine: data.site_address || null,
+              },
+              select: {
+                id: true,
+                name: true,
+              },
+            }));
+
+          lead = await tx.lead.create({
             data: {
               orgId,
+              customerId: customer.id,
               createdByUserId: actor.id,
-              name: customerName,
+              assignedToUserId: actor.id,
+              contactName: customerName,
               phoneE164,
-              email,
-              addressLine: data.site_address || null,
+              businessType: data.project_type || null,
+              sourceType: "ORGANIC",
+              sourceDetail: "AI field notes scanner",
+              sourceChannel: "OTHER",
+              attributionLocked: true,
+              commissionEligible: false,
+              leadSource: "OTHER",
+              intakeLocationText: data.site_address || null,
+              intakeWorkTypeText: data.project_type || null,
+              estimatedRevenueCents,
+              invoiceStatus: invoiceDraftText ? "DRAFT_READY" : "NONE",
+              invoiceDraftText,
+              notes: leadSummary,
             },
             select: {
               id: true,
-              name: true,
+              orgId: true,
+              customerId: true,
             },
-          }));
-
-        const lead = await tx.lead.create({
-          data: {
-            orgId,
-            customerId: customer.id,
-            createdByUserId: actor.id,
-            assignedToUserId: actor.id,
-            contactName: customerName,
-            phoneE164,
-            businessType: data.project_type || null,
-            sourceType: "ORGANIC",
-            sourceDetail: "AI field notes scanner",
-            sourceChannel: "OTHER",
-            attributionLocked: true,
-            commissionEligible: false,
-            leadSource: "OTHER",
-            intakeLocationText: data.site_address || null,
-            intakeWorkTypeText: data.project_type || null,
-            estimatedRevenueCents,
-            invoiceStatus: invoiceDraftText ? "DRAFT_READY" : "NONE",
-            invoiceDraftText,
-            notes: leadSummary,
-          },
-          select: {
-            id: true,
-            orgId: true,
-            customerId: true,
-          },
-        });
+          });
+        }
 
         if (leadSummary) {
           await tx.leadNote.create({
@@ -297,7 +335,10 @@ export async function POST(req: Request) {
           estimateId = estimate.id;
           await tx.lead.update({
             where: { id: lead.id },
-            data: { latestEstimateId: estimate.id, estimateCount: 1 },
+            data: {
+              latestEstimateId: estimate.id,
+              estimateCount: linkedLeadId ? { increment: 1 } : 1,
+            },
           });
         }
 
@@ -314,7 +355,7 @@ export async function POST(req: Request) {
       },
     );
 
-    if (!created.replayed)
+    if (!created.replayed && !linkedLeadId)
       await trackPortalEvent("Lead Created", {
         orgId,
         actorId: actor.id,

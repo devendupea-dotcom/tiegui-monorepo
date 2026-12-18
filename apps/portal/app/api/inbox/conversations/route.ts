@@ -1,3 +1,4 @@
+import { failedSampleNudge } from "@/lib/contractor-practice";
 import { encodeInboxPageBoundary, inboxIdentityFilter, inboxPageBoundaryFilter, parseInboxPageBoundary, rankInboxActivity, type InboxActivityChannel, type InboxPageBoundary } from "@/lib/inbox-conversation-page";
 import { endeavorInboxDemoWhere, isEndeavorInboxDemo } from "@/lib/endeavor-demo";
 import { inboxServerError } from "@/lib/inbox-api-error";
@@ -271,7 +272,7 @@ export async function GET(req: Request) {
         lastOutboundAt: true,
         events: inboxBookingEvents(orgId),
         messages: {
-          where: { orgId },
+          where: { orgId, NOT: failedSampleNudge },
           select: {
             direction: true,
             body: true,

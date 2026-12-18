@@ -4,8 +4,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "next dev --webpack --port 3001",
-    "build": "prisma generate && NEXT_IGNORE_INCORRECT_LOCKFILE=1 next build --webpack",
+    "dev": "node scripts/prepare-note-reader.mjs && next dev --webpack --port 3001",
+    "build": "node scripts/prepare-note-reader.mjs && prisma generate && NEXT_IGNORE_INCORRECT_LOCKFILE=1 next build --webpack",
     "prestart": "node scripts/check-migrations.mjs",
     "start": "next start",
     "lint": "eslint . --quiet",
@@ -50,6 +50,7 @@
     "@serwist/next": "^9.5.5",
     "@tanstack/react-query": "^5.90.21",
     "@tanstack/react-query-persist-client": "^5.90.22",
+    "@tesseract.js-data/eng": "1.0.0",
     "@types/bcryptjs": "^2.4.6",
     "@upstash/ratelimit": "2.2.2",
     "@upstash/redis": "1.41.1",
@@ -69,7 +70,8 @@
     "resend": "^4.8.0",
     "serwist": "^9.5.5",
     "sharp": "0.35.6",
-    "stripe": "^22.0.2"
+    "stripe": "^22.0.2",
+    "tesseract-wasm": "0.11.0"
   },
   "devDependencies": {
     "@repo/eslint-config": "*",
