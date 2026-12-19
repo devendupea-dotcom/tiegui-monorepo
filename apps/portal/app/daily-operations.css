@@ -221,6 +221,9 @@
   :root .daily-workspace .daily-work-queue .dashboard-kpi-value { color: var(--daily-ink); font: 700 22px/1.2 var(--polish-font); }
   :root .daily-workspace .daily-work-queue .dashboard-panel h2 { font-size: 18px; }
   :root .daily-workspace .daily-work-queue .dashboard-list { gap: 0; }
+  :root .daily-workspace .daily-work-queue .status-pill { color: var(--daily-ink); letter-spacing: normal; }
+  :root:not([data-theme="dark"]) .daily-workspace .daily-work-queue .status-pill.warn { color: #8a480e; }
+  :root:not([data-theme="dark"]) .daily-workspace .daily-work-queue .status-pill.good { color: #115c45; }
   :root .daily-workspace .daily-work-queue .dashboard-list-row {
     padding: 14px 0; background: transparent; border: 0; border-radius: 0; border-bottom: 1px solid var(--daily-rule);
   }
