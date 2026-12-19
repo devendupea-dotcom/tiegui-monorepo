@@ -145,7 +145,7 @@ export default async function AdsAnalyticsPage(
     const statusMessage = formatStatusMessage(saved, error);
 
     return (
-      <>
+      <div className="finance-ads">
         <section className="card command-center-hero">
           <div className="command-center-hero-copy">
             <p className="command-center-kicker">Ads Results</p>
@@ -332,7 +332,7 @@ export default async function AdsAnalyticsPage(
             </article>
           ))}
         </section>
-      </>
+      </div>
     );
   } catch (error) {
     if (isNextNavigationSignal(error)) {

@@ -351,6 +351,7 @@ export default function BusinessExpensesManager({
   const copy = useMemo(() => getBusinessExpensesCopy(locale), [locale]);
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
   const [expenses, setExpenses] = useState<BusinessExpenseListItem[]>([]);
   const [jobs, setJobs] = useState<JobListItem[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderListItem[]>(
@@ -649,6 +650,7 @@ export default function BusinessExpensesManager({
     resetEditor();
     setNotice(null);
     setError(null);
+    editorHeading.current?.focus();
   }
 
   function updateForm<K extends keyof ExpenseFormState>(
@@ -875,13 +877,12 @@ export default function BusinessExpensesManager({
   }
 
   return (
-    <div className="job-records-shell workspace-ledger">
+    <div className="job-records-shell workspace-ledger expense-register">
       <section className="card workspace-glass-heading">
         <div className="invoice-header-row">
           <div className="stack-cell">
             <h1>{copy.title}</h1>
             <p className="muted">{copy.subtitle(orgName)}</p>
-            <p className="muted">{copy.operationalJobHint}</p>
           </div>
           <div className="portal-empty-actions">
             {selectedOperationalJobHref ? (
@@ -982,7 +983,8 @@ export default function BusinessExpensesManager({
                 ))}
               </select>
             </label>
-            <div className="stack-cell">
+            <details className="expense-job-filter" open={Boolean(jobFilter)}>
+              <summary>{copy.lookup.job}</summary>
               <label>
                 {referenceCopy.job}
                 <input
@@ -1023,7 +1025,7 @@ export default function BusinessExpensesManager({
                   ))}
                 </select>
               </label>
-            </div>
+            </details>
           </form>
 
           <div className="table-shell" style={{ marginTop: 16 }}>
@@ -1065,6 +1067,7 @@ export default function BusinessExpensesManager({
                             setSelectedExpenseId(expense.id);
                             setSelectedExpense(expense);
                             setForm(applyExpenseToForm(expense));
+                            editorHeading.current?.focus();
                           }}
                         >
                           {expense.description}
@@ -1107,7 +1110,7 @@ export default function BusinessExpensesManager({
         <section className="card">
           <div className="invoice-header-row">
             <div className="stack-cell">
-              <h3>
+              <h3 ref={editorHeading} tabIndex={-1}>
                 {selectedExpenseId
                   ? copy.editor.editTitle
                   : copy.editor.addTitle}

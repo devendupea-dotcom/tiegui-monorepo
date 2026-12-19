@@ -1548,13 +1548,10 @@ export default function EstimateManager({
     if (savingEstimateLock.current || creatingEstimateLock.current) return;
     setWorkspaceOpen(false);
     setStartingEstimate(false);
-    if (
-      selectedEstimateId &&
-      pathname === `/app/estimates/${selectedEstimateId}`
-    ) {
+    if (initialCreate || (selectedEstimateId && pathname === `/app/estimates/${selectedEstimateId}`)) {
       updatePath(null);
     }
-  }, [pathname, selectedEstimateId, updatePath]);
+  }, [initialCreate, pathname, selectedEstimateId, updatePath]);
 
   useEffect(() => {
     if (!workspaceOpen) return;
@@ -2371,17 +2368,9 @@ export default function EstimateManager({
   return (
     <div className="estimate-module-shell">
       <section className="field-work-hero estimate-workspace-heading workspace-glass-heading" data-workspace-no-fade>
-        <p className="fieldboard-kicker">
-          {locale.startsWith("es")
-            ? "Alcance y precios de obra"
-            : "Job scope & pricing"}
-        </p>
         <div className="invoice-header-row">
           <div className="stack-cell">
             <h1>{copy.page.title}</h1>
-            <p className="muted estimate-workspace-intro">
-              {copy.page.subtitle.replace("{orgName}", orgName)}
-            </p>
           </div>
           <div className="field-work-actions">
             <button
@@ -2438,16 +2427,10 @@ export default function EstimateManager({
         <section
           className="card estimate-register"
           id="estimate-workspace"
+          aria-label={`${copy.page.listTitle} · ${orgName}`}
           ref={workspaceSectionRef}
           style={{ scrollMarginTop: 24 }}
         >
-          <div className="invoice-header-row">
-            <div className="stack-cell">
-              <h3>{copy.page.listTitle}</h3>
-              <p className="muted estimate-workspace-intro">{copy.page.listSubtitle}</p>
-            </div>
-          </div>
-
           <div className="portal-empty-actions estimate-register-views workspace-glass-tabs">
             <button className={`btn ${blankDraftsOnly ? "secondary" : "primary"}`} type="button"
               aria-pressed={!blankDraftsOnly} onClick={() => { setBlankDraftsOnly(false); setPage(1); }}>
@@ -2543,28 +2526,28 @@ export default function EstimateManager({
                   aria-pressed={selectedEstimateId === estimate.id}
                   onClick={() => selectEstimate(estimate.id)}
                 >
+                  <span className="finance-monogram" aria-hidden="true" hidden>
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M5 3h9l5 5v13H5z M14 3v5h5 M9 12h6 M9 16h4" />
+                    </svg>
+                  </span>
                   <div className="stack-cell">
-                    <span className="estimate-register-number">
-                      {estimate.estimateNumber}
-                    </span>
                     <strong className="estimate-register-title">
-                      {estimate.title}
+                      {estimate.customerName || estimate.lead?.label || copy.page.noCustomerAttached}
                     </strong>
                     <span className="muted">
-                      {estimate.customerName ||
-                        estimate.lead?.label ||
-                        copy.page.noCustomerAttached}
+                      {estimate.title} · {estimate.estimateNumber}
                     </span>
                   </div>
                   <div className="quick-meta">
+                    <span className="estimate-register-total">
+                      {formatEstimateCurrency(estimate.total)}
+                    </span>
                     <span className="badge">
                       {formatEstimateStatusLabelLocalized(
                         estimate.status,
                         statusT,
                       )}
-                    </span>
-                    <span className="estimate-register-total">
-                      {formatEstimateCurrency(estimate.total)}
                     </span>
                   </div>
                   {estimate.siteAddress || estimate.projectType ? (

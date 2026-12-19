@@ -15,7 +15,7 @@ import ClientPortalNav from "./client-portal-nav";
 import LocaleToggle from "./locale-toggle";
 import LogoutButton from "./logout-button";
 import QuickAddLeadButton from "./quick-add-lead-button";
-import MobileActionBar from "./mobile-action-bar";
+import WorkspaceTitle from "./workspace-title";
 import MobilePortalMenu from "./mobile-portal-menu";
 import WorkspacePreferences from "./workspace-preferences";
 import OfflineSyncBootstrap from "../offline-sync-bootstrap";
@@ -39,6 +39,7 @@ export default async function ClientPortalLayout({
   const displayName = user.name?.trim()
     ? user.name.trim().split(/\s+/)[0] || user.name.trim()
     : user.email?.split("@")[0] || (internalUser ? "Admin" : "Contractor");
+  let workspaceRoles: { orgId: string; role: CalendarAccessRole }[] = [];
   let defaultOrgId: string | null = null;
   let calendarAccessRole: CalendarAccessRole = internalUser
     ? "OWNER"
@@ -48,6 +49,9 @@ export default async function ClientPortalLayout({
   let endeavorOrgId: string | null = null;
   try {
     const actor = await requireAppApiActor();
+    if (!actor.internalUser) {
+      workspaceRoles = actor.accessibleOrgs.map(({ orgId, effectiveOrgRole }) => ({ orgId, role: effectiveOrgRole }));
+    }
     const configuredId = endeavorPortalOrgId();
     if (actor.internalUser || actor.accessibleOrgs.some((org) => org.orgId === configuredId)) {
       endeavorOrgId = configuredId || null;
@@ -126,11 +130,13 @@ export default async function ClientPortalLayout({
   const workspaceLabel = locale.startsWith("es")
     ? "Tu espacio"
     : "Your workspace";
-  const workspaceDescription = locale.startsWith("es")
-    ? "Clientes, proyectos y próximos pasos."
-    : "People, projects, and next steps.";
-  const canUseQuickActions = Boolean(defaultOrgId) &&
-    (internalUser || calendarAccessRole === "OWNER" || calendarAccessRole === "ADMIN" || calendarAccessRole === "WORKER");
+  const initials = (user.name?.trim() || displayName).split(/\s+/).slice(0, 2).map((part: string) => part[0]).join("").toUpperCase();
+  const workspaceNames = workspaceRoles.length > 1
+    ? await prisma.organization.findMany({
+        where: { id: { in: workspaceRoles.map(({ orgId }) => orgId) } },
+        select: { id: true, name: true },
+      })
+    : onboardingOrg ? [{ id: onboardingOrg.id, name: onboardingOrg.name }] : [];
   const quickAddButtonLabel = internalUser
     ? t("buttons.addLeadToWorkspace")
     : t("buttons.addLead");
@@ -143,7 +149,7 @@ export default async function ClientPortalLayout({
       <a className="workspace-skip" href="#workspace-content">
         {locale.startsWith("es") ? "Ir al contenido" : "Skip to content"}
       </a>
-      <main className="portal-shell" data-workspace-appearance data-endeavor-portal={endeavorBrand ? "" : undefined} lang={endeavorBrand ? locale : undefined}>
+      <main className={endeavorBrand ? "portal-shell" : "portal-shell daily-workspace"} data-workspace-appearance data-endeavor-portal={endeavorBrand ? "" : undefined} lang={endeavorBrand ? locale : undefined}>
         <aside className="portal-sidebar">
           <div className="portal-brand">
             <WorkspaceBrandLink
@@ -166,11 +172,12 @@ export default async function ClientPortalLayout({
           />
 
           <section className="portal-profile">
+            {!endeavorBrand && <span className="daily-avatar" aria-hidden="true">{initials}</span>}
             <p className="portal-profile-label">
               {t("portalLayout.signedInAs")}
             </p>
             <p className="portal-profile-name">{displayName}</p>
-            <p className="portal-profile-email">{user.email || ""}</p>
+            <p className="portal-profile-email" title={user.email || undefined}>{user.email || ""}</p>
           </section>
 
           {internalUser ? (
@@ -198,41 +205,49 @@ export default async function ClientPortalLayout({
         </aside>
 
         <section className="portal-content">
-          <MobilePortalMenu
-            calendarAccessRole={calendarAccessRole}
-            defaultOrgId={defaultOrgId}
-            displayName={displayName}
-            email={user.email || ""}
-            internalUser={internalUser}
-            portalVertical={portalVertical}
-            endeavorBrand={endeavorBrand}
-            previewBrand={previewBrand}
-            endeavorOrgId={endeavorOrgId}
-          />
-          <header className="portal-topbar">
-            <div className="portal-topbar-copy">
-              <p>{endeavorBrand ? (locale.startsWith("es") ? "Entregas de viviendas" : "Home deliveries") : workspaceLabel}</p>
-              {!endeavorBrand && <span>{workspaceDescription}</span>}
-            </div>
-            <div className="portal-topbar-actions">
-              {endeavorBrand && <div className="endeavor-desktop-language"><LocaleToggle fullNames /></div>}
-              {!endeavorBrand && <WorkspaceToolSearch
-                endeavorOrgId={endeavorOrgId}
-                defaultOrgId={defaultOrgId}
-                internalUser={internalUser}
-                portalVertical={portalVertical}
-                calendarAccessRole={calendarAccessRole}
-              />}
-              <WorkspacePreferences accountId={user.id} />
-              <QuickAddLeadButton
-                defaultOrgId={defaultOrgId}
-                internalUser={internalUser}
-                calendarAccessRole={calendarAccessRole}
-                label={endeavorBrand ? (locale.startsWith("es") ? "Añadir consulta" : "Add inquiry") : quickAddButtonLabel}
-                compactLabel={endeavorBrand ? (locale.startsWith("es") ? "Consulta" : "Inquiry") : t("buttons.addLead")}
-              />
-            </div>
-          </header>
+          <div className={endeavorBrand ? "endeavor-bars" : "daily-header"}>
+            <MobilePortalMenu
+              calendarAccessRole={calendarAccessRole}
+              defaultOrgId={defaultOrgId}
+              displayName={displayName}
+              email={user.email || ""}
+              internalUser={internalUser}
+              portalVertical={portalVertical}
+              endeavorBrand={endeavorBrand}
+              previewBrand={previewBrand}
+              endeavorOrgId={endeavorOrgId}
+            />
+            <header className="portal-topbar">
+              <div className="portal-topbar-copy">
+                {!endeavorBrand && <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                  <path d="M3 21h18M6 21V4h10v17M16 10h4v11M9 8h1m2 0h1M9 12h1m2 0h1M10 21v-5h2v5" />
+                </svg>}
+                {endeavorBrand
+                  ? <p>{locale.startsWith("es") ? "Entregas de viviendas" : "Home deliveries"}</p>
+                  : <WorkspaceTitle names={workspaceNames} defaultOrgId={defaultOrgId} fallback={workspaceLabel} />}
+              </div>
+              <div className="portal-topbar-actions">
+                {endeavorBrand && <div className="endeavor-desktop-language"><LocaleToggle fullNames /></div>}
+                {!endeavorBrand && <WorkspaceToolSearch
+                  endeavorOrgId={endeavorOrgId}
+                  defaultOrgId={defaultOrgId}
+                  internalUser={internalUser}
+                  portalVertical={portalVertical}
+                  calendarAccessRole={calendarAccessRole}
+                />}
+                <WorkspacePreferences accountId={user.id} initials={endeavorBrand ? undefined : initials} />
+                <QuickAddLeadButton
+                  dailyMenu={!endeavorBrand}
+                  workspaceRoles={workspaceRoles}
+                  defaultOrgId={defaultOrgId}
+                  internalUser={internalUser}
+                  calendarAccessRole={calendarAccessRole}
+                  label={endeavorBrand ? (locale.startsWith("es") ? "Añadir consulta" : "Add inquiry") : quickAddButtonLabel}
+                  compactLabel={endeavorBrand ? (locale.startsWith("es") ? "Consulta" : "Inquiry") : t("buttons.addLead")}
+                />
+              </div>
+            </header>
+          </div>
           {showOnboardingReminder ? (
             <section className="card portal-onboarding-reminder">
               <div className="stack-cell">
@@ -258,7 +273,6 @@ export default async function ClientPortalLayout({
             {children}
           </div>
           <WorkspaceScrollFade rootId="workspace-content" />
-          {canUseQuickActions && !endeavorBrand ? <MobileActionBar defaultOrgId={defaultOrgId} /> : null}
         </section>
       </main>
       </OfflineSyncBootstrap>

@@ -1,4 +1,3 @@
-import { resolveDirectionsAddress } from "@/lib/lead-location";
 import { selectWorkdayFocus } from "@/lib/workday-focus";
 import { loadTodayAttention } from "@/lib/today-attention";
 import type { Prisma } from "@prisma/client";
@@ -14,8 +13,7 @@ import { formatCurrency, formatInvoiceNumber } from "@/lib/invoices";
 import { prisma } from "@/lib/prisma";
 import type { AppScope } from "./_lib/portal-scope";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
-import OwnerTodayView, { type OwnerTodayProps } from "./owner-today-view";
-import "./today.css";
+import OwnerTodayView from "./owner-today-view";
 
 export default async function OwnerCommandCenter({
   scope,
@@ -139,47 +137,24 @@ export default async function OwnerCommandCenter({
     nowMs: now.getTime(), nextVisitStartMs: nextVisit?.startAt.getTime(),
     hasLead: Boolean(leads[0]), hasOverdueInvoice: Boolean(invoices[0]),
   });
-  let focus: OwnerTodayProps["focus"];
-  if (chosen === "visit" && nextVisit) {
-    const time = timeLabel(nextVisit.startAt);
-    focus = {
-      kind: "visit", eyebrow: t("dashboard.focus.moveVisit", { time }),
-      title: nextVisit.customerName || nextVisit.title,
-      detail: nextVisit.addressLine || t("dashboard.common.addressMissing"),
-      directionAddress: resolveDirectionsAddress(nextVisit.addressLine),
-      actionLabel: t("dashboard.focus.moveJob"), actionHref: jobHref(nextVisit),
-    };
-  } else if (chosen === "lead" && leads[0]) {
-    const lead = leads[0];
-    focus = {
-      kind: "lead", eyebrow: t("dashboard.focus.moveFollowUp"),
-      title: lead.contactName || lead.businessName || lead.phoneE164,
-      detail: lead.followUpStatus === "needs_callback"
-        ? t("dashboard.focus.moveMissedCall")
-        : lead.followUpStatus === "waiting_reply"
-          ? t("dashboard.focus.moveWaiting")
-          : t("dashboard.focus.moveDue"),
-      ...leadDestination(lead),
-    };
-  } else if (chosen === "invoice" && invoices[0]) {
-    const invoice = invoices[0];
-    focus = {
-      kind: "invoice", eyebrow: t("dashboard.focus.overdue"),
-      title: invoice.customer.name,
-      detail: `${formatInvoiceNumber(invoice.invoiceNumber)} · ${formatCurrency(invoice.balanceDue)}`,
-      actionLabel: t("dashboard.focus.moveInvoice"), actionHref: href(`/app/invoices/${invoice.id}`),
-    };
-  } else {
-    focus = {
-      kind: "plan", eyebrow: t("dashboard.focus.movePlan"),
-      title: t("dashboard.focus.moveCaughtUp"), detail: t("dashboard.focus.moveCaughtUpBody"),
-      actionLabel: t("dashboard.focus.calendar"), actionHref: href("/app/calendar"),
-    };
-  }
+  const visits = nextVisit && !jobs.some((job) => job.id === nextVisit.id)
+    ? [...jobs, nextVisit]
+    : jobs;
+  const spanish = locale.startsWith("es");
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" });
+  const activityLabel = (value: string) => {
+    if (!value) return "";
+    const minutes = Math.floor((now.getTime() - Date.parse(value)) / 60_000);
+    if (minutes >= 0 && minutes < 60) return relative.format(-minutes, "minute");
+    if (minutes >= 60 && minutes < 1440) return relative.format(-Math.floor(minutes / 60), "hour");
+    return formatDateTimeForDisplay(value, { month: "short", day: "numeric" }, { locale, timeZone });
+  };
   return (
     <OwnerTodayView
       orgName={scope.orgName}
-      focus={focus}
+      orgId={scope.orgId}
+      locale={locale}
+      prioritizeVisit={chosen === "visit"}
       pipeline={{ label: t("jobs.queueTitle"), href: href("/app/jobs") }}
       dateLabel={formatDateTimeForDisplay(
         now,
@@ -187,31 +162,21 @@ export default async function OwnerCommandCenter({
         { locale, timeZone },
       )}
       copy={{
-        title: label("dashboard.focus.title"),
-        subtitle: label("dashboard.focus.subtitle"),
+        title: label("appNav.today"),
         attention: label("dashboard.focus.attention"),
-        attentionHint: label("dashboard.focus.attentionHint"),
-        schedule: label("dashboard.focus.schedule"),
+        schedule: spanish ? "Agenda" : "Schedule",
+        openInvoice: label("dashboard.focus.moveInvoice"),
         nextStop: label("dashboard.focus.moveNextStop"),
-        nextMove: label("dashboard.focus.moveLabel"),
-        scheduleHint: label("dashboard.focus.scheduleHint"),
         overdue: label("dashboard.focus.overdue"),
         overdueHint: t("dashboard.focus.overdueHint", {
           count: overdue._count,
         }),
-        reply: label("dashboard.focus.reply"),
         inbox: label("dashboard.focus.inbox"),
         calendar: label("dashboard.focus.calendar"),
         invoices: label("dashboard.focus.invoices"),
         addJob: label("dashboard.focus.addJob"),
         emptyAttention: label("dashboard.focus.emptyAttention"),
-        emptyAttentionBody: label("dashboard.focus.emptyAttentionBody"),
         emptySchedule: label("dashboard.focus.emptySchedule"),
-        emptyScheduleBody: label("dashboard.focus.emptyScheduleBody"),
-        emptyPayments: label("dashboard.focus.emptyPayments"),
-        emptyPaymentsBody: label("dashboard.focus.emptyPaymentsBody"),
-        review: label("dashboard.focus.review"),
-        message: label("dashboard.focus.message"),
         paymentAction: label("dashboard.focus.paymentAction"),
         quickActions: label("dashboard.focus.quickActions"),
         newEstimate: label("dashboard.focus.newEstimate"),
@@ -222,12 +187,13 @@ export default async function OwnerCommandCenter({
           count: attentionCount,
         }),
         jobsShown: t("dashboard.focus.countShown", {
-          shown: jobs.length,
+          shown: visits.length,
           count: jobCount,
         }),
       }}
       counts={{
         attention: attentionCount,
+        invoices: overdue._count,
         jobs: jobCount,
         overdue: formatCurrency(overdue._sum.balanceDue ?? 0),
       }}
@@ -251,37 +217,21 @@ export default async function OwnerCommandCenter({
               lead.conversationState?.workSummary ||
               lead.city ||
               lead.phoneE164,
-        needsReview: lead.conversationState?.stage === "HUMAN_TAKEOVER",
         ...leadDestination(lead),
-        statusLabel:
-          lead.followUpStatus === "needs_callback"
-            ? locale.startsWith("es")
-              ? "Necesita devolución de llamada"
-              : "Needs callback"
-            : lead.followUpStatus === "waiting_reply"
-              ? locale.startsWith("es")
-                ? "Cliente espera respuesta"
-                : "Customer waiting"
-              : locale.startsWith("es")
-                ? "Seguimiento pendiente"
-                : "Follow-up due",
-        activityLabel: lead.activityAt
-          ? formatDateTimeForDisplay(
-              lead.activityAt,
-              {
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              },
-              { locale, timeZone },
-            )
-          : "",
+        statusLabel: lead.conversationState?.stage === "HUMAN_TAKEOVER"
+          ? t("dashboard.focus.review")
+          : lead.followUpStatus === "waiting_reply"
+            ? undefined
+            : lead.followUpStatus === "needs_callback"
+              ? (spanish ? "Necesita devolución de llamada" : "Needs callback")
+              : (spanish ? "Seguimiento pendiente" : "Follow-up due"),
+        activityLabel: activityLabel(lead.activityAt),
         href: href(`/app/inbox?leadId=${encodeURIComponent(lead.id)}`),
       }))}
-      jobs={jobs.map((job) => ({
+      jobs={visits.map((job) => ({
         id: job.id,
-        name: job.customerName || job.title,
+        name: job.title || job.customerName || t("dashboard.common.scheduledJob"),
+        customer: job.title && job.customerName !== job.title ? job.customerName : null,
         address: job.addressLine || t("dashboard.common.addressMissing"),
         time: job.allDay
           ? t("dashboard.focus.allDay")

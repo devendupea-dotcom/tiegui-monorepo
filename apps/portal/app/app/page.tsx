@@ -36,7 +36,7 @@ export default async function AppHomePage(
       return <OwnerCommandCenter scope={scope} mobile={getParam(searchParams?.mobile) === "1"} />;
     }
 
-    return <WorkerOpsDashboard scope={scope} viewer={viewer} />;
+    return <WorkerOpsDashboard scope={scope} viewer={viewer} mobile={getParam(searchParams?.mobile) === "1"} />;
   } catch (error) {
     if (isNextNavigationSignal(error)) {
       throw error;

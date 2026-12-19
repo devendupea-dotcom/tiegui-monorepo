@@ -1,0 +1,635 @@
+/* Keep register styling out of printed estimates and invoices. */
+@media screen {
+  .daily-workspace :is(.invoice-register, .estimate-module-shell, .expense-register,
+      .finance-ads, .recurring-register, .invoice-detail-shell) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: 18px;
+    color: var(--daily-ink);
+  }
+
+  .daily-workspace .invoice-register > .invoice-register-hero,
+  .daily-workspace .estimate-module-shell > .estimate-workspace-heading,
+  .daily-workspace .invoice-detail-shell > .field-work-hero,
+  .daily-workspace .expense-register > .workspace-glass-heading,
+  .daily-workspace .estimate-module-shell .estimate-register,
+  .daily-workspace .invoice-register > .invoice-card,
+  .daily-workspace .finance-ads > .command-center-hero {
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    background: none;
+    color: var(--daily-ink);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .daily-workspace :is(.invoice-register, .estimate-module-shell, .invoice-detail-shell)
+    .field-work-hero .fieldboard-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    color: var(--daily-accent);
+    font-size: .875rem;
+    font-weight: 600;
+  }
+
+  .daily-workspace :is(.invoice-register, .estimate-module-shell, .invoice-detail-shell)
+    .field-work-hero .muted {
+    color: var(--daily-muted);
+  }
+
+  /* Two balances come from the entire scoped register, before pagination. */
+  .daily-workspace .invoice-register > .invoice-register-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .daily-workspace .invoice-register-hero > h1,
+  .daily-workspace .invoice-register-hero > #create-invoice {
+    margin: 0;
+  }
+
+  .daily-workspace .invoice-register-hero > #create-invoice[open],
+  .daily-workspace .invoice-register-hero > .field-work-actions,
+  .daily-workspace .invoice-register-balances {
+    grid-column: 1 / -1;
+  }
+
+  .daily-workspace .invoice-register-hero > .field-work-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    margin: 0;
+  }
+
+  .daily-workspace .invoice-register-balances {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-block: 12px;
+    border-block: 1px solid var(--daily-rule);
+  }
+
+  .daily-workspace .invoice-register-balances .invoice-register-total {
+    min-width: 0;
+    gap: 4px;
+    margin: 0;
+    align-content: start;
+  }
+
+  .daily-workspace .invoice-register-total + .invoice-register-total {
+    padding-inline-start: clamp(12px, 3vw, 28px);
+    border-inline-start: 1px solid var(--daily-rule);
+  }
+
+  .daily-workspace .invoice-register-balances .invoice-register-total strong {
+    font-size: clamp(1.25rem, 3.4vw, 1.7rem);
+    letter-spacing: -.035em;
+    color: var(--daily-ink);
+  }
+
+  .daily-workspace .invoice-register .invoice-register-total span,
+  .daily-workspace .invoice-detail-shell .invoice-financial-strip span {
+    color: var(--daily-muted);
+  }
+
+  .daily-workspace .invoice-register > .invoice-register-tools {
+    order: 0;
+    margin-block-start: -12px;
+    border-block-end: 1px solid var(--daily-rule);
+  }
+
+  .daily-workspace .invoice-register > .invoice-register-tools[open] {
+    padding-block-end: 14px;
+  }
+
+  .daily-workspace :is(.invoice-register, .expense-register, .estimate-workspace-heading)
+    details:not(.invoice-create) > summary {
+    cursor: pointer;
+    min-height: 40px;
+    padding-block: 10px;
+    color: var(--daily-accent);
+    font-size: .875rem;
+    font-weight: 600;
+  }
+
+  .daily-workspace .invoice-register #invoice-list .invoice-register-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 4px 18px;
+  }
+
+  .daily-workspace .invoice-register-controls > .invoice-register-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    flex: 1 1 280px;
+    gap: 8px;
+    margin: 0;
+    min-width: 0;
+  }
+
+  .daily-workspace .invoice-register-controls > .invoice-list-filter {
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .daily-workspace .invoice-register-controls > .invoice-list-filter[open] {
+    flex: 1 0 100%;
+  }
+
+  .daily-workspace .invoice-register .invoice-table-toggle,
+  .daily-workspace .invoice-register #invoice-list > .desktop-table-only {
+    display: none;
+  }
+
+  .daily-workspace .invoice-register #invoice-list > .mobile-list-cards {
+    display: grid;
+    gap: 0;
+    padding: 0;
+    border-block-start: 1px solid var(--daily-rule);
+  }
+
+  /* Use the same expandable row and action permissions on phones and desktops. */
+  .daily-workspace .invoice-register .invoice-queue-card,
+  .daily-workspace .estimate-register .estimate-module-list-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 38%);
+    gap: 5px 12px;
+    padding: 14px 0;
+    min-width: 0;
+    border: 0;
+    border-block-end: 1px solid var(--daily-rule);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--daily-ink);
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-heading {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 5px 10px;
+    min-width: 0;
+  }
+
+  .daily-workspace .finance-monogram[hidden] {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    color: var(--daily-accent);
+    background: var(--daily-tint);
+    font-size: .75rem;
+    font-weight: 650;
+    line-height: 1;
+  }
+
+  .daily-workspace .invoice-queue-heading > .badge {
+    grid-column: 2;
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .daily-workspace .invoice-queue-heading .table-link,
+  .daily-workspace .estimate-register .stack-cell > .estimate-register-title {
+    color: var(--daily-ink);
+    font-size: .95rem;
+    line-height: 1.35;
+    font-weight: 650;
+    text-decoration: none;
+  }
+
+  .daily-workspace .invoice-queue-heading .table-link:hover {
+    text-decoration: underline;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-totals {
+    display: grid;
+    gap: 4px;
+    align-content: start;
+    justify-content: end;
+    text-align: end;
+  }
+
+  .daily-workspace .invoice-queue-totals .stack-cell .muted {
+    text-align: end;
+  }
+
+  .daily-workspace .invoice-queue-totals strong,
+  .daily-workspace .estimate-register .estimate-register-total {
+    color: var(--daily-ink);
+    font-size: 1rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-meta {
+    min-width: 0;
+    border: 0;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-meta[open],
+  .daily-workspace .invoice-register .mobile-list-card-actions:has(> :nth-child(2)) {
+    grid-column: 1 / -1;
+  }
+
+  .daily-workspace .invoice-register .mobile-list-card-actions {
+    min-width: 0;
+    align-items: center;
+  }
+
+  .daily-workspace .invoice-register .mobile-list-card-actions:has(> :only-child) {
+    justify-self: end;
+  }
+
+  .daily-workspace .invoice-register .mobile-list-card-actions > a:first-child {
+    width: auto;
+    min-height: 40px;
+    padding: 5px 0;
+    color: var(--daily-accent);
+    background: transparent;
+    box-shadow: none;
+    border: 0;
+    font-size: .875rem;
+    font-weight: 600;
+  }
+
+  /* Estimates use the customer as the first line and keep scope, ID and site searchable. */
+  .daily-workspace .estimate-workspace-heading .invoice-header-row,
+  .daily-workspace .expense-register .workspace-glass-heading .invoice-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 14px;
+  }
+
+  .daily-workspace .estimate-workspace-heading .field-work-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px 16px;
+    margin: 0;
+  }
+
+  .daily-workspace .estimate-register .estimate-register-views {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: start;
+    gap: 8px 18px;
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--daily-rule);
+    border-radius: 0;
+    padding: 0;
+    background: none;
+  }
+
+  .daily-workspace .estimate-register .estimate-register-views > .btn[aria-pressed] {
+    flex: 0 1 auto;
+    min-height: 42px;
+    padding: 6px 0;
+    border: 0;
+    border-radius: 0;
+    border-block-end: 2px solid transparent;
+    background: transparent;
+    box-shadow: none;
+    color: var(--daily-muted);
+    font-weight: 600;
+  }
+
+  .daily-workspace .estimate-register .estimate-register-views > .btn[aria-pressed="true"] {
+    color: var(--daily-accent);
+    border-block-end-color: currentColor;
+  }
+
+  .daily-workspace .estimate-register .estimate-register-filters,
+  .daily-workspace .expense-register .job-records-grid > section > .filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: 10px;
+    align-items: end;
+  }
+
+  .daily-workspace :is(.estimate-register, .invoice-register, .expense-register) .filters
+    :is(label, input, select, .stack-cell, details) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .daily-workspace .estimate-register .estimate-module-list {
+    gap: 0;
+    margin-block-start: 16px;
+    border-block-start: 1px solid var(--daily-rule);
+  }
+
+  .daily-workspace .estimate-register .estimate-module-list-item {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, max-content);
+    align-items: start;
+  }
+
+  .daily-workspace .estimate-register .estimate-module-list-item:is(:hover, .active) {
+    background: var(--daily-soft);
+  }
+
+  .daily-workspace .estimate-register .estimate-module-list-item .quick-meta {
+    display: grid;
+    justify-items: end;
+    text-align: end;
+    gap: 4px;
+    max-width: min(30vw, 180px);
+  }
+
+  .daily-workspace .estimate-register .estimate-module-list-item .estimate-row-site {
+    grid-column: 2 / -1;
+  }
+
+  /* Expense register and editor share a row when both can be used comfortably. */
+  .daily-workspace .expense-register .workspace-ledger-totals {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.35fr;
+    gap: 0;
+    border-block: 1px solid var(--daily-rule);
+    border-radius: 0;
+    background: none;
+  }
+
+  .daily-workspace .expense-register .workspace-ledger-totals > .card {
+    padding: 12px 8px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow-wrap: anywhere;
+  }
+
+  .daily-workspace .expense-register .workspace-ledger-totals .mini-label {
+    font: inherit;
+    color: var(--daily-muted);
+    font-size: .8125rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .daily-workspace .expense-register .job-records-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .daily-workspace .expense-register .job-records-grid > section,
+  .daily-workspace .recurring-register > section.card,
+  .daily-workspace .recurring-register > .grid > .card,
+  .daily-workspace .invoice-detail-shell > .invoice-card,
+  .daily-workspace .finance-ads :is(.command-center-card, .ads-channel-card) {
+    min-width: 0;
+    padding: 14px 0;
+    border: 0;
+    border-block-start: 1px solid var(--daily-rule);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .daily-workspace .expense-register .expense-job-filter {
+    grid-column: 1 / -1;
+  }
+
+  .daily-workspace .expense-register .job-records-grid h3[tabindex] {
+    scroll-margin-top: 90px;
+  }
+
+  .daily-workspace .expense-register .table-shell .btn[aria-pressed] {
+    min-height: 38px;
+    padding-inline: 0;
+    border: 0;
+    box-shadow: none;
+    color: var(--daily-accent);
+    background: transparent;
+    font-weight: 650;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .daily-workspace .expense-register .table-shell tr:has([aria-pressed="true"]) {
+    background: var(--daily-tint);
+  }
+
+  .daily-workspace .finance-ads :is(.command-metrics-grid, .ads-kpi-grid) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+    gap: 14px;
+    margin-top: 14px;
+  }
+
+  .daily-workspace .finance-ads .ads-channel-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+    gap: 24px;
+  }
+
+  .daily-workspace .finance-ads :is(.command-center-kicker, .command-center-section-kicker) {
+    color: var(--daily-muted);
+    font-size: .8125rem;
+    font-weight: 600;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .daily-workspace .finance-ads .command-metric {
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    overflow-wrap: anywhere;
+  }
+
+  .daily-workspace .finance-ads .command-metric-value {
+    font-size: clamp(1.12rem, 2vw, 1.5rem);
+    color: var(--daily-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .daily-workspace .finance-ads .ads-weekly-row {
+    padding: 10px 0;
+    border: 0;
+    border-block-end: 1px solid var(--daily-rule);
+    border-radius: 0;
+    background: none;
+  }
+}
+
+@media screen and (min-width: 860px) {
+  .daily-workspace .invoice-register .invoice-table-toggle[hidden] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .daily-workspace .invoice-register .invoice-table-toggle input {
+    width: 16px;
+    height: 16px;
+    min-height: 0;
+    accent-color: var(--daily-accent);
+  }
+
+  .daily-workspace #invoice-list:has(.invoice-table-toggle input:checked) > .desktop-table-only {
+    display: block;
+    overflow-x: auto;
+  }
+
+  .daily-workspace #invoice-list:has(.invoice-table-toggle input:checked) > .mobile-list-cards {
+    display: none;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-card {
+    grid-template-columns: minmax(0, 1fr) minmax(125px, 21%) auto auto;
+    align-items: center;
+    gap: 10px 22px;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-meta[open] {
+    grid-row: 2;
+  }
+
+  .daily-workspace .invoice-register .mobile-list-card-actions:has(> :nth-child(2)) {
+    grid-column: 1 / -1;
+    padding-inline-start: 44px;
+  }
+}
+
+@media screen and (min-width: 1180px) {
+  .daily-workspace .expense-register .job-records-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .daily-workspace .recurring-register > .grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 32px;
+  }
+}
+
+@media screen and (max-width: 700px) {
+  .daily-workspace :is(.estimate-module-shell, .expense-register, .invoice-register) {
+    gap: 12px;
+  }
+
+  .daily-workspace .estimate-workspace-heading .invoice-header-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .daily-workspace .estimate-workspace-heading .field-work-actions {
+    display: contents;
+  }
+
+  .daily-workspace .estimate-workspace-heading .field-work-actions > .fieldboard-link {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .daily-workspace .estimate-workspace-heading .estimate-mobile-guide {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .daily-workspace .estimate-register .estimate-register-views > .btn[aria-pressed] {
+    width: auto;
+    font-size: .875rem;
+  }
+
+  .daily-workspace .invoice-register #invoice-list > .mobile-list-cards {
+    margin-block-start: 0;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-card {
+    gap: 4px 8px;
+    padding-block: 12px 6px;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-totals .muted {
+    font-size: .8rem;
+  }
+
+  .daily-workspace .invoice-register .invoice-queue-meta[open] + .mobile-list-card-actions {
+    grid-column: 1 / -1;
+  }
+
+  .daily-workspace .invoice-register > .invoice-register-tools {
+    margin-block-start: -10px;
+  }
+
+  .daily-workspace .expense-register .workspace-glass-heading .portal-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .daily-workspace .expense-register .table-shell table,
+  .daily-workspace .expense-register .table-shell tbody {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .daily-workspace .expense-register .table-shell thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .daily-workspace .expense-register .table-shell tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 35%);
+    gap: 5px 8px;
+    border-bottom: 1px solid var(--daily-rule);
+    padding-block: 10px;
+  }
+
+  .daily-workspace .expense-register .table-shell td {
+    display: block;
+    border: 0;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--daily-muted);
+  }
+
+  .daily-workspace .expense-register .table-shell td:nth-child(2) {
+    grid-area: 1 / 1 / 3;
+  }
+
+  .daily-workspace .expense-register .table-shell td:nth-child(5) {
+    grid-area: 1 / 2;
+    font-weight: 650;
+    color: var(--daily-ink);
+  }
+
+  .daily-workspace .expense-register .table-shell td:first-child:not([colspan]) {
+    grid-area: 2 / 2;
+  }
+
+  .daily-workspace .expense-register .table-shell td:is(:first-child:not([colspan]), :nth-child(5)) {
+    text-align: end;
+  }
+
+  .daily-workspace .expense-register .table-shell td[colspan] {
+    grid-column: 1 / -1;
+  }
+}

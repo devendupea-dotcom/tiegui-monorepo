@@ -46,6 +46,7 @@ import { lockInboundLeadPhone } from "@/lib/website-intake-dedupe";
 import { shouldRouteLeadToPipelineSpamReview } from "@/lib/lead-spam-lane";
 import { StatusPill } from "../dashboard-ui";
 import LeadQueueCard from "./lead-queue-card";
+import { contactInitials } from "../customers/contact-initials";
 import {
   getParam,
   requireAppOrgActor,
@@ -682,14 +683,20 @@ export default async function JobsPage(props: {
   return (
     <div className="lead-workspace" data-workspace-no-fade>
       <header className="lead-workspace-head workspace-glass-heading">
-        {!endeavorInquiry && <p className="fieldboard-kicker">{t("jobs.queueKicker")}</p>}
-        <h1>{endeavorInquiry ? t("endeavor.staff.inquiryTitle") : t("jobs.queueTitle")}</h1>
-        <p className="muted lead-workspace-intro">{endeavorInquiry ? t("endeavor.staff.inquiryIntro") : t("jobs.queueIntro")}</p>
-        {canManageAnyOrgJobs(viewer) ? (
+        <div className="daily-contact-heading">
+          <h1>{endeavorInquiry ? t("endeavor.staff.inquiryTitle") : t("appNav.jobs")}</h1>
+          {!endeavorInquiry && (viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY") && (
+            <Link className="btn primary" href={appendQuery(buildJobsHref({ page: String(pageResults.page) }), "quickAdd", "1")} prefetch={false}>
+              <span aria-hidden="true">+</span> {t("buttons.addLead")}
+            </Link>
+          )}
+        </div>
+        {endeavorInquiry && <p className="muted lead-workspace-intro">{t("endeavor.staff.inquiryIntro")}</p>}
+        {endeavorInquiry && canManageAnyOrgJobs(viewer) && (
           <Link className="btn secondary" href={scopedHref("/app/jobs/deleted")}>
             {t("leadRecovery.title")}
           </Link>
-        ) : null}
+        )}
         {saved === "lead-deleted" ? <p role="status">{t("leadRecovery.deleted")}</p> : null}
         {saved === "lead-unavailable" ? <p role="alert">{t("leadRecovery.unavailable")}</p> : null}
         {error === "spam-confirmation" ? (
@@ -717,6 +724,11 @@ export default async function JobsPage(props: {
           >
             {t("jobs.lanes.pipeline")} ({pipelineCount})
           </Link>
+          {!endeavorInquiry && (
+            <Link className="btn secondary" href={scopedHref("/app/customers")} prefetch={false}>
+              {t("appNav.customers")}
+            </Link>
+          )}
           <Link
             className={`btn ${lane === "spam" ? "primary" : "secondary"}`}
             href={buildJobsHref({
@@ -747,7 +759,9 @@ export default async function JobsPage(props: {
         </nav>
         <p className="muted lead-lane-help">
           {lane === "seed"
-            ? "Likely test or seeded records. Hidden from live queues only; no data was moved or deleted."
+            ? locale === "es"
+              ? "Posibles registros de prueba. Están ocultos en las listas activas. No se ha movido ni eliminado ningún dato."
+              : "Likely test or seeded records. Hidden from live queues only. No data was moved or deleted."
             : lane === "spam"
             ? t("jobs.laneHelp.spam")
             : lane === "all"
@@ -801,9 +815,16 @@ export default async function JobsPage(props: {
                 <Link aria-current={lane === "all" ? "page" : undefined} href={buildJobsHref({ lane: "all", openOnly: "0" })} scroll={false}>
                   {t("jobs.lanes.all")} ({allCount})
                 </Link>
-                <Link aria-current={lane === "seed" ? "page" : undefined} href={buildJobsHref({ lane: "seed", openOnly: "0" })} scroll={false}>
-                  {t("jobs.seedReview")} ({seedIds.size})
-                </Link>
+                {!endeavorInquiry && (
+                  <Link aria-current={lane === "seed" ? "page" : undefined} href={buildJobsHref({ lane: "seed", openOnly: "0" })} scroll={false}>
+                    {t("jobs.seedReview")} ({seedIds.size})
+                  </Link>
+                )}
+                {!endeavorInquiry && canManageAnyOrgJobs(viewer) && (
+                  <Link href={scopedHref("/app/jobs/deleted")} prefetch={false}>
+                    {t("leadRecovery.title")}
+                  </Link>
+                )}
               </nav>
               <div className="filters">
                 <label>
@@ -913,12 +934,11 @@ export default async function JobsPage(props: {
                 : t("jobs.onboardingEmptyBody")}
             </p>
             <div className="portal-empty-actions">
-              <Link
-                className="btn primary"
-                href={scopedHref("/app?quickAdd=1")}
-              >
-                {t("buttons.addLead")}
-              </Link>
+              {endeavorInquiry && (viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY") && (
+                <Link className="btn primary" href={scopedHref("/app?quickAdd=1")}>
+                  {t("buttons.addLead")}
+                </Link>
+              )}
               <Link
                 className="btn secondary"
                 href={scopedHref("/app/inbox")}
@@ -1135,7 +1155,8 @@ export default async function JobsPage(props: {
                       <tr key={job.id}>
                         <td>
                           <Link className="table-link lead-table-name" href={job.overviewHref} prefetch={false}>
-                            {job.displayName}
+                            <span className="daily-contact-initials" aria-hidden="true">{contactInitials(job.displayName)}</span>
+                            <span>{job.displayName}</span>
                           </Link>
                           {job.workTypeLabel || job.locationLabel !== "-" ? (
                             <div className="lead-table-service muted">

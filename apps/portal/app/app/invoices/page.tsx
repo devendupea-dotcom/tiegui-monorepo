@@ -1,4 +1,5 @@
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
+import { registerBalances } from "./register-balances";
 import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import DisclosureReport from "@/components/reports/disclosure-report";
 import { headers } from "next/headers";
@@ -428,6 +429,7 @@ export default async function InvoicesPage(props: {
   const query = normalizeInvoiceRegisterSearch(getParam(searchParams?.q));
   const requestedPage = getParam(searchParams?.page);
   const mobile = getParam(searchParams?.mobile) === "1";
+  const openCreate = getParam(searchParams?.create) === "1";
   const es = locale.startsWith("es");
   const registerCopy = es
     ? {
@@ -1020,6 +1022,7 @@ export default async function InvoicesPage(props: {
     isInvoiceCollectionsQueueFilter(queue) ||
     isInvoiceCollectionsAgingFilter(aging);
   const collectionsSummary = summarizeInvoiceCollections(collectionRows);
+  const balances = registerBalances(collectionRows);
   const statusLabel = (value: string) =>
     t(`status.${value.toLowerCase()}` as never);
   const workspacePath = buildInvoiceWorkspacePath({
@@ -1051,14 +1054,14 @@ export default async function InvoicesPage(props: {
   return (
     <div className="invoice-register">
       <section className="field-work-hero invoice-register-hero workspace-glass-heading">
-        <p className="fieldboard-kicker">{t("invoices.billingKicker")}</p>
         <h1>{t("invoices.title")}</h1>
-        <p className="muted">{t("invoices.subtitle")}</p>
         {canCreateStandaloneInvoice ? (
           <details
             className="invoice-create"
-            key={scope.orgId}
-            open={error === "invoice-create" || error === "invoice-contact"}
+            key={`${scope.orgId}-${openCreate}`}
+            open={
+              openCreate || error === "invoice-create" || error === "invoice-contact"
+            }
             id="create-invoice"
           >
             <summary className="btn primary">
@@ -1153,14 +1156,26 @@ export default async function InvoicesPage(props: {
             </form>
           </details>
         ) : null}
-        <div className="invoice-register-total">
-          <span>{t("invoices.collections.outstandingLabel")}</span>
-          <strong>{formatCurrency(collectionsSummary.outstandingTotal)}</strong>
+        <div className="invoice-register-balances">
+          <div className="invoice-register-total">
+            <span>{es ? "Por cobrar" : "To collect"}</span>
+            <strong>{formatCurrency(balances.toCollect)}</strong>
+          </div>
+          <div className="invoice-register-total">
+            <span>{es ? "Borradores sin enviar" : "Unsent drafts"}</span>
+            <strong>{formatCurrency(balances.unsent)}</strong>
+          </div>
         </div>
         <div className="field-work-actions">
-          <a className="btn primary" href="#invoice-list">
-            View invoices
-          </a>
+          <Link
+            className="fieldboard-link"
+            href={buildWorkspaceHref("/app/invoices/recurring", {
+              orgId: scope.orgId,
+              mobile,
+            })}
+          >
+            {es ? "Facturación recurrente" : "Recurring Billing"}
+          </Link>
           <Link
             className="fieldboard-link"
             href={withOrgQuery(
@@ -1173,8 +1188,19 @@ export default async function InvoicesPage(props: {
           </Link>
         </div>
       </section>
-      <section className="card invoice-card invoice-register-tools">
-        <h2>Collections &amp; billing tools</h2>
+      <details
+        className="card invoice-card invoice-register-tools"
+        open={Boolean(
+          recentFailedCollectionAttempts.length ||
+          latestAutomationRun?.status === "ERROR" ||
+          latestAutomationRun?.errorMessage ||
+          saved === "fresh-link-reminder" ||
+          error === "fresh-link-reminder" ||
+          error === "readonly" ||
+          error === "worker-permission"
+        )}
+      >
+        <summary>{es ? "Cobros y facturación" : "Collections & billing tools"}</summary>
         <div className="dashboard-stats-grid invoice-register-stats">
           <div className="dashboard-stat-tile">
             <span>{t("invoices.collections.overdueLabel")}</span>
@@ -1506,15 +1532,9 @@ export default async function InvoicesPage(props: {
           </form>
         ) : null}
         <div className="quick-links" style={{ marginTop: 12 }}>
-          <Link
-            className="btn secondary"
-            href={buildWorkspaceHref("/app/invoices/recurring", {
-              orgId: scope.orgId,
-              mobile,
-            })}
-          >
-            Recurring Billing
-          </Link>
+          <a className="btn secondary" href="#invoice-list">
+            {es ? "Ver facturas" : "View invoices"}
+          </a>
           <Link
             className="btn secondary"
             href={withOrgQuery(
@@ -1590,10 +1610,10 @@ export default async function InvoicesPage(props: {
             {statusLabel("OVERDUE")}: {counts.OVERDUE || 0}
           </span>
         </div>
-      </section>
+      </details>
 
       <section className="card invoice-card" id="invoice-list">
-        <h2>Invoice register</h2>
+        <h2>{es ? "Registro de facturas" : "Invoice register"}</h2>
         {reviewedInvoiceCandidates.length ? (
           <details className="invoice-detail-tools">
             <summary>Review flagged invoices ({reviewedInvoiceCandidates.length})</summary>
@@ -1649,7 +1669,7 @@ export default async function InvoicesPage(props: {
             className="invoice-detail-tools invoice-list-filter"
             open={Boolean(status || openOnly === "1" || queue || aging)}
           >
-            <summary>Filter invoices</summary>
+            <summary>{es ? "Filtrar facturas" : "Filter invoices"}</summary>
             <form
               className="filters invoice-register-filters"
               method="get"
@@ -1741,6 +1761,12 @@ export default async function InvoicesPage(props: {
               </Link>
             </form>
           </details>
+          {visibleRows.length > 0 ? (
+            <label className="invoice-table-toggle" hidden>
+              <input type="checkbox" />
+              {es ? "Vista de tabla" : "Table view"}
+            </label>
+          ) : null}
         </div>
         {visibleRows.length === 0 ? (
           <div className="portal-empty-state">
@@ -1791,6 +1817,15 @@ export default async function InvoicesPage(props: {
                     className="mobile-list-card invoice-queue-card"
                   >
                     <div className="invoice-queue-heading">
+                      <span className="finance-monogram" aria-hidden="true" hidden>
+                        {row.customer.name
+                          .trim()
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map((part) => Array.from(part)[0])
+                          .join("")
+                          .toUpperCase()}
+                      </span>
                       <div className="stack-cell">
                         <Link className="table-link" href={row.invoiceHref}>
                           {row.customer.name}
@@ -1807,7 +1842,11 @@ export default async function InvoicesPage(props: {
                     </div>
                     <div className="invoice-queue-totals">
                       <div className="stack-cell">
-                        <span className="muted">Balance due</span>
+                        <span className="muted">
+                          {row.status === "DRAFT"
+                            ? es ? "Borrador sin enviar" : "Unsent draft"
+                            : es ? "Saldo pendiente" : "Balance due"}
+                        </span>
                         <strong>{formatCurrency(row.balanceDue)}</strong>
                       </div>
                       <span className="muted">
@@ -1822,7 +1861,7 @@ export default async function InvoicesPage(props: {
                       </span>
                     </div>
                     <details className="invoice-queue-meta">
-                      <summary>Payment details</summary>
+                      <summary>{es ? "Detalles de pago" : "Payment details"}</summary>
                       <div className="quick-meta">
                         {row.checkoutIssueLabel ? (
                           <span className="badge status-overdue">

@@ -4,15 +4,19 @@ import test from "node:test";
 
 const read = (path) => readFileSync(new URL(`../app/${path}`, import.meta.url), "utf8");
 
-test("Today presents its next action before metrics in reading and keyboard order", () => {
+test("Today keeps a single actionable queue, the next stop and safe directions", () => {
   const markup = read("app/owner-today-view.tsx");
-  assert.ok(markup.indexOf("workspace-glass-feature") < markup.indexOf('className="today-overview"'));
-  for (const section of ["attention", "schedule", "payments"]) {
-    assert.ok(markup.includes(`href="#today-${section}"`));
-    assert.ok(markup.includes(`id="today-${section}"`));
-  }
-  assert.match(markup, /focus\.actionHref\.startsWith\("tel:"\)/);
-  assert.match(markup, /<DirectionsLink address=\{focus\.directionAddress\}/);
+  const attention = markup.indexOf('id="today-attention"');
+  const schedule = markup.indexOf('id="today-schedule"');
+  assert.ok(attention >= 0 && schedule > attention);
+  assert.match(markup, /id="today-payments"/);
+  assert.match(markup, /task\.actionHref\.startsWith\("tel:"\)/);
+  assert.match(markup, /buildDirectionsHref\(visit\.address\)/);
+  assert.match(markup, /href=\{directions\}[^>]*referrerPolicy="no-referrer"/);
+  assert.doesNotMatch(markup, /<(?:iframe|img)\b/);
+  assert.match(markup, /splitTodayVisits\(jobs\)/);
+  assert.match(markup, /<VisitCard visit=\{next\}/);
+  assert.match(markup, /rest\.map\(visit/);
 });
 
 test("lead lanes keep native navigation and customer search keeps workspace context", () => {
@@ -21,7 +25,7 @@ test("lead lanes keep native navigation and customer search keeps workspace cont
   assert.match(leads, /method="get"\s+action="\/app\/jobs"/);
   assert.match(leads, /className="lead-workspace-tools lead-queue-filters"/);
   const customers = read("app/customers/page.tsx");
-  assert.match(customers, /<input type="search" aria-label="Search customers" name="q"/);
+  assert.match(customers, /<input type="search" aria-label=\{es \? "Buscar clientes" : "Search customers"\} name="q"/);
   assert.match(customers, /<input type="hidden" name="orgId" value=\{scope\.orgId\}/);
   assert.match(customers, /customerDirectoryWhere\(\{ orgId: scope\.orgId, workerId:/);
   assert.match(customers, /href=\{customerPath\(.*encodeURIComponent\(customer\.id\)/);
@@ -71,17 +75,17 @@ test("finance and inbox lists are never loaded using a different default workspa
   assert.match(inbox, /const query = `\?orgId=\$\{encodeURIComponent\(orgId\)\}`;/);
 });
 
-test("Today shortcuts keep the same scoped destinations and a visibly actionable layout", () => {
+test("Today shortcuts preserve scoped destinations, keyboard focus and phone-sized targets", () => {
   const today = read("app/owner-today-view.tsx");
-  const rail = today.match(/<nav className="today-action-rail"[\s\S]*?<\/nav>/)?.[0];
+  const rail = today.match(/<nav className="day-shortcuts"[\s\S]*?<\/nav>/)?.[0];
   assert.ok(rail);
-  for (const link of ["newEstimate", "fieldNotes", "invoices"]) {
+  for (const link of ["addJob", "newEstimate", "fieldNotes", "invoices", "inbox"]) {
     assert.ok(rail.includes(`href={links.${link}}`), link);
   }
-  const css = read("workspace-glass.css");
-  assert.match(css, /\.today-action-rail > a \{[^}]*min-height: 48px;[^}]*border: 1px solid/);
-  assert.match(read("workspace-accent-coherence.css"), /\[data-workspace-accent="ocean"\] \.today-action-rail > \.today-action-scan \{[^}]*linear-gradient\(168deg, #06152f 8%, #163675 42%, #2457b4 100%\)/);
-  assert.match(css, /\.today-action-rail > a:focus-visible \{\s*outline: 2px solid/);
+  const css = read("app/today.css");
+  assert.match(css, /\.day-footer\) a \{[^}]*min-height: 44px/);
+  assert.match(css, /:focus-visible \{\s*outline: 2px solid/);
+  assert.match(css, /--day-action: var\(--daily-accent/);
 });
 
 test("desktop lead pipeline pairs five sized columns with five scoped headers", () => {
@@ -137,16 +141,15 @@ test("Ocean's lead action uses a blue fade with contrast throughout the glossy f
   }
 });
 
-test("Today puts real quick actions above the fold without duplicating the rail", () => {
+test("Today exposes a single Create button before either list and respects read-only roles", () => {
   const view = read("app/owner-today-view.tsx");
-  const header = view.indexOf("</header>");
-  const next = view.indexOf('className="today-next-move ');
-  const rail = view.match(/<nav className="today-action-rail"[\s\S]*?<\/nav>/g);
-  assert.equal(rail?.length, 1);
-  assert.ok(header < view.indexOf(rail[0]) && view.indexOf(rail[0]) < next);
-  for (const link of ["newEstimate", "fieldNotes", "invoices"]) {
-    assert.ok(rail[0].includes(`href={links.${link}}`), link);
-  }
+  assert.equal(view.match(/<DailyCreateButton\b/g)?.length, 1);
+  assert.ok(view.indexOf("<DailyCreateButton") < view.indexOf('id="today-attention"'));
+  assert.match(view, /createOrgId && <DailyCreateButton orgId=\{createOrgId\}/);
+  const worker = read("app/worker-ops-dashboard.tsx");
+  assert.match(worker, /viewer\.calendarAccessRole === "WORKER" && !isEndeavorPortal\(scope.orgId\)/);
+  assert.match(worker, /createOrgId=\{canCreate \? scope\.orgId : undefined\}/);
+  assert.match(worker, /buildWorkspaceHref\(path, \{ orgId: scope\.orgId, mobile \}\)/);
 });
 
 test("Today shortcuts keep workspace scope and open the existing estimate and scanner entry points", async () => {
@@ -162,13 +165,14 @@ test("Today shortcuts keep workspace scope and open the existing estimate and sc
   assert.match(read("app/field-notes/field-notes-scanner.tsx"), /capture=\{camera \? "environment" : undefined\}/);
 });
 
-test("Mobile Today keeps the theme canvas and uses touch-sized glass controls in three tracks", () => {
-  const css = read("workspace-glass.css").split("/* Today on a phone:")[1];
-  assert.match(css, /@media screen and \(max-width: 680px\)/);
-  assert.match(css, /\.today-action-rail \{[^}]*repeat\(3, minmax\(0, 1fr\)\)/);
-  assert.match(css, /\.today-action-rail > a \{[^}]*min-height: 68px;[^}]*color: var\(--foreground, var\(--text\)\)/);
-  assert.match(css, /today-action-rail > a > span[^}]*grid-column: 1;[^}]*grid-row: 2;/);
-  assert.doesNotMatch(css, /backdrop-filter|position: fixed|\.mobile-action-bar|:root/);
+test("Mobile Today exposes remaining actionable rows through one accessible disclosure", () => {
+  const css = read("app/today.css");
+  assert.match(css, /@media \(max-width: 760px\) \{[\s\S]*\.day-columns \{ grid-template-columns: minmax\(0,1fr\)/);
+  assert.match(css, /button\[aria-expanded="false"\] \+ div \{ display: none/);
+  assert.match(css, /\.day-disclosure > button \{[^}]*min-height: 44px/);
+  const disclosure = read("app/daily-today-disclosure.tsx");
+  assert.match(disclosure, /aria-expanded=\{open\} aria-controls=\{id\}/);
+  assert.match(disclosure, /<div id=\{id\}>\{children\}<\/div>/);
 });
 
 test("Endeavor owners can reach all four quick actions in their current workspace and phone layout", () => {

@@ -155,7 +155,7 @@ export default function LoginForm({
 
   return (
     <main
-      className="page auth-surface"
+      className={brand ? "page auth-surface" : "page auth-surface daily-login"}
       data-endeavor-portal={brand ? "" : undefined}
       lang={brand ? locale : undefined}
     >

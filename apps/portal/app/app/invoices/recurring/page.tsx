@@ -328,7 +328,7 @@ export default async function RecurringBillingPage(
                 : null;
 
   return (
-    <>
+    <div className="recurring-register">
       <section className="card">
         <div className="invoice-header-row">
           <div className="stack-cell">
@@ -626,6 +626,6 @@ export default async function RecurringBillingPage(
           </div>
         )}
       </section>
-    </>
+    </div>
   );
 }

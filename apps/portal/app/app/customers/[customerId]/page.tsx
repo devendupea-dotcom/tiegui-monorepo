@@ -3,6 +3,7 @@ import styles from "./profile.module.css";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { getRequestI18nContext } from "@/lib/i18n";
 import {
   customerDirectoryWhere,
   customerLeadScope,
@@ -14,10 +15,6 @@ import {
   requireAppPageViewer,
 } from "../../_lib/portal-viewer";
 
-const money = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
 export const dynamic = "force-dynamic";
 
 export default async function CustomerDetails(props: {
@@ -115,49 +112,66 @@ export default async function CustomerDetails(props: {
     },
   });
   if (!customer) notFound();
+  const { locale, messages } = await getRequestI18nContext();
+  const es = locale === "es";
+  const money = new Intl.NumberFormat(es ? "es-US" : "en-US", { style: "currency", currency: "USD" });
+  const statusLabel = (status: string) => {
+    const key = status.toLowerCase();
+    return Object.hasOwn(messages.status, key)
+      ? messages.status[key as keyof typeof messages.status]
+      : status.replaceAll("_", " ").toLowerCase();
+  };
   return (
-    <div className={"dashboard-shell " + styles.layout}>
+    <div className={"dashboard-shell daily-customer-profile " + styles.layout}>
       <section className="card">
         <Link
           className="btn secondary"
           href={customerPath("/app/customers", ctx)}
         >
-          Back to customers
+          ← {es ? "Volver a clientes" : "Back to customers"}
         </Link>
-        <h1>{customer.name || "Unnamed customer"}</h1>
+        <h1>{customer.name || (es ? "Cliente sin nombre" : "Unnamed customer")}</h1>
         <dl className={styles.details}>
           {customer.phoneE164 ? (
             <div>
-              <dt>Phone</dt>
-              <dd>{customer.phoneE164}</dd>
+              <dt>{es ? "Teléfono" : "Phone"}</dt>
+              <dd>
+                {/^\+[1-9]\d{6,14}$/.test(customer.phoneE164)
+                  ? <a href={`tel:${customer.phoneE164}`}>{customer.phoneE164}</a>
+                  : customer.phoneE164}
+              </dd>
             </div>
           ) : null}
           {customer.email ? (
             <div>
-              <dt>Email</dt>
-              <dd>{customer.email}</dd>
+              <dt>{es ? "Correo" : "Email"}</dt>
+              <dd>
+                {/^[^\s@?#,;]+@[^\s@?#,;]+$/.test(customer.email)
+                  ? <a href={`mailto:${encodeURIComponent(customer.email).replace("%40", "@")}`}>{customer.email}</a>
+                  : customer.email}
+              </dd>
             </div>
           ) : null}
           {customer.addressLine ? (
             <div>
-              <dt>Address</dt>
+              <dt>{es ? "Dirección" : "Address"}</dt>
               <dd>{customer.addressLine}</dd>
             </div>
           ) : null}
         </dl>
       </section>
       {customer.leads.length === 0 && (
-        <p className="muted">No linked leads to show.</p>
+        <p className="muted">{es ? "No hay leads vinculados." : "No linked leads to show."}</p>
       )}
       {customer.leads.map((lead) => (
         <section key={lead.id} className={"card " + styles.project}>
           <div>
-            <span className="muted">{lead.status.replaceAll("_", " ")}</span>
+            <span className="muted">{statusLabel(lead.status)}</span>
             <h2>
               {lead.businessType ||
                 lead.businessName ||
                 lead.contactName ||
-                "Project"}
+                (es ? "Proyecto" : "Project")}
             </h2>
           </div>
           <div className={styles.actions}>
@@ -166,7 +180,7 @@ export default async function CustomerDetails(props: {
               href={customerPath("/app/inbox", ctx, { leadId: lead.id })}
               prefetch={false}
             >
-              Messages
+              {messages.appNav.inbox}
             </Link>
             {canEdit &&
               customer.phoneE164 &&
@@ -178,7 +192,7 @@ export default async function CustomerDetails(props: {
                   })}
                   prefetch={false}
                 >
-                  Scan field notes
+                  {es ? "Escanear notas" : "Scan field notes"}
                 </Link>
               )}
             <Link
@@ -186,22 +200,22 @@ export default async function CustomerDetails(props: {
               href={customerPath("/app/jobs/" + lead.id, ctx)}
               prefetch={false}
             >
-              Open lead
+              {es ? "Abrir lead" : "Open lead"}
             </Link>
           </div>
           {lead.messages[0] && (
             <div>
               <small className="muted">
                 {lead.messages[0].direction === "INBOUND"
-                  ? "Latest from customer"
-                  : "Latest reply"}
+                  ? es ? "Último mensaje del cliente" : "Latest from customer"
+                  : es ? "Última respuesta" : "Latest reply"}
               </small>
               <p>{lead.messages[0].body.slice(0, 320)}</p>
             </div>
           )}
           {lead.leadNotes[0] && (
             <details>
-              <summary>Latest field note</summary>
+              <summary>{es ? "Última nota de campo" : "Latest field note"}</summary>
               <p style={{ whiteSpace: "pre-wrap" }}>{lead.leadNotes[0].body}</p>
             </details>
           )}
@@ -219,15 +233,15 @@ export default async function CustomerDetails(props: {
                       ...(date ? { date } : {}),
                     })}
                   >
-                    <strong>Dispatch · {job.serviceType}</strong>
+                    <strong>{messages.appNav.dispatch} · {job.serviceType}</strong>
                     <span>
                       {date
-                        ? new Intl.DateTimeFormat("en-US", {
+                        ? new Intl.DateTimeFormat(es ? "es-US" : "en-US", {
                             month: "short",
                             day: "numeric",
                             timeZone: "UTC",
                           }).format(job.scheduledDate!)
-                        : "Unscheduled"}{" "}
+                        : es ? "Sin programar" : "Unscheduled"}{" "}
                       {job.scheduledStartTime || ""} →
                     </span>
                   </Link>
@@ -244,7 +258,7 @@ export default async function CustomerDetails(props: {
                     {estimate.estimateNumber} · {estimate.title}
                   </strong>
                   <span>
-                    {estimate.status.toLowerCase()} ·{" "}
+                    {statusLabel(estimate.status)} ·{" "}
                     {money.format(Number(estimate.total))} →
                   </span>
                 </Link>
@@ -256,9 +270,9 @@ export default async function CustomerDetails(props: {
                   prefetch={false}
                   href={customerPath("/app/invoices/" + invoice.id, ctx)}
                 >
-                  <strong>Invoice {invoice.invoiceNumber}</strong>
+                  <strong>{es ? "Factura" : "Invoice"} {invoice.invoiceNumber}</strong>
                   <span>
-                    {invoice.status.toLowerCase()} ·{" "}
+                    {statusLabel(invoice.status)} ·{" "}
                     {money.format(Number(invoice.total))} →
                   </span>
                 </Link>

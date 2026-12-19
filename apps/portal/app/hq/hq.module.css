@@ -162,3 +162,13 @@
   .agendaTime { display: flex; flex-wrap: wrap; align-items: center; grid-column: 1 / -1; }
   .agendaRow .action { grid-column: 2; }
 }
+
+@media screen {
+  .shell :is(.header, .panel, .hero) { border-radius: 12px; box-shadow: none; }
+  .shell .header { border: 0; padding: 0 0 14px; border-bottom: 1px solid var(--daily-rule); border-radius: 0; }
+  .shell .hero { color: var(--daily-ink); background: var(--daily-soft); padding: clamp(16px, 3vw, 28px); }
+  .shell .hero h1 { font-size: clamp(26px, 3vw, 34px); }
+  .shell .hero p { color: var(--daily-muted); }
+  .shell :is(.row, .nav a, .action, .tools summary) { border-radius: 8px; font-weight: 600; }
+  .shell .nav a[aria-current=page] { background: var(--daily-tint); color: var(--daily-accent); }
+}

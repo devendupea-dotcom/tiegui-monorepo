@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { useLocale } from "next-intl";
-import { QUICK_ADD_LEAD_EVENT } from "@/lib/workspace-quick-add";
-import { buildWorkspaceHref, workspaceNavigationContext } from "@/lib/workspace-tools";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { navIcons } from "./client-portal-nav";
+import { isBuilderWorkspace, resolvePortalNavSections } from "@/lib/portal-navigation";
+import { buildWorkspaceHref, isWorkspaceNavActive, workspaceNavigationContext } from "@/lib/workspace-tools";
 
 function isEditingText(element: Element | null): boolean {
   if (!(element instanceof HTMLElement)) return false;
@@ -76,26 +77,45 @@ function useSoftwareKeyboardOpen() {
   return open;
 }
 
-export default function MobileActionBar({ defaultOrgId }: { defaultOrgId?: string | null }) {
-  const spanish = useLocale().startsWith("es");
+export default function MobileActionBar({
+  defaultOrgId, internalUser, portalVertical, expanded, onMore,
+}: {
+  defaultOrgId?: string | null;
+  internalUser: boolean;
+  portalVertical?: string | null;
+  expanded: boolean;
+  onMore: () => void;
+}) {
+  const t = useTranslations("appNav");
   const keyboardOpen = useSoftwareKeyboardOpen();
-  const searchParams = useSearchParams();
-  const context = workspaceNavigationContext(searchParams, defaultOrgId);
-  const scheduleHref = buildWorkspaceHref("/app/calendar?quickAction=schedule", context);
-  const blockHref = buildWorkspaceHref("/app/calendar?quickAction=block", context);
+  const pathname = usePathname();
+  const context = workspaceNavigationContext(useSearchParams(), defaultOrgId);
+  const builder = isBuilderWorkspace({ internalUser, portalVertical });
+  const links = resolvePortalNavSections({ internalUser, portalVertical, orgId: context.orgId })
+    .flatMap((section) => section.links);
+  const tabs = ["today", "inbox", "calendar", "jobs"].flatMap((id) => links.filter((link) => link.id === id));
+  const inMore = !tabs.some((link) => isWorkspaceNavActive(link.href, pathname));
 
   return (
-    <nav className="mobile-action-bar" data-keyboard-open={keyboardOpen ? "true" : undefined} aria-label={spanish ? "Acciones rápidas" : "Quick actions"}>
-      <button type="button" className="mobile-action-btn primary" data-mobile-quick-add aria-haspopup="dialog"
-        onClick={(event) => window.dispatchEvent(new CustomEvent(QUICK_ADD_LEAD_EVENT, { detail: { trigger: event.currentTarget } }))}>
-        <span aria-hidden="true">+</span>{spanish ? "Agregar lead" : "Add lead"}
+    <nav className="mobile-action-bar" data-keyboard-open={keyboardOpen ? "true" : undefined} aria-label={t("navigationLabel")}>
+      {tabs.map((link) => (
+        <Link key={link.id} href={buildWorkspaceHref(link.href, context)} prefetch={false}
+          aria-current={isWorkspaceNavActive(link.href, pathname) ? "page" : undefined}>
+          {navIcons[link.id]}
+          {t(builder && link.builderLabelKey ? link.builderLabelKey : link.labelKey)}
+        </Link>
+      ))}
+      <button type="button" className="mobile-portal-menu-btn" aria-expanded={expanded}
+        data-active={inMore || undefined} aria-haspopup="dialog"
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          onMore();
+        }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+        </svg>
+        {t("more")}
       </button>
-      <Link className="mobile-action-btn" href={scheduleHref} prefetch={false}>
-        {spanish ? "Agendar" : "Schedule"}
-      </Link>
-      <Link className="mobile-action-btn" href={blockHref} prefetch={false}>
-        {spanish ? "Bloquear tiempo" : "Block time"}
-      </Link>
     </nav>
   );
 }

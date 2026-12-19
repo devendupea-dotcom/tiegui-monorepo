@@ -131,9 +131,6 @@ type InboxCopy = {
     sendMessage: string;
   };
   title: string;
-  subtitle: string;
-  openJobFolder: string;
-  openJob: string;
   activeThreads: string;
   activeThreadsBody: string;
   unread: string;
@@ -208,10 +205,6 @@ function getInboxCopy(locale: string): InboxCopy {
         sendMessage: "No se pudo enviar el mensaje.",
       },
       title: "Bandeja",
-      subtitle:
-        "Conversaciones, llamadas y seguimiento en una sola bandeja operativa.",
-      openJobFolder: "Abrir lead",
-      openJob: "Abrir lead",
       activeThreads: "Conversaciones activas",
       activeThreadsBody: "Clientes con actividad reciente",
       unread: "No leidos",
@@ -288,9 +281,6 @@ function getInboxCopy(locale: string): InboxCopy {
       sendMessage: "Could not send message.",
     },
     title: "Inbox",
-    subtitle: "Leads, calls, and follow-up in one communication workspace.",
-    openJobFolder: "Open Lead",
-    openJob: "Open Lead",
     activeThreads: "Active threads",
     activeThreadsBody: "Customers with recent activity",
     unread: "Unread",
@@ -1581,14 +1571,15 @@ export default function UnifiedInbox({
       {!isNarrow ? <div className="inbox-card-head">
         <div className="stack-cell">
           <h1>{copy.title}</h1>
-          <p className="muted inbox-intro">{copy.subtitle}</p>
           {workspaceMessagingNotice ? (
             <p className="form-status inbox-workspace-notice">{workspaceMessagingNotice}</p>
           ) : null}
         </div>
-        <Link className="btn secondary" href={jobHref}>
-          {copy.openJobFolder}
-        </Link>
+        {!selectedLeadId && (
+          <Link className="btn secondary" href={jobHref} prefetch={false}>
+            {es ? "Ver leads" : "View leads"}
+          </Link>
+        )}
       </div> : null}
 
       {loadingList && !isNarrow ? (
@@ -1825,6 +1816,13 @@ export default function UnifiedInbox({
                       {copy.call}
                     </a>
                   ) : null}
+                  {isNarrow && canManage && !practice && !isDemoThread && !showDemo &&
+                    leadContext && leadContext.id === selectedLeadId && !leadContext.isBlockedCaller &&
+                    !leadContext.potentialSpam && !["DNC", "NOT_INTERESTED"].includes(leadContext.status) && (
+                    <Link className="btn secondary" href={calendarHref} prefetch={false}>
+                      {es ? "Programar" : "Schedule"}
+                    </Link>
+                  )}
                   {isNarrow ? (
                     <button
                       type="button"
@@ -1834,11 +1832,7 @@ export default function UnifiedInbox({
                     >
                       {copy.info}
                     </button>
-                  ) : (
-                    <Link className="btn secondary" href={jobHref}>
-                      {copy.openJob}
-                    </Link>
-                  )}
+                  ) : null}
                 </div>
               </header>
 

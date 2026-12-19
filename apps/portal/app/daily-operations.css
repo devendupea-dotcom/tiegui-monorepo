@@ -1,0 +1,198 @@
+/* Visible controls share a hierarchy across scheduling, records and settings.
+   Keep warning, destructive, validation and calendar event colors contextual. */
+@media screen {
+  :root .daily-workspace :is(.card, .table-shell, .settings-integration-card, .mobile-list-card, .dashboard-list-row) {
+    border-color: var(--daily-rule);
+    border-radius: 12px;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  :root .daily-workspace :is(.card, .settings-integration-card, .mobile-list-card):not(.danger,.warning,.tone-panel,.is-target,.dispatch-summary-card--warning) {
+    background: var(--daily-paper);
+  }
+  :root .daily-workspace .workspace-content :where(.card,.workspace-glass-heading) :is(h1,h2,h3),
+  :root .daily-workspace .workspace-glass-heading h1 {
+    font-family: var(--polish-font);
+    color: var(--daily-ink);
+    text-transform: none;
+    letter-spacing: -.032em;
+  }
+  :root .daily-workspace :is(.workspace-glass-heading, .job-records-shell, .jobcal-toolbar, .dispatch-header) h1 {
+    font-size: clamp(26px, 2.5vw, 32px);
+    font-weight: 700;
+    line-height: 1.16;
+  }
+  :root .daily-workspace .muted:not(.text-danger) { color: var(--daily-muted); }
+  :root .daily-workspace :is(.table-link,.link) { color: var(--daily-accent); }
+  :root .daily-workspace :is(.btn, .jobcal-segment-btn, .jobcal-mobile-day-pill, .template-chip) {
+    box-shadow: none;
+    border-radius: 8px;
+    font-family: var(--polish-font);
+    line-height: 1.3;
+    letter-spacing: -.005em;
+    font-weight: 600;
+    text-transform: none;
+    white-space: normal;
+  }
+  :root .daily-workspace[data-workspace-appearance] .btn.primary:not(:disabled,[aria-disabled="true"],[aria-pressed],[aria-current]),
+  :root .daily-login .auth-card .btn.primary {
+    color: var(--daily-on-accent);
+    -webkit-text-fill-color: currentColor;
+    background: var(--daily-accent);
+    border-color: transparent;
+    box-shadow: none;
+    text-shadow: none;
+  }
+  :root .daily-workspace[data-workspace-appearance] .btn.primary:not(:disabled,[aria-disabled="true"],[aria-pressed],[aria-current]):hover {
+    background: color-mix(in srgb, var(--daily-accent) 87%, var(--daily-ink));
+  }
+  :root .daily-workspace .btn.secondary:not(.active,.danger,.btn-logout,[aria-pressed=true],[aria-current]) {
+    color: var(--daily-ink);
+    border-color: var(--daily-rule);
+    background: var(--daily-paper);
+  }
+  :root .daily-workspace .btn.secondary:not(.danger,.active,.btn-logout,[aria-pressed=true]):hover { background: var(--daily-soft); }
+  :root .daily-workspace :is(.workspace-settings-head,.workspace-catalog-head,.jobcal-shell.card,.card:has(> .dispatch-header)),
+  :root .daily-workspace .job-records-shell > .card:first-child {
+    border: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    min-width: 0;
+    margin: 0;
+  }
+  :root .daily-workspace :is(.workspace-catalog-head,.workspace-settings-head,.dispatch-header,.jobcal-toolbar-primary) p {
+    font-size: 14px; margin: 4px 0 0; color: var(--daily-muted);
+  }
+  :root .daily-workspace :is(.data-table, .table-shell) :is(th,td) { border-color: var(--daily-rule); }
+  :root .daily-workspace .data-table th {
+    color: var(--daily-muted); background: var(--daily-soft);
+    font: 600 13px/1.35 var(--polish-font); letter-spacing: normal; text-transform: none;
+  }
+  :root .daily-workspace :is(.filters,.jobcal-toolbar,.dispatch-toolbar,.settings-integration-card,.quicklead-modal,.workspace-tool-dialog)
+    :is(input:not([type="checkbox"],[type="radio"],[type="file"]),textarea,select) {
+    border: 1px solid var(--daily-rule);
+    background-color: var(--daily-soft);
+    color: var(--daily-ink);
+    border-radius: 8px;
+    box-shadow: none;
+    font-family: var(--polish-font);
+  }
+  :root .daily-workspace :is(button,summary,a,select,textarea,input):focus-visible {
+    outline: 2px solid var(--daily-accent);
+    outline-offset: 2px;
+  }
+  :root .daily-workspace :is(.jobcal-toolbar, .dispatch-toolbar) {
+    background: var(--daily-paper);
+    box-shadow: none;
+    border: 0;
+    border-bottom: 1px solid var(--daily-rule);
+    border-radius: 0;
+    padding: 0 0 16px;
+    margin: 0 0 12px;
+    gap: 14px;
+  }
+  :root .daily-workspace .jobcal-shell .jobcal-kicker { display: none; }
+  :root .daily-workspace .jobcal-header-row h2 { font-size: 18px; }
+  :root .daily-workspace :is(.jobcal-segment, .dispatch-view-toggle) {
+    border-radius: 10px; border: none; background: var(--daily-soft); padding: 3px; gap: 3px;
+  }
+  :root .daily-workspace .jobcal-shell .jobcal-segment-btn,
+  :root .daily-workspace .dispatch-view-toggle .dispatch-toggle.btn.secondary {
+    border: none; background: none; color: var(--daily-muted); padding: 8px 12px; box-shadow: none;
+  }
+  :root .daily-workspace .jobcal-shell :is(.jobcal-segment-btn.active, .jobcal-mobile-day-pill.active),
+  :root .daily-workspace .dispatch-view-toggle .dispatch-toggle.btn.secondary.active {
+    background: var(--daily-tint); color: var(--daily-accent); border-color: var(--daily-accent); font-weight: 700;
+  }
+  :root .daily-workspace .jobcal-mobile-day-pill.active :is(span, strong, small) { color: inherit; }
+  :root .daily-workspace .jobcal-shell :is(.jobcal-mobile-day,.jobcal-worker-filter,.jobcal-month,.jobcal-mobile-day-header,.jobcal-mobile-day-pill:not(.active)) {
+    background: var(--daily-paper);
+    border-color: var(--daily-rule);
+    color: var(--daily-ink);
+    box-shadow: none;
+  }
+  :root .daily-workspace .dispatch-summary-grid { gap: 0; padding: 0; margin: 0 0 14px; border-bottom: 1px solid var(--daily-rule); }
+  :root .daily-workspace .dispatch-summary-grid .dispatch-summary-card {
+    min-height: 0; box-shadow: none; border: 0; background: none; padding: 8px 8px 14px;
+  }
+  :root .daily-workspace .dispatch-summary-card strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+  :root .daily-workspace .dispatch-board .dispatch-column:not(.is-target) { background: var(--daily-soft); }
+  :root .daily-workspace .dispatch-column-head { background: var(--daily-soft); border-color: var(--daily-rule); }
+  :root .daily-workspace :is(.workspace-preferences-panel,.workspace-tool-dialog,.quicklead-modal) {
+    background: var(--daily-paper); border-color: var(--daily-rule); color: var(--daily-ink);
+  }
+  :root .daily-workspace .mobile-list-cards { gap: 0; }
+  :root .daily-workspace .mobile-list-cards > .mobile-list-card {
+    border: 0; border-radius: 0; border-bottom: 1px solid var(--daily-rule); padding: 14px 0;
+  }
+  :root .daily-workspace .settings-integration-card { padding: 16px; }
+  :root .daily-login { background: var(--daily-rail); }
+  :root .daily-login .auth-card {
+    background: var(--daily-paper); box-shadow: none; border: 1px solid var(--daily-rule); border-radius: 16px;
+    color: var(--daily-ink);
+  }
+  :root .daily-login .auth-card :is(h1,h2,.btn) { font-family: var(--polish-font); letter-spacing: -.025em; text-transform: none; }
+  :root .daily-login .auth-card .btn { border-radius: 9px; }
+  :root #hq-workspace-content[data-workspace-appearance] {
+    --hq-accent: var(--daily-accent);
+    --hq-ink: var(--daily-on-accent);
+    --hq-line: var(--daily-rule);
+  }
+}
+@media screen and (max-width: 980px) {
+  :root .daily-workspace :is(.jobcal-toolbar, .dispatch-toolbar) { gap: 10px; padding-bottom: 12px; }
+  :root .daily-workspace .jobcal-shell .jobcal-segment-btn { padding-inline: 6px; min-height: 44px; }
+  :root .daily-workspace input:is([type="text"],[type="search"],[type="email"],[type="tel"]),
+  :root .daily-workspace :is(textarea,select) { font-size: 16px; }
+}
+@media screen {
+  :root .portal-shell.daily-workspace .workspace-content :is(.estimate-workspace-heading, .invoice-register-hero, .invoice-detail-shell > .field-work-hero) {
+    background: none; padding: 0; border: none; border-radius: 0; box-shadow: none;
+  }
+  :root .portal-shell.daily-workspace .estimate-register .estimate-register-views > .btn[aria-pressed] {
+    border: 0;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    padding-inline: 3px;
+    background: none;
+    color: var(--daily-muted);
+  }
+  :root .portal-shell.daily-workspace .estimate-register .estimate-register-views > .btn[aria-pressed="true"] {
+    border-bottom-color: currentColor;
+    color: var(--daily-accent);
+  }
+  :root .daily-workspace .jobcal-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  :root .daily-workspace .jobcal-toolbar .jobcal-direct-schedule { justify-self: end; width: auto; max-width: 100%; }
+  :root .daily-workspace .jobcal-toolbar-controls { grid-column: 1 / -1; min-width: 0; }
+  :root .daily-workspace .jobcal-toolbar .jobcal-workspace-timezone { font-size: 13px; overflow-wrap: anywhere; }
+  :root .daily-workspace .jobcal-header-row { padding: 0; border: none; background: none; }
+  :root .daily-workspace .jobcal-header-row strong { color: var(--daily-ink); font-size: 17px; letter-spacing: -.02em; }
+  :root .daily-workspace .jobcal-shell :is(.jobcal-day-column,.jobcal-split-toggle,.jobcal-month-picker) {
+    background: var(--daily-paper); border-color: var(--daily-rule); color: var(--daily-ink);
+  }
+  :root .daily-workspace .jobcal-shell .jobcal-slot-row.even { background: var(--daily-paper); }
+  :root .daily-workspace .jobcal-shell .jobcal-slot-row.odd { background: var(--daily-soft); }
+  :root .daily-workspace .jobcal-shell .jobcal-slot-line { background: var(--daily-rule); }
+  :root .daily-workspace .jobcal-shell .jobcal-today-pill { background: var(--daily-tint); color: var(--daily-accent); }
+}
+@media screen and (max-width: 980px) {
+  :root .daily-workspace .jobcal-shell .jobcal-toolbar { row-gap: 10px; }
+  :root .daily-workspace .jobcal-toolbar .jobcal-direct-schedule { padding-inline: 12px; font-size: 14px; }
+  :root .daily-workspace .jobcal-toolbar-primary h1 { font-size: 25px; }
+  :root .daily-workspace .jobcal-toolbar .jobcal-workspace-timezone { font-size: 12px; }
+  :root .daily-workspace .jobcal-header-row { gap: 4px; }
+  :root .daily-workspace .dispatch-toolbar-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  :root .daily-workspace .dispatch-toolbar-actions > :is(.dispatch-view-toggle,.btn.primary) { grid-column: 1/-1; }
+  :root .daily-workspace .dispatch-toolbar-actions > .btn.secondary { padding-inline: 6px; font-size: 14px; min-height: 44px; }
+  :root .daily-workspace .dispatch-view-toggle .dispatch-toggle { flex: 1; }
+}
+@media screen and (max-width: 374px) {
+  :root .daily-workspace .jobcal-toolbar { grid-template-columns: minmax(0, 1fr); }
+  :root .daily-workspace .jobcal-toolbar .jobcal-direct-schedule { justify-self: start; }
+}

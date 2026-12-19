@@ -1,418 +1,270 @@
-import DirectionsLink from "@/app/_components/directions-link";
 import Link from "next/link";
+import type { ReactNode } from "react";
+import { buildDirectionsHref } from "@/lib/lead-location";
+import DailyCreateButton from "./daily-create-button";
+import DailyTodayDisclosure from "./daily-today-disclosure";
+import { splitTodayVisits, uniqueTodayItems } from "./daily-today-items";
+import "./today.css";
 
-export type OwnerTodayProps = {
-  orgName: string;
-  focus: {
-    kind: "visit" | "lead" | "invoice" | "plan";
-    eyebrow: string;
-    title: string;
-    detail: string;
-    actionLabel: string;
-    actionHref: string;
-    directionAddress?: string | null;
-  };
-  dateLabel: string;
-  pipeline?: { label: string; href: string };
-  copy: Record<
-    | "title"
-    | "subtitle"
-    | "attention"
-    | "attentionHint"
-    | "nextMove"
-    | "nextStop"
-    | "schedule"
-    | "scheduleHint"
-    | "overdue"
-    | "overdueHint"
-    | "reply"
-    | "inbox"
-    | "calendar"
-    | "invoices"
-    | "addJob"
-    | "emptyAttention"
-    | "emptyAttentionBody"
-    | "emptySchedule"
-    | "emptyScheduleBody"
-    | "emptyPayments"
-    | "emptyPaymentsBody"
-    | "review"
-    | "message"
-    | "paymentAction"
-    | "quickActions"
-    | "newEstimate"
-    | "scanNotes"
-    | "scanNotesHint"
-    | "countShown"
-    | "jobsShown",
-    string
-  >;
-  counts: { attention: number; jobs: number; overdue: string };
-  links: Record<
-    | "inbox"
-    | "calendar"
-    | "invoices"
-    | "addJob"
-    | "newEstimate"
-    | "fieldNotes",
-    string
-  >;
-  leads: Array<{
-    id: string;
-    name: string;
-    preview: string;
-    needsReview: boolean;
-    actionLabel?: string;
-    actionHref?: string;
-    statusLabel?: string;
-    activityLabel?: string;
-    href: string;
-  }>;
-  jobs: Array<{
-    id: string;
-    name: string;
-    address: string;
-    time: string;
-    status: string;
-    complete: boolean;
-    isNext: boolean;
-    href: string;
-  }>;
-  invoices: Array<{
-    id: string;
-    name: string;
-    number: string;
-    amount: string;
-    due: string;
-    href: string;
-  }>;
+type Task = {
+  id: string;
+  name: string;
+  preview: string;
+  href: string;
+  actionLabel: string;
+  actionHref: string;
+  activityLabel: string;
+  statusLabel?: string;
+};
+type Visit = {
+  id: string;
+  name: string;
+  address: string;
+  customer?: string | null;
+  time: string;
+  status: string;
+  complete: boolean;
+  isNext: boolean;
+  href: string;
+};
+type Invoice = {
+  id: string;
+  name: string;
+  number: string;
+  amount: string;
+  due: string;
+  href: string;
 };
 
-function Arrow() {
+export type OwnerTodayProps = {
+  orgId: string;
+  orgName: string;
+  locale: string;
+  dateLabel: string;
+  prioritizeVisit: boolean;
+  pipeline: { label: string; href: string };
+  copy: Record<
+    "title" | "attention" | "nextStop" | "schedule" | "overdue" | "overdueHint"
+    | "inbox" | "calendar" | "invoices" | "addJob" | "emptyAttention" | "emptySchedule"
+    | "paymentAction" | "quickActions" | "newEstimate" | "scanNotes" | "scanNotesHint"
+    | "countShown" | "jobsShown" | "openInvoice",
+    string
+  >;
+  counts: { attention: number; jobs: number; overdue: string; invoices: number };
+  links: Record<"inbox" | "calendar" | "invoices" | "addJob" | "newEstimate" | "fieldNotes", string>;
+  leads: Task[];
+  jobs: Visit[];
+  invoices: Invoice[];
+};
+
+const icons = {
+  arrow: "M4 12h16m-7-7 7 7-7 7",
+  next: "m9 5 7 7-7 7",
+  reply: "m10 5-7 7 7 7v-4c5 0 8 0 11 4 0-7-4-10-11-10V5Z",
+  invoice: "M5 3h14v19l-4-3-3 3-3-3-4 3V3Zm4 5h6m-6 4h6m-6 4h3",
+  pin: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
+  directions: "m3 11 18-8-8 18-2-8-8-2Z",
+};
+
+function Icon({ name }: { name: keyof typeof icons }) {
   return (
-    <svg
-      className="today-arrow"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      aria-hidden="true"
-    >
-      <path d="M5 12h14m-6-6 6 6-6 6" />
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={icons[name]} />
     </svg>
   );
 }
 
-function Empty({ title, body }: { title: string; body: string }) {
+function TaskRow({ task, primary, invoice = false }: { task: Task; primary: boolean; invoice?: boolean }) {
+  const initials = task.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toLocaleUpperCase();
+  const phone = task.actionHref.startsWith("tel:");
+  const label = primary && !invoice && !phone
+    ? <><Icon name="reply" />{task.actionLabel}</>
+    : <>{task.actionLabel}<Icon name="arrow" /></>;
+  const action = primary ? "day-action day-primary" : "day-action";
+  const record = (
+    <span className="day-record">
+      <span className="day-person"><strong>{task.name}</strong><small>{task.activityLabel}</small></span>
+      <span className="day-preview">{task.preview}</span>
+      {task.statusLabel && <small>{task.statusLabel}</small>}
+    </span>
+  );
   return (
-    <div className="today-empty">
-      <span className="today-empty-mark" aria-hidden="true">
-        ✓
-      </span>
-      <strong>{title}</strong>
-      <p>{body}</p>
+    <article className="day-task" data-invoice={invoice || undefined}>
+      <span aria-hidden="true" className="day-face">{invoice ? <Icon name="invoice" /> : initials}</span>
+      {phone ? (
+        <div>
+          <Link className="day-thread" href={task.href} prefetch={false}>{record}</Link>
+          <a className={action} href={task.actionHref} aria-label={task.actionLabel + " · " + task.name}>{label}</a>
+        </div>
+      ) : (
+        <Link className="day-thread" href={task.actionHref} prefetch={false}>
+          {record}
+          <span className={action}>{label}</span>
+        </Link>
+      )}
+    </article>
+  );
+}
+
+function VisitCard({ visit, label, spanish }: { visit: Visit; label: string; spanish: boolean }) {
+  // Never load a map or send an address before the user chooses directions.
+  const directions = buildDirectionsHref(visit.address);
+  return (
+    <article className="day-stop">
+      <div className="day-stop-meta">
+        {directions && (
+          <svg className="day-stop-art" aria-hidden="true" focusable="false" viewBox="0 0 420 90" preserveAspectRatio="xMidYMid slice">
+            {/* Decorative street pattern only. Directions are opened explicitly below. */}
+            <g transform="rotate(-12 210 45)" fill="none">
+              <path fill="#c5dfc5" d="M-25-58H88V40H-25ZM287-70h68V26h-68zM195 85h108v65H195zM390-10h65v55h-65z" />
+              <path stroke="#fff" strokeWidth="5" d="M-20 7h480M-20 43h485M-20 82h485M-20 115h485M46-64v225M93-65v210M156-70v230M210-70v230M270-70v230M321-70v230M375-70v230M413-70v230" />
+              <path stroke="#fff" strokeWidth="11" d="M-10 130C115 111 66 43 158 43H295Q330 43 364-48" />
+              <path stroke="#acd7e1" strokeWidth="16" d="M-40 73C28 69 94 67 123 15S188-16 232-43" />
+            </g>
+            <path d="M210 66c8-11 17-19 17-29a17 17 0 0 0-34 0c0 10 9 18 17 29Z" fill="currentColor" stroke="#fff" strokeWidth="2.5" />
+            <path d="m202 37 8-7 8 7v8h-6v-5h-4v5h-6Z" fill="#fff" />
+          </svg>
+        )}
+        <strong>{label}</strong>
+        <span>{visit.time}</span>
+      </div>
+      <Link href={visit.href} prefetch={false} className="day-stop-link">
+        <span><strong>{visit.name}</strong>{visit.customer && <small>{visit.customer}</small>}<small><Icon name="pin" />{visit.address}</small></span>
+        <Icon name="next" />
+      </Link>
+      {directions && (
+        <a className="day-directions" href={directions} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+          <Icon name="directions" />{spanish ? "Cómo llegar" : "Directions"}
+        </a>
+      )}
+    </article>
+  );
+}
+
+type DailyListProps = Pick<OwnerTodayProps, "orgName" | "locale" | "dateLabel" | "leads" | "jobs"> & {
+  createOrgId?: string;
+  canInvoice?: boolean;
+  prioritizeVisit?: boolean;
+  labels: Pick<OwnerTodayProps["copy"], "title" | "attention" | "schedule" | "calendar" | "nextStop" | "emptyAttention" | "emptySchedule" | "inbox">;
+  leadCount: number;
+  visitCount: number;
+  inbox: string;
+  calendar: string;
+  moreLeads?: string;
+  moreVisits?: string;
+  billing?: {
+    rows: Invoice[];
+    count: number;
+    total: string;
+    totalLabel: string;
+    action: string;
+    href: string;
+    openInvoice: string;
+  };
+  children?: ReactNode;
+};
+
+export function DailyTodayList({
+  orgName, locale, dateLabel, createOrgId, canInvoice = false, prioritizeVisit, labels, leads, jobs,
+  leadCount, visitCount, inbox, calendar, moreLeads, moreVisits, billing, children,
+}: DailyListProps) {
+  const spanish = locale.startsWith("es");
+  const messages = uniqueTodayItems(leads);
+  const invoices = uniqueTodayItems(billing?.rows ?? []);
+  const { next, rest } = splitTodayVisits(jobs);
+  const tasks = [
+    ...messages.map(task => ({ task, invoice: false })),
+    ...invoices.map(row => ({
+      invoice: true,
+      task: {
+        id: row.id, name: row.name, preview: row.amount + " · " + row.number,
+        activityLabel: row.due, href: row.href, actionHref: row.href,
+        actionLabel: billing?.openInvoice ?? row.number,
+      },
+    })),
+  ];
+  const [first, ...remaining] = tasks;
+  const remainingLeads = Math.max(0, leadCount - (first && !first.invoice ? 1 : 0));
+  const summary = [
+    remainingLeads > 0 && (spanish ? remainingLeads + " más por revisar" : remainingLeads + " more to review"),
+    billing && billing.count > 0 && (spanish ? "Vencido: " + billing.total : billing.total + " overdue"),
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className="daily-today" data-workspace-no-fade>
+      <header className="day-heading">
+        <div><h1>{labels.title}</h1><p>{dateLabel}</p></div>
+        {createOrgId && <DailyCreateButton orgId={createOrgId} canInvoice={canInvoice} />}
+      </header>
+      <div className="day-columns" data-priority-visit={prioritizeVisit || undefined}>
+        <section id="today-attention" aria-labelledby="day-needs-title">
+          <div className="day-subhead">
+            <h2 id="day-needs-title">{labels.attention}<span>{leadCount + (billing?.count ?? 0)}</span></h2>
+          </div>
+          {first ? (
+            <TaskRow task={first.task} primary={!prioritizeVisit} invoice={first.invoice} />
+          ) : (
+            <div className="day-empty">
+              <strong>{labels.emptyAttention}</strong>
+              <Link href={inbox} prefetch={false}>{labels.inbox}<Icon name="arrow" /></Link>
+            </div>
+          )}
+          {(remaining.length > 0 || moreLeads || (billing && billing.count > invoices.length)) && (
+            <DailyTodayDisclosure summary={summary} less={spanish ? "Mostrar menos" : "Show less"}>
+              {remaining.map(({ task, invoice }) => (
+                <TaskRow key={(invoice ? "invoice-" : "lead-") + task.id} task={task} invoice={invoice} primary={false} />
+              ))}
+              {moreLeads && <Link className="day-more" href={inbox} prefetch={false}>{moreLeads}<Icon name="arrow" /></Link>}
+            </DailyTodayDisclosure>
+          )}
+          {billing && billing.count > 0 && (
+            <Link id="today-payments" className="day-total" href={billing.href} prefetch={false} aria-label={billing.action + " · " + billing.totalLabel + " · " + billing.total}>
+              <span>{billing.totalLabel}</span><strong>{billing.total}</strong><Icon name="next" />
+            </Link>
+          )}
+        </section>
+        <section id="today-schedule" aria-labelledby="day-schedule-title">
+          <div className="day-subhead">
+            <h2 id="day-schedule-title">{labels.schedule}<span>{visitCount}</span></h2>
+            <Link href={calendar} prefetch={false}>{labels.calendar}<Icon name="arrow" /></Link>
+          </div>
+          {next && <VisitCard visit={next} label={labels.nextStop} spanish={spanish} />}
+          {rest.map(visit => (
+            <Link key={visit.id} className="day-visit" href={visit.href} prefetch={false}>
+              <span>{visit.time}</span>
+              <span><strong>{visit.name}</strong><small>{visit.customer ? visit.customer + " · " : ""}{visit.address} · {visit.status}</small></span>
+              <Icon name="next" />
+            </Link>
+          ))}
+          {!next && !rest.length && <div className="day-empty"><strong>{labels.emptySchedule}</strong></div>}
+          {moreVisits && <Link className="day-more" href={calendar} prefetch={false}>{moreVisits}<Icon name="arrow" /></Link>}
+        </section>
+      </div>
+      <footer className="day-footer" aria-label={orgName}>{children}</footer>
     </div>
   );
 }
 
 export default function OwnerTodayView({
-  orgName,
-  focus,
-  dateLabel,
-  pipeline,
-  copy,
-  counts,
-  links,
-  leads,
-  jobs,
-  invoices,
+  orgId, orgName, locale, dateLabel, prioritizeVisit, pipeline, copy, counts, links, leads, jobs, invoices,
 }: OwnerTodayProps) {
   return (
-    <div className="today-workspace">
-      <div className="fieldboard-hero">
-        <header className="today-heading workspace-glass-heading" data-workspace-no-fade>
-          <svg className="today-site-sketch" viewBox="0 0 250 140" fill="none" aria-hidden="true">
-            <g stroke="currentColor" strokeWidth="1">
-              <path d="M8 111 85 65l59 32 97-49M8 122l77-46 59 32 97-49M49 134l36-22 59 32" opacity=".4"/>
-              <path d="m64 69 56-33 67 36-55 33-68-36Zm0 0V49l56-33 67 36v20m-67-56v20m12 49v20m0-20 55-33M64 49l68 36"/>
-              <path d="M39 27h140M33 34V19m151 15V19M85 10v127m59-127v127" strokeDasharray="3 4" opacity=".5"/>
-              <circle cx="64" cy="69" r="3"/><circle cx="132" cy="105" r="3"/><circle cx="187" cy="72" r="3"/>
-            </g>
-          </svg>
-          <div>
-            <p className="today-date">
-              <span className="today-date-org">{orgName}</span>
-              <span className="today-date-day">{dateLabel}</span>
-            </p>
-            <h1>{copy.title}</h1>
-            <p className="today-subtitle">{copy.subtitle}</p>
-          </div>
-          <div className="fieldboard-actions">
-            <Link href={links.addJob} className="btn primary" prefetch={false}>
-              <span aria-hidden="true">＋</span> {copy.addJob}
-            </Link>
-            {pipeline && (
-              <Link
-                href={pipeline.href}
-                className="fieldboard-link"
-                prefetch={false}
-              >
-                {pipeline.label} <Arrow />
-              </Link>
-            )}
-          </div>
-        </header>
-      </div>
-
-      <nav className="today-action-rail" aria-label={copy.quickActions} data-workspace-no-fade>
-        <Link href={links.newEstimate} prefetch={false}>
-          <span className="today-action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M4 3h11l4 4v14H4V3Zm8 6v8m-4-4h8" />
-            </svg>
-          </span>
-          <span>{copy.newEstimate}</span>
-          <Arrow />
-        </Link>
-        <Link
-          href={links.fieldNotes}
-          className="today-action-scan"
-          prefetch={false}
-        >
-          <span className="today-action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 8h10M7 12h10m-10 4h6" />
-            </svg>
-          </span>
-          <span>
-            {copy.scanNotes}
-            <small>{copy.scanNotesHint}</small>
-          </span>
-          <span className="today-ai-badge">AI</span>
-        </Link>
-        <Link href={links.invoices} prefetch={false}>
-          <span className="today-action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3" />
-            </svg>
-          </span>
-          <span>{copy.invoices}</span>
-          <Arrow />
-        </Link>
+    <DailyTodayList orgName={orgName} locale={locale} dateLabel={dateLabel} createOrgId={orgId} canInvoice={true}
+      prioritizeVisit={prioritizeVisit} labels={copy} leads={leads} jobs={jobs}
+      leadCount={counts.attention} visitCount={counts.jobs} inbox={links.inbox} calendar={links.calendar}
+      moreLeads={counts.attention > leads.length ? copy.countShown : undefined}
+      moreVisits={counts.jobs > jobs.length ? copy.jobsShown : undefined}
+      billing={{ rows: invoices, count: counts.invoices, total: counts.overdue,
+        totalLabel: copy.overdueHint, action: copy.paymentAction, href: links.invoices, openInvoice: copy.openInvoice }}
+    >
+      <nav className="day-shortcuts" aria-label={copy.quickActions}>
+        <Link href={links.addJob} prefetch={false}>{copy.addJob}</Link>
+        <Link href={links.newEstimate} prefetch={false}>{copy.newEstimate}</Link>
+        <Link href={links.fieldNotes} title={copy.scanNotesHint} prefetch={false}>{copy.scanNotes}</Link>
+        <Link id={!counts.invoices ? "today-payments" : undefined} href={links.invoices} prefetch={false}>{copy.invoices}</Link>
+        <Link href={pipeline.href} prefetch={false}>{pipeline.label}</Link>
+        <Link href={links.inbox} prefetch={false}>{copy.inbox}</Link>
       </nav>
-
-      <section className="today-next-move workspace-glass-feature" data-kind={focus.kind} aria-labelledby="today-next-move-label" data-workspace-no-fade>
-        <span className="today-move-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65">
-            {focus.kind === "visit" ? <path d="m4 11 16-7-7 16-2-7-7-2Z" /> : <path d="M4 6h8m-8 6h16M4 18h8m4-12 4 0m-4 12 4 0" />}
-          </svg>
-        </span>
-        <div className="today-move-copy">
-          <div className="today-move-meta">
-            <h2 id="today-next-move-label">{copy.nextMove}</h2>
-            <span>{focus.eyebrow}</span>
-          </div>
-          <strong>{focus.title}</strong>
-          <p>{focus.detail}</p>
-        </div>
-        <div className="today-move-actions">
-          {focus.actionHref.startsWith("tel:") ? (
-            <a className="btn primary" href={focus.actionHref}>{focus.actionLabel} <Arrow /></a>
-          ) : (
-            <Link className="btn primary" href={focus.actionHref} prefetch={false}>{focus.actionLabel} <Arrow /></Link>
-          )}
-          {focus.kind === "visit" && <DirectionsLink address={focus.directionAddress} />}
-        </div>
-      </section>
-
-      <nav className="today-overview" aria-label={copy.title}>
-        <a
-          href="#today-attention"
-          className={
-            counts.attention
-              ? "today-overview-item has-attention"
-              : "today-overview-item"
-          }
-        >
-          <span>{copy.attention}</span>
-          <strong>{counts.attention}</strong>
-          <small>{copy.attentionHint}</small>
-          <Arrow />
-        </a>
-        <a href="#today-schedule" className="today-overview-item">
-          <span>{copy.schedule}</span>
-          <strong>{counts.jobs}</strong>
-          <small>{copy.scheduleHint}</small>
-          <Arrow />
-        </a>
-        <a href="#today-payments" className="today-overview-item">
-          <span>{copy.overdue}</span>
-          <strong>{counts.overdue}</strong>
-          <small>{copy.overdueHint}</small>
-          <Arrow />
-        </a>
-      </nav>
-
-      <div className="today-columns">
-        <div className="today-main">
-          <section
-            className="today-panel"
-            id="today-attention"
-            aria-labelledby="today-attention-title"
-          >
-            <header className="today-panel-header">
-              <h2 id="today-attention-title">
-                {copy.attention}{" "}
-                {counts.attention > 0 && (
-                  <span className="today-count">{counts.attention}</span>
-                )}
-              </h2>
-              <Link href={links.inbox} prefetch={false}>
-                {copy.inbox} <Arrow />
-              </Link>
-            </header>
-            {leads.length ? (
-              <ul className="today-rows">
-                {leads.map((lead) => (
-                  <li key={lead.id} className="today-attention-row">
-                    <Link
-                      href={lead.href}
-                      className="today-person-row"
-                      prefetch={false}
-                    >
-                      <span className="today-avatar" aria-hidden="true">
-                        {lead.name.trim().slice(0, 1).toLocaleUpperCase()}
-                      </span>
-                      <span className="today-row-copy">
-                        <strong>{lead.name}</strong>
-                        <span className="today-preview">{lead.preview}</span>
-                        <small>
-                          {lead.statusLabel ||
-                            (lead.needsReview ? copy.review : copy.message)}
-                          {lead.activityLabel && ` · ${lead.activityLabel}`}
-                        </small>
-                      </span>
-                    </Link>
-                    <a
-                      className="today-attention-action"
-                      href={lead.actionHref || lead.href}
-                      aria-label={`${lead.actionLabel || copy.reply}: ${lead.name}`}
-                    >
-                      {lead.actionLabel || copy.reply}
-                      <Arrow />
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty
-                title={copy.emptyAttention}
-                body={copy.emptyAttentionBody}
-              />
-            )}
-            {counts.attention > leads.length && (
-              <Link className="today-footer-link" href={links.inbox}>
-                {copy.countShown} <Arrow />
-              </Link>
-            )}
-          </section>
-
-          <section
-            className="today-panel"
-            id="today-schedule"
-            aria-labelledby="today-schedule-title"
-          >
-            <header className="today-panel-header">
-              <h2 id="today-schedule-title">{copy.schedule}</h2>
-              <Link href={links.calendar} prefetch={false}>
-                {copy.calendar} <Arrow />
-              </Link>
-            </header>
-            {jobs.length ? (
-              <ul className="today-rows">
-                {jobs.map((job) => (
-                  <li key={job.id}>
-                    <Link
-                      href={job.href}
-                      className={`today-job-row${job.complete ? " is-complete" : ""}${job.isNext ? " is-next" : ""}`}
-                      prefetch={false}
-                    >
-                      <span className="today-job-time">{job.time}</span>
-                      <span className="today-row-copy">
-                        <strong>{job.name}</strong>
-                        <span>{job.address}</span>
-                      </span>
-                      <span className="today-job-status">{job.isNext ? copy.nextStop : job.status}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty title={copy.emptySchedule} body={copy.emptyScheduleBody} />
-            )}
-            {counts.jobs > jobs.length && (
-              <Link className="today-footer-link" href={links.calendar}>
-                {copy.jobsShown} <Arrow />
-              </Link>
-            )}
-          </section>
-        </div>
-
-        <aside className="today-secondary">
-          <section
-            className="today-panel"
-            id="today-payments"
-            aria-labelledby="today-payments-title"
-          >
-            <header className="today-panel-header">
-              <h2 id="today-payments-title">{copy.overdue}</h2>
-            </header>
-            {invoices.length ? (
-              <>
-                <div className="today-payment-total">
-                  <strong>{counts.overdue}</strong>
-                  <p>{copy.overdueHint}</p>
-                </div>
-                <ul className="today-rows">
-                  {invoices.map((invoice) => (
-                    <li key={invoice.id}>
-                      <Link
-                        href={invoice.href}
-                        className="today-invoice-row"
-                        prefetch={false}
-                      >
-                        <span className="today-row-copy">
-                          <strong>{invoice.name}</strong>
-                          <span>
-                            {invoice.number} · {invoice.due}
-                          </span>
-                        </span>
-                        <strong>{invoice.amount}</strong>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                <Link className="today-footer-link" href={links.invoices}>
-                  {copy.paymentAction}
-                  <Arrow />
-                </Link>
-              </>
-            ) : (
-              <>
-                <Empty
-                  title={copy.emptyPayments}
-                  body={copy.emptyPaymentsBody}
-                />
-                <Link className="today-footer-link" href={links.invoices}>
-                  {copy.invoices}
-                  <Arrow />
-                </Link>
-              </>
-            )}
-          </section>
-        </aside>
-      </div>
-
-    </div>
+    </DailyTodayList>
   );
 }

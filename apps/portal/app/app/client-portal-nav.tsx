@@ -12,25 +12,25 @@ import {
   type PortalNavLinkId,
 } from "@/lib/portal-navigation";
 
-const navIcons: Record<PortalNavLinkId, ReactNode> = {
+export const navIcons: Record<PortalNavLinkId, ReactNode> = {
   today: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M6 3v3M18 3v3M4 8h16M5 5h14a1 1 0 0 1 1 1v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1Z" />
+      <path d="M3 10 12 3l9 7v10h-6v-7H9v7H3Z" />
     </svg>
   ),
   inbox: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 6h16v12H4zM4 14h5l2 3h2l2-3h5" />
+      <path d="M3 13 6 5h12l3 8v6H3zM3 13h6l1.5 2h3l1.5-2h6" />
     </svg>
   ),
   jobs: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M9 6V4h6v2M4 8h16v11H4zM4 12h16" />
+      <path d="M3 20a6 6 0 0 1 12 0M9 12a4 4 0 1 1 0-8 4 4 0 1 1 0 8M18 8v6m-3-3h6" />
     </svg>
   ),
   customers: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 5h16v14H4zM7 9h3M7 13h3M13 9h4M13 13h4" />
+      <path d="M2 20a6 6 0 0 1 12 0M8 11a4 4 0 1 1 0-8 4 4 0 1 1 0 8M15 4a4 4 0 0 1 0 7m1 3q5 0 5 6" />
     </svg>
   ),
   calendar: (
@@ -60,7 +60,7 @@ const navIcons: Record<PortalNavLinkId, ReactNode> = {
   ),
   jobRecords: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" />
+      <path d="M9 7V4h6v3M3 7h18v13H3zM3 12h18m-10 0v2h2v-2" />
     </svg>
   ),
   dispatch: (
@@ -91,6 +91,7 @@ const navIcons: Record<PortalNavLinkId, ReactNode> = {
 };
 
 type ClientPortalNavProps = {
+  showAll?: boolean;
   calendarAccessRole: CalendarAccessRole;
   defaultOrgId?: string | null;
   internalUser?: boolean;
@@ -100,6 +101,7 @@ type ClientPortalNavProps = {
 };
 
 export default function ClientPortalNav({
+  showAll = false,
   calendarAccessRole,
   defaultOrgId,
   internalUser = false,
@@ -118,10 +120,18 @@ export default function ClientPortalNav({
     internalUser, portalVertical, endeavorWorkspace, endeavorOrgId, orgId: context.orgId,
   });
 
-  const primarySections = sections.filter(
-    (section) => section.id === "command",
-  );
-  const moreSections = sections.filter((section) => section.id !== "command");
+  // Regroup only links returned by the existing workspace visibility rules.
+  const links = sections.flatMap((section) => section.links);
+  const group = (ids: PortalNavLinkId[]) => ids.flatMap((id) => links.filter((link) => link.id === id));
+  const primarySections: typeof sections = endeavorWorkspace ? sections : [
+    { id: "command", labelKey: "commandSection", links: group(["today", "inbox", "calendar"]) },
+    { id: "workspace", labelKey: "workspaceSection", links: group(["builder", "jobs", "jobRecords", "customers"]) },
+    { id: "revenue", labelKey: "revenueSection", links: group(["estimates", "invoices"]) },
+  ];
+  const primary = new Set(primarySections.flatMap((section) => section.links));
+  const moreSections = sections.map((section) => ({
+    ...section, links: section.links.filter((link) => !primary.has(link)),
+  })).filter((section) => section.links.length);
   const moreActive = moreSections.some((section) =>
     section.links.some(
       (link) => isWorkspaceNavActive(link.href, pathname),
@@ -173,7 +183,7 @@ export default function ClientPortalNav({
   return (
     <nav className="app-nav" aria-label={t("navigationLabel")}>
       {primarySections.map(renderSection)}
-      {moreSections.length > 0 && <div className="app-nav-more">
+      {showAll ? moreSections.map(renderSection) : moreSections.length > 0 && <div className="app-nav-more">
         <button
           type="button"
           className={`app-nav-link app-nav-more-toggle ${moreActive ? "active" : ""}`}
@@ -183,7 +193,7 @@ export default function ClientPortalNav({
         >
           <span className="app-nav-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
-              <path d="M5 12h2m4 0h2m4 0h2" />
+              <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
             </svg>
           </span>
           <span className="app-nav-label">{t("more")}</span>

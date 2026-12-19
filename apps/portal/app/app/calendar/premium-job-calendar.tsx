@@ -276,6 +276,7 @@ function toInitialForm(input: {
 }
 
 export default function PremiumJobCalendar({
+  initialNow,
   orgId,
   orgName,
   internalUser,
@@ -285,6 +286,7 @@ export default function PremiumJobCalendar({
   quickScheduleLead = null,
   workers,
 }: {
+  initialNow: string;
   orgId: string;
   orgName: string;
   internalUser: boolean;
@@ -305,7 +307,8 @@ export default function PremiumJobCalendar({
   const [slotMinutes, setSlotMinutes] = useState<15 | 30 | 60 | 90>(
     clampSlotMinutes(defaultSettings.defaultSlotMinutes),
   );
-  const [focusDate, setFocusDate] = useState<Date>(new Date());
+  // Hydrate the same calendar day and minute even across time zones or minute boundaries.
+  const [focusDate, setFocusDate] = useState(() => toZonedTime(initialNow, defaultSettings.calendarTimezone));
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -327,12 +330,12 @@ export default function PremiumJobCalendar({
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [slotAction, setSlotAction] = useState<SlotActionState | null>(null);
   const [monthPickerValue, setMonthPickerValue] = useState(
-    format(new Date(), "yyyy-MM"),
+    format(focusDate, "yyyy-MM"),
   );
   const [isMobile, setIsMobile] = useState(false);
   const [showMobileTimeline, setShowMobileTimeline] = useState(false);
   const [mobileExpandedDayKey, setMobileExpandedDayKey] = useState<string>(
-    toDateOnlyKey(new Date()),
+    toDateOnlyKey(focusDate),
   );
   const [failedMutation, setFailedMutation] =
     useState<FailedMutationState>(null);
@@ -341,7 +344,7 @@ export default function PremiumJobCalendar({
   >(null);
   const [splitByWorker, setSplitByWorker] = useState(false);
   const [hoverSlot, setHoverSlot] = useState<HoverSlotState>(null);
-  const [now, setNow] = useState<Date>(() => new Date());
+  const [now, setNow] = useState(() => new Date(initialNow));
   const [nextOpenDurationMinutes, setNextOpenDurationMinutes] =
     useState<NextOpenDuration>(
       clampNextOpenDuration(defaultSettings.defaultSlotMinutes),
@@ -1411,7 +1414,7 @@ export default function PremiumJobCalendar({
   );
 
   return (
-    <section className="jobcal-shell card">
+    <section className="jobcal-shell card" data-calendar-day={dayKey}>
       <header className="jobcal-toolbar workspace-glass-heading" data-workspace-no-fade>
         <div className="jobcal-toolbar-primary">
           <p className="jobcal-kicker">{orgName}</p>
@@ -1470,8 +1473,9 @@ export default function PremiumJobCalendar({
               type="button"
               className="btn secondary"
               onClick={() => {
-                setFocusDate(new Date());
-                setMonthPickerValue(format(new Date(), "yyyy-MM"));
+                const today = toZonedTime(new Date(), defaultSettings.calendarTimezone);
+                setFocusDate(today);
+                setMonthPickerValue(format(today, "yyyy-MM"));
               }}
             >
               {t("today")}
@@ -1674,7 +1678,7 @@ export default function PremiumJobCalendar({
                   }}
                 >
                   <span
-                    className={`jobcal-month-date ${isSameDay(day, new Date()) ? "today" : ""}`}
+                    className={`jobcal-month-date ${isSameDay(day, toZonedTime(now, defaultSettings.calendarTimezone)) ? "today" : ""}`}
                   >
                     {format(day, "d")}
                   </span>
@@ -2051,7 +2055,7 @@ export default function PremiumJobCalendar({
                   const dayEnd = addDays(dayStart, 1);
                   return start < dayEnd && end > dayStart;
                 });
-                const isToday = isSameDay(day, new Date());
+                const isToday = isSameDay(day, toZonedTime(now, defaultSettings.calendarTimezone));
                 const hoverTop =
                   hoverSlot && hoverSlot.columnKey === column.key
                     ? ((hoverSlot.minute - GRID_START_MINUTE) / slotMinutes) *

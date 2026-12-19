@@ -1,0 +1,353 @@
+/* Shared workspace palette. Print views keep their own ink, paper and margins. */
+@media screen {
+  :root :is(.daily-workspace, #hq-workspace-content, .daily-login) {
+    --daily-ink: #172722;
+    --daily-muted: #5e6e67;
+    --daily-rule: #e0e7e3;
+    --daily-paper: #fff;
+    --daily-soft: #f5f8f6;
+    --daily-rail: #f3f6f3;
+    --daily-accent: var(--personal-accent-link, #115c45);
+    --daily-on-accent: #fff;
+    --daily-tint: color-mix(in srgb, var(--daily-accent) 11%, var(--daily-paper));
+    --daily-padding: clamp(22px, 3.1vw, 52px);
+    --polish-font: var(--font-body), system-ui, sans-serif;
+    --font-ui: var(--polish-font);
+    --font-display: var(--polish-font);
+    --polish-canvas: var(--daily-paper);
+    --polish-panel: var(--daily-paper);
+    --polish-inset: var(--daily-soft);
+    --polish-hairline: var(--daily-rule);
+    --polish-copy: var(--daily-muted);
+    --polish-focus: var(--daily-accent);
+    --polish-radius: 12px;
+    --polish-shadow: none;
+    --text: var(--daily-ink);
+    --text-muted: var(--daily-muted);
+    --surface: var(--daily-paper);
+    --surface-card-border: var(--daily-rule);
+    --bg: var(--daily-soft);
+    --table-link: var(--daily-accent);
+    --workspace-glow: transparent;
+    --workspace-warmth: transparent;
+    --workspace-shadow: none;
+    background: var(--daily-paper);
+    color: var(--daily-ink);
+    font-family: var(--polish-font);
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  :root[data-theme="dark"] :is(.daily-workspace, #hq-workspace-content, .daily-login) {
+    --daily-ink: #ebf2ed;
+    --daily-muted: #adbbb4;
+    --daily-rule: #33433d;
+    --daily-paper: #17201e;
+    --daily-rail: #111a18;
+    --daily-soft: #202d29;
+    --daily-accent: var(--personal-accent-light, #8ed4b1);
+    --daily-on-accent: #10231d;
+    --daily-tint: color-mix(in srgb, var(--daily-accent) 14%, var(--daily-paper));
+    color-scheme: dark;
+  }
+  :root .daily-workspace[data-workspace-accent="forest"] { --daily-accent: #115c45; }
+  :root[data-theme="dark"] .daily-workspace[data-workspace-accent="forest"] { --daily-accent: #8ed4b1; }
+  :root .portal-shell.daily-workspace {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    min-height: 100dvh;
+    gap: 0;
+    grid-template-columns: clamp(184px, 16vw, 228px) minmax(0, 1fr);
+    align-content: start;
+    isolation: auto;
+  }
+  .endeavor-bars { display: contents; }
+  :root .daily-workspace::before,
+  :root .daily-workspace :is(.portal-sidebar,.mobile-portal-bar,.portal-topbar,.mobile-action-bar,.app-nav-link.active)::before { content: none; }
+  :root .daily-workspace .portal-content {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    gap: 0;
+    display: block;
+    background: none;
+  }
+  :root .daily-workspace .workspace-content {
+    margin-inline: auto;
+    padding: 30px var(--daily-padding) 48px;
+    min-width: 0;
+    width: 100%;
+    max-width: 1520px;
+    outline-offset: -3px;
+  }
+  :root .daily-workspace .portal-onboarding-reminder { margin: 16px var(--daily-padding) 0; }
+  :root .daily-workspace .portal-sidebar {
+    position: sticky;
+    top: 0;
+    width: auto;
+    height: 100dvh;
+    margin: 0;
+    max-height: none;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: 22px 12px 14px;
+    gap: 0;
+    border: 0;
+    border-right: 1px solid var(--daily-rule);
+    border-radius: 0;
+    background: var(--daily-rail);
+    color: var(--daily-ink);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  :root .daily-workspace .portal-brand { padding: 1px 10px 24px; margin: 0; border: 0; }
+  :root .daily-workspace :is(.portal-brand-link, .mobile-portal-brand-link, .tiegui-brand) {
+    min-width: 0;
+    padding: 0;
+    width: fit-content;
+    gap: 9px;
+    color: var(--daily-ink);
+  }
+  :root .daily-workspace .tiegui-brand-symbol {
+    flex: 0 0 33px;
+    width: 33px;
+    height: 33px;
+    border: 0;
+    border-radius: 9px;
+    box-shadow: none;
+  }
+  :root .daily-workspace .tiegui-brand-wordmark strong {
+    color: var(--daily-ink);
+    font: 700 21px/1 var(--polish-font);
+    letter-spacing: -.05em;
+  }
+  :root .daily-workspace :is(.tiegui-brand-wordmark strong > span, .tiegui-brand-wordmark small, .portal-brand-sub, .portal-profile-label, .app-nav-section-label) { display: none; }
+  :root .daily-workspace .app-nav { display: flex; flex-direction: column; gap: 0; margin: 0 0 auto; padding: 0 0 18px; }
+  :root .daily-workspace :is(.app-nav-section, .app-nav-section-links) { display: grid; gap: 3px; }
+  :root .daily-workspace .app-nav-section + .app-nav-section {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--daily-rule);
+  }
+  :root .daily-workspace .app-nav-more { margin-top: 3px; }
+  :root .daily-workspace .app-nav-more-chevron { display: none; }
+  :root .daily-workspace .app-nav-more-content:not([hidden]) { gap: 0; padding-top: 6px; }
+  :root .daily-workspace .app-nav .app-nav-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 42px;
+    padding: 8px 12px;
+    margin: 0;
+    color: var(--daily-muted);
+    background: transparent;
+    font: 500 14px/1.25 var(--polish-font);
+    letter-spacing: -.01em;
+    border: 0;
+    border-radius: 8px;
+    box-shadow: none;
+    text-transform: none;
+    transform: none;
+  }
+  :root .daily-workspace .app-nav-link :is(.app-nav-label,.app-nav-icon) {
+    color: inherit; font: inherit; letter-spacing: inherit; padding: 0; background: none; border: none;
+  }
+  :root .daily-workspace .app-nav-link .app-nav-icon { width: 19px; height: 19px; flex: 0 0 19px; }
+  :root .daily-workspace :is(.app-nav-icon, .mobile-action-bar, .daily-create, .daily-new) svg {
+    width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round;
+  }
+  :root .daily-workspace .app-nav .app-nav-link:hover { background: var(--daily-rule); color: var(--daily-ink); }
+  :root .portal-shell.daily-workspace[data-workspace-appearance] .app-nav .app-nav-link.active {
+    background: var(--daily-tint);
+    color: var(--daily-accent);
+    font-weight: 700;
+    box-shadow: none;
+    border: none;
+  }
+  :root .daily-workspace .portal-profile {
+    position: relative;
+    color: var(--daily-muted);
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 6px;
+    margin: 0;
+    background: none;
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+  :root .daily-workspace .portal-profile:has(.daily-avatar) {
+    border-top: 1px solid var(--daily-rule);
+    padding: 16px 6px 10px 48px;
+  }
+  :root .daily-workspace .daily-avatar {
+    display: grid;
+    place-items: center;
+    height: 32px;
+    width: 32px;
+    border-radius: 50%;
+    color: var(--daily-accent);
+    background: var(--daily-tint);
+    font: 700 12px/1 var(--polish-font);
+  }
+  .portal-profile .daily-avatar { position: absolute; top: 18px; left: 6px; }
+  :root .daily-workspace .portal-profile-name { color: var(--daily-ink); font-size: 14px; margin: 0; }
+  :root .daily-workspace .portal-profile-email { color: inherit; font-size: 12px; margin: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  :root .daily-workspace .portal-profile :is(.portal-side-link, .btn.btn-logout) {
+    color: var(--daily-muted); width: fit-content; background: none; padding: 4px 0; min-height: 32px; border: 0;
+    box-shadow: none; font: 500 13px/1.3 var(--polish-font); text-transform: none; letter-spacing: normal;
+  }
+  :root .daily-workspace .portal-profile :is(.portal-side-link, .btn.btn-logout):hover { color: var(--daily-accent); text-decoration: underline; }
+  :root .daily-workspace .daily-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 65px;
+    padding: 8px var(--daily-padding);
+    background: var(--daily-paper);
+    border-bottom: 1px solid var(--daily-rule);
+  }
+  :root .daily-workspace .daily-header :is(.portal-topbar, .mobile-portal-bar) {
+    flex: 1 1 auto;
+    position: static;
+    border: 0;
+    background: none;
+    padding: 0;
+    min-height: 0;
+    margin: 0;
+    box-shadow: none;
+    color: var(--daily-muted);
+    backdrop-filter: none;
+    min-width: 0;
+    width: auto;
+  }
+  :root .daily-workspace .daily-header .portal-topbar { display: flex; align-items: center; justify-content: space-between; }
+  :root .daily-workspace .daily-header .portal-topbar-copy { display: flex; align-items: center; min-width: 0; gap: 8px; }
+  :root .daily-workspace .portal-topbar-copy p {
+    color: var(--daily-muted); font: 600 14px/1.25 var(--polish-font); letter-spacing: -.01em;
+    text-transform: none; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  :root .daily-workspace .daily-header .portal-topbar-actions {
+    display: flex; flex-wrap: nowrap; flex: 0 0 auto; align-items: center; width: auto; gap: 8px; margin-left: auto;
+  }
+  :root .daily-workspace .portal-topbar-actions :is(.workspace-tool-trigger, .workspace-preferences-trigger) {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: none;
+    border: 0; color: var(--daily-muted); padding: 0 6px; width: auto; min-width: 44px; min-height: 44px;
+    box-shadow: none; line-height: 1; font-family: var(--polish-font);
+  }
+  :root .daily-workspace .portal-topbar-actions :is(.workspace-tool-trigger, .workspace-preferences-trigger):hover { background: var(--daily-soft); color: var(--daily-accent); }
+  :root .daily-workspace .workspace-tool-trigger kbd {
+    color: var(--daily-muted); border: 1px solid var(--daily-rule); background: var(--daily-soft);
+    border-radius: 5px; box-shadow: none; padding: 4px; font-size: 11px;
+  }
+  :root .daily-workspace .workspace-tool-trigger svg { width: 21px; height: 21px; }
+  :root .daily-workspace .daily-new {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--daily-accent);
+    color: var(--daily-on-accent); padding: 0 16px; min-height: 42px; font: 600 14px/1 var(--polish-font);
+    border: 0; border-radius: 9px; cursor: pointer; white-space: nowrap;
+  }
+  :root .daily-workspace .daily-new:hover { background: color-mix(in srgb, var(--daily-accent) 87%, var(--daily-ink)); }
+  :root .daily-workspace .daily-new svg { width: 16px; height: 16px; stroke-width: 2; }
+  :root .daily-workspace:has(.daily-today) .portal-topbar .daily-new { display: none; }
+  :root .daily-workspace dialog.daily-create {
+    color: var(--daily-ink); background: var(--daily-paper); margin: auto; padding: 0;
+    border-radius: 16px; width: min(360px, calc(100vw - 28px)); border: 1px solid var(--daily-rule);
+    max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 20px 54px #071f182b;
+  }
+  .daily-create::backdrop { background: rgb(5 21 15 / 38%); }
+  .daily-create > div { padding: 10px; }
+  .daily-create-head { display: flex; align-items: center; justify-content: space-between; padding-left: 12px; border-bottom: 1px solid var(--daily-rule); margin-bottom: 5px; }
+  .daily-create-head h2 { font-size: 19px; margin: 0; }
+  :root .daily-workspace .daily-create :is(button,a) {
+    display: flex; align-items: center; padding: 0 12px; gap: 13px; cursor: pointer;
+    color: inherit; background: none; min-height: 48px; width: 100%; text-decoration: none;
+    font: 500 15px/1.2 var(--polish-font); border: none; border-radius: 8px;
+  }
+  :root .daily-workspace .daily-create :is(button,a):hover { background: var(--daily-soft); }
+  :root .daily-workspace .daily-create-head button { width: auto; }
+  :root .daily-workspace .daily-create svg { color: var(--daily-accent); }
+  :root .daily-workspace :is(.daily-create, .daily-header, .portal-sidebar, .daily-today) :is(a,button,summary):focus-visible {
+    outline: 2px solid var(--daily-accent); outline-offset: 1px;
+  }
+  :root .daily-workspace .mobile-action-bar { display: none; }
+}
+
+@media screen and (max-width: 980px) {
+  :root .portal-shell.daily-workspace {
+    --daily-padding: clamp(16px, 4.8vw, 30px);
+    display: block;
+    padding: 0;
+  }
+  :root .daily-workspace .portal-sidebar { display: none; }
+  :root .daily-workspace .workspace-content {
+    padding: 18px max(var(--daily-padding), env(safe-area-inset-right)) calc(86px + env(safe-area-inset-bottom)) max(var(--daily-padding), env(safe-area-inset-left));
+  }
+  :root .daily-workspace .daily-header {
+    min-height: 57px;
+    padding: calc(6px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(var(--daily-padding), env(safe-area-inset-left));
+  }
+  :root .daily-workspace .daily-header .mobile-portal-bar { display: flex; align-items: center; }
+  :root .daily-workspace .mobile-portal-brand-link { display: inline-flex; max-width: 100%; align-items: center; }
+  :root .daily-workspace .mobile-portal-brand-link .tiegui-brand-wordmark { display: block; }
+  :root .daily-workspace .tiegui-brand-symbol { width: 30px; height: 30px; flex-basis: 30px; }
+  :root .daily-workspace .tiegui-brand-wordmark strong { font-size: 18px; }
+  :root .daily-workspace .daily-header .portal-topbar { flex: 0 0 auto; min-width: 0; }
+  :root .daily-workspace .daily-header .portal-topbar-copy,
+  :root .daily-workspace .daily-header .workspace-tool-trigger :is(span,kbd) { display: none; }
+  :root .daily-workspace .daily-header .portal-topbar-actions { gap: 2px; }
+  :root .daily-workspace .daily-header .workspace-preferences { width: auto; }
+  :root .daily-workspace .daily-header .workspace-preferences-trigger .daily-avatar { display: grid; }
+  :root .daily-workspace .daily-new { min-height: 44px; padding-inline: 14px; }
+  :root .daily-workspace .daily-header .daily-new { margin-left: 5px; padding-inline: 11px; min-height: 44px; }
+  :root .daily-workspace .mobile-action-bar:not([data-keyboard-open="true"]) {
+    position: fixed;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    padding: 3px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    width: 100%;
+    max-width: none;
+    z-index: 70;
+    border-top: 1px solid var(--daily-rule);
+    background: var(--daily-paper);
+    box-shadow: none;
+    backdrop-filter: none;
+    transform: none;
+  }
+  :root .daily-workspace .mobile-action-bar > :is(a,button) {
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px;
+    width: 100%; height: auto; min-height: 52px; min-width: 0; color: var(--daily-muted);
+    padding: 4px 0; margin: 0; border: 0; background: none; border-radius: 6px; box-shadow: none;
+    font: 500 clamp(10px, 2.9vw, 12px)/1.2 var(--polish-font); text-align: center; overflow-wrap: anywhere; text-decoration: none;
+  }
+  :root .daily-workspace .mobile-action-bar > :is([aria-current="page"], [aria-expanded="true"], [data-active]) {
+    font-weight: 700; color: var(--daily-accent);
+  }
+  :root .daily-workspace .mobile-action-bar svg { width: 20px; height: 20px; }
+  :root .daily-workspace .mobile-action-bar > [aria-current] svg { stroke-width: 2; }
+  :root .daily-workspace .mobile-portal-drawer-card {
+    border: none; background: var(--daily-paper); color: var(--daily-ink);
+    padding: max(12px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom)); gap: 12px;
+  }
+  :root .daily-workspace .mobile-portal-drawer-head { background: var(--daily-paper); border-color: var(--daily-rule); }
+  :root .daily-workspace .mobile-portal-drawer-head .portal-brand { padding: 0 10px; }
+  :root .daily-workspace .mobile-portal-close-btn {
+    width: 44px; height: 44px; background: var(--daily-soft); color: inherit; border-color: var(--daily-rule);
+  }
+  :root .daily-workspace .mobile-portal-drawer-card .app-nav-link,
+  :root .daily-workspace .portal-profile :is(.portal-side-link,.btn.btn-logout) { min-height: 44px; }
+}
+@media screen and (max-width: 360px) {
+  :root .daily-workspace .daily-header .tiegui-brand-wordmark { display: none; }
+  :root .daily-workspace:has(.daily-today) .daily-header .tiegui-brand-wordmark { display: block; }
+}
+@media print {
+  .daily-header, .daily-new, .daily-create { display: none; }
+}

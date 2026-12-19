@@ -1,7 +1,7 @@
 export const workspaceAccents = ["orange", "red", "gold", "ocean", "forest", "iris"] as const;
 export type WorkspaceAccent = (typeof workspaceAccents)[number];
 
-export const defaultWorkspaceAccent: WorkspaceAccent = "orange";
+export const defaultWorkspaceAccent: WorkspaceAccent = "forest";
 
 export function parseWorkspaceAccent(value: unknown): WorkspaceAccent {
   return workspaceAccents.find((accent) => accent === value) ?? defaultWorkspaceAccent;

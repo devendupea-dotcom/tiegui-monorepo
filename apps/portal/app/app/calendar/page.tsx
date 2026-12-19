@@ -106,6 +106,7 @@ export default async function ClientCalendarPage(
 
     return (
       <PremiumJobCalendar
+        initialNow={new Date().toISOString()}
         key={scope.orgId}
         orgId={scope.orgId}
         orgName={scope.orgName}

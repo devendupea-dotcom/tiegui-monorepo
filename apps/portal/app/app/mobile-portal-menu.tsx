@@ -7,6 +7,7 @@ import type { CalendarAccessRole } from "@prisma/client";
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
+import MobileActionBar from "./mobile-action-bar";
 import ClientPortalNav from "./client-portal-nav";
 import LocaleToggle from "./locale-toggle";
 import LogoutButton from "./logout-button";
@@ -79,7 +80,7 @@ export default function MobilePortalMenu({
   return (
     <>
       <header className="mobile-portal-bar">
-        <button
+        {endeavorBrand && <button
           type="button"
           className="mobile-portal-menu-btn"
           aria-label={t("openNavigation")}
@@ -93,10 +94,19 @@ export default function MobilePortalMenu({
           <span />
           <span />
           <span />
-        </button>
+        </button>}
         <WorkspaceBrandLink compact defaultOrgId={defaultOrgId} staffBrand={endeavorBrand} preview={previewBrand} title={brandTitle} />
         {endeavorBrand && <LocaleToggle fullNames />}
       </header>
+      {!endeavorBrand && (
+        <MobileActionBar
+          defaultOrgId={defaultOrgId}
+          internalUser={internalUser}
+          portalVertical={portalVertical}
+          expanded={open}
+          onMore={() => setOpen(true)}
+        />
+      )}
 
       {open ? (
         <dialog
@@ -166,6 +176,7 @@ export default function MobilePortalMenu({
               }}
             >
               <ClientPortalNav
+                showAll
                 calendarAccessRole={calendarAccessRole}
                 defaultOrgId={defaultOrgId}
                 internalUser={internalUser}

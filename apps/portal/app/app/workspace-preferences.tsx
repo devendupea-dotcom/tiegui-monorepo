@@ -7,7 +7,7 @@ import ThemeToggle from "./theme-toggle";
 import LocaleToggle from "./locale-toggle";
 import AccentPicker from "./accent-picker";
 
-export default function WorkspacePreferences({ accountId }: { accountId?: string }) {
+export default function WorkspacePreferences({ accountId, initials }: { accountId?: string; initials?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -36,12 +36,14 @@ export default function WorkspacePreferences({ accountId }: { accountId?: string
         aria-controls={`${id}-dialog`}
         onClick={openPreferences}
       >
+        {initials ? <span className="daily-avatar" aria-hidden="true">{initials}</span> : <>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
           <path d="M4 7h5m4 0h7M4 17h9m4 0h3" />
           <circle cx="11" cy="7" r="2" />
           <circle cx="15" cy="17" r="2" />
         </svg>
         <span>{title}</span>
+        </>}
       </button>
       <dialog
         ref={dialog}

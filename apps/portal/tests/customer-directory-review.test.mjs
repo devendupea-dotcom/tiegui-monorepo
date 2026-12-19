@@ -55,6 +55,7 @@ test("customer detail reads only within the resolved workspace and checks the vi
   const calls=[];
   const view=load("app/app/customers/[customerId]/page.tsx",{
     "./profile.module.css":{default:{}},
+    "@/lib/i18n":{getRequestI18nContext:async()=>({locale:"en"})},
     "@/lib/contractor-practice":{failedSampleNudge:{}},
     "next/link":{default:"link"},
     "next/navigation":{notFound:()=>{throw Error("not found");}},

@@ -1480,12 +1480,13 @@ export default function DispatchManager({
         <div className="dispatch-toolbar-actions">
           <div
             className="dispatch-view-toggle"
-            role="tablist"
+            role="group"
             aria-label={copy.title}
           >
             <button
               className={`btn secondary dispatch-toggle ${view === "board" ? "active" : ""}`}
               type="button"
+              aria-pressed={view === "board"}
               onClick={() => setView("board")}
             >
               {copy.board}
@@ -1493,6 +1494,7 @@ export default function DispatchManager({
             <button
               className={`btn secondary dispatch-toggle ${view === "list" ? "active" : ""}`}
               type="button"
+              aria-pressed={view === "list"}
               onClick={() => setView("list")}
             >
               {copy.list}

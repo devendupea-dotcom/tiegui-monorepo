@@ -1,5 +1,6 @@
 "use client";
 
+import DailyCreateButton from "./daily-create-button";
 import { QUICK_ADD_LEAD_EVENT } from "@/lib/workspace-quick-add";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 
@@ -27,6 +28,8 @@ type QuickAddLeadButtonProps = {
   calendarAccessRole: CalendarAccessRole;
   label?: string;
   compactLabel?: string;
+  dailyMenu?: boolean;
+  workspaceRoles?: { orgId: string; role: CalendarAccessRole }[];
   className?: string;
 };
 
@@ -117,6 +120,8 @@ export default function QuickAddLeadButton({
   calendarAccessRole,
   label = "Add Lead",
   compactLabel,
+  dailyMenu = false,
+  workspaceRoles,
   className,
 }: QuickAddLeadButtonProps) {
   const router = useRouter();
@@ -211,12 +216,14 @@ export default function QuickAddLeadButton({
     return defaultOrgId || "";
   }, [defaultOrgId, searchParams]);
 
+  // Next keeps this layout mounted when switching the selected organization.
+  const selectedRole = workspaceRoles
+    ? workspaceRoles.find(({ orgId }) => orgId === resolvedOrgId)?.role
+    : calendarAccessRole;
+  const canInvoice = internalUser || selectedRole === "OWNER" || selectedRole === "ADMIN";
   const canOpen =
     Boolean(resolvedOrgId) &&
-    (internalUser ||
-      calendarAccessRole === "OWNER" ||
-      calendarAccessRole === "ADMIN" ||
-      calendarAccessRole === "WORKER");
+    (canInvoice || selectedRole === "WORKER");
 
   function clearQuickAddParams() {
     const params = new URLSearchParams(searchParams.toString());
@@ -663,7 +670,9 @@ export default function QuickAddLeadButton({
 
   return (
     <>
-      <button
+      {dailyMenu ? (
+        <DailyCreateButton orgId={resolvedOrgId} canInvoice={canInvoice} />
+      ) : <button
         ref={triggerRef}
         type="button"
         aria-haspopup="dialog"
@@ -678,7 +687,7 @@ export default function QuickAddLeadButton({
             <span className="workspace-toolbar-label-short">{compactLabel}</span>
           </>
         ) : label}
-      </button>
+      </button>}
 
       {open ? (
         <dialog
