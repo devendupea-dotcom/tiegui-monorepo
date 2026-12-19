@@ -1,4 +1,8 @@
-import { Prisma, type RecurringServicePlanStatus } from "@prisma/client";
+import {
+  Prisma,
+  type RecurringServicePlan,
+  type RecurringServicePlanStatus,
+} from "@prisma/client";
 import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { toMoneyDecimal } from "@/lib/invoices";
@@ -34,18 +38,11 @@ export function shouldApplyRecurringCheckoutSessionCompletion(input: {
   savedCheckoutSessionId?: string | null;
   incomingCheckoutSessionId: string;
 }): boolean {
-  if (input.planStatus === "CANCELED") {
+  if (input.planStatus === "CANCELED" || !input.savedCheckoutSessionId) {
     return false;
   }
 
-  if (
-    input.savedCheckoutSessionId &&
-    input.savedCheckoutSessionId !== input.incomingCheckoutSessionId
-  ) {
-    return false;
-  }
-
-  return true;
+  return input.savedCheckoutSessionId === input.incomingCheckoutSessionId;
 }
 
 async function expireOpenRecurringCheckoutSession(input: {
@@ -81,10 +78,7 @@ async function expireOpenRecurringCheckoutSession(input: {
   );
 }
 
-async function getPlanStripeContext(input: {
-  orgId: string;
-  planId: string;
-}) {
+async function getPlanStripeContext(input: { orgId: string; planId: string }) {
   const plan = await prisma.recurringServicePlan.findFirst({
     where: {
       id: input.planId,
@@ -320,9 +314,7 @@ function getInvoicePeriodBounds(invoice: Stripe.Invoice): {
   };
 }
 
-function getStripeObjectId(
-  value: unknown,
-): string | null {
+function getStripeObjectId(value: unknown): string | null {
   if (typeof value === "string" && value.trim()) {
     return value.trim();
   }
@@ -355,8 +347,9 @@ function getInvoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
 
 function getInvoicePaymentIntentId(invoice: Stripe.Invoice): string | null {
   const paymentIntentId = getStripeObjectId(
-    invoice.payments?.data.find((payment) => payment.payment.type === "payment_intent")
-      ?.payment.payment_intent,
+    invoice.payments?.data.find(
+      (payment) => payment.payment.type === "payment_intent",
+    )?.payment.payment_intent,
   );
   if (paymentIntentId) {
     return paymentIntentId;
@@ -385,267 +378,296 @@ function getSubscriptionNextBillingAt(
   return fromUnixSeconds(latestItemPeriodEnd);
 }
 
-async function findPlanForStripeSubscription(input: {
+type RecurringEvent = {
+  accountId?: string | null;
   subscriptionId: string | null;
-  stripeAccountId?: string | null;
-}) {
-  if (!input.subscriptionId) {
-    return null;
-  }
+  customerId: string | null;
+  metadata?: Stripe.Metadata | null;
+  checkout?: Stripe.Checkout.Session;
+};
 
-  const plan = await prisma.recurringServicePlan.findFirst({
-    where: {
-      stripeSubscriptionId: input.subscriptionId,
-      ...(input.stripeAccountId
-        ? {
-            org: {
-              stripeConnection: {
-                is: {
-                  stripeAccountId: input.stripeAccountId,
-                },
-              },
-            },
-          }
-        : {}),
-    },
-    include: {
-      org: {
-        select: {
-          stripeConnection: {
-            select: {
-              stripeAccountId: true,
-            },
-          },
-        },
-      },
-    },
+// Every recurring checkout is a direct charge on a connected account. Serialize
+// all callbacks for that plan, including callbacks which arrive before Checkout.
+async function withLockedPlan(
+  event: RecurringEvent,
+  apply: (
+    tx: Prisma.TransactionClient,
+    plan: RecurringServicePlan,
+    subscriptionId: string,
+  ) => Promise<RecurringServicePlan | null>,
+) {
+  const { accountId, subscriptionId, customerId, metadata, checkout } = event;
+  const planId = metadata?.[PLAN_METADATA_KEY] || checkout?.client_reference_id;
+  if (!accountId || !subscriptionId || (checkout && !planId)) return null;
+
+  return prisma.$transaction(async (tx) => {
+    const match = planId
+      ? Prisma.sql`p.id = ${planId}`
+      : Prisma.sql`p."stripeSubscriptionId" = ${subscriptionId}`;
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT p.id FROM "RecurringServicePlan" p
+      JOIN "OrganizationStripeConnection" c ON c."orgId" = p."orgId"
+      WHERE c."stripeAccountId" = ${accountId} AND ${match}
+      FOR UPDATE OF p`;
+    if (!locked) return null;
+    const plan = await tx.recurringServicePlan.findUniqueOrThrow({
+      where: { id: locked.id },
+    });
+    if (
+      (metadata?.orgId && metadata.orgId !== plan.orgId) ||
+      (metadata?.customerId && metadata.customerId !== plan.customerId) ||
+      (checkout?.client_reference_id &&
+        checkout.client_reference_id !== plan.id) ||
+      (plan.stripeCustomerId &&
+        customerId &&
+        plan.stripeCustomerId !== customerId) ||
+      (plan.stripeSubscriptionId &&
+        plan.stripeSubscriptionId !== subscriptionId)
+    ) {
+      return null;
+    }
+
+    if (!plan.stripeSubscriptionId) {
+      // Stripe copies subscription_data.metadata into the subscription and
+      // its invoices. A plan ID alone is insufficient to claim a pending plan.
+      if (
+        plan.status !== "PENDING_ACTIVATION" ||
+        plan.canceledAt ||
+        !plan.stripeCheckoutSessionId ||
+        (!checkout &&
+          (!customerId ||
+            metadata?.orgId !== plan.orgId ||
+            metadata.customerId !== plan.customerId ||
+            planId !== plan.id))
+      ) {
+        return null;
+      }
+      const bound = await tx.recurringServicePlan.findUnique({
+        where: { stripeSubscriptionId: subscriptionId },
+        select: { id: true },
+      });
+      if (bound) return null;
+    }
+
+    return apply(tx, plan, subscriptionId);
   });
-
-  return plan;
 }
 
 export async function syncRecurringPlanFromCheckoutSession(
   session: Stripe.Checkout.Session,
   stripeAccountId?: string | null,
 ) {
-  const planId = session.metadata?.[PLAN_METADATA_KEY] || session.client_reference_id;
-  if (!planId) {
-    return null;
-  }
-
-  const plan = await prisma.recurringServicePlan.findFirst({
-    where: {
-      id: planId,
-      ...(stripeAccountId
-        ? {
-            org: {
-              stripeConnection: {
-                is: {
-                  stripeAccountId,
-                },
-              },
-            },
-          }
-        : {}),
+  const customerId = getStripeObjectId(session.customer);
+  return withLockedPlan(
+    {
+      accountId: stripeAccountId,
+      subscriptionId: getStripeObjectId(session.subscription),
+      customerId,
+      metadata: session.metadata,
+      checkout: session,
     },
-  });
+    async (tx, plan, subscriptionId) => {
+      if (
+        plan.canceledAt ||
+        !shouldApplyRecurringCheckoutSessionCompletion({
+          planStatus: plan.status,
+          savedCheckoutSessionId: plan.stripeCheckoutSessionId,
+          incomingCheckoutSessionId: session.id,
+        })
+      )
+        return null;
 
-  if (!plan) {
-    return null;
-  }
-
-  if (
-    !shouldApplyRecurringCheckoutSessionCompletion({
-      planStatus: plan.status,
-      savedCheckoutSessionId: plan.stripeCheckoutSessionId,
-      incomingCheckoutSessionId: session.id,
-    })
-  ) {
-    return null;
-  }
-
-  return prisma.recurringServicePlan.update({
-    where: { id: plan.id },
-    data: {
-      status: "ACTIVE",
-      startsAt: fromUnixSeconds(session.created),
-      stripeCustomerId:
-        typeof session.customer === "string"
-          ? session.customer
-          : session.customer?.id || plan.stripeCustomerId,
-      stripeSubscriptionId:
-        typeof session.subscription === "string"
-          ? session.subscription
-          : session.subscription?.id || plan.stripeSubscriptionId,
-      stripeCheckoutSessionId: session.id,
-      checkoutUrl: session.url || plan.checkoutUrl,
-      checkoutExpiresAt: fromUnixSeconds(session.expires_at),
-      lastError: null,
+      // An earlier invoice or subscription event can already have decided the
+      // lifecycle. Checkout may fill in the start date but must not undo it.
+      if (
+        plan.stripeSubscriptionId &&
+        plan.startsAt &&
+        plan.status !== "PENDING_ACTIVATION"
+      )
+        return plan;
+      return tx.recurringServicePlan.update({
+        where: { id: plan.id },
+        data: {
+          ...(plan.status === "PENDING_ACTIVATION" &&
+          session.payment_status !== "unpaid"
+            ? { status: "ACTIVE", lastError: null }
+            : {}),
+          startsAt: plan.startsAt ?? fromUnixSeconds(session.created),
+          stripeCustomerId: customerId ?? plan.stripeCustomerId,
+          stripeSubscriptionId: subscriptionId,
+          checkoutUrl: null,
+          checkoutExpiresAt: null,
+        },
+      });
     },
-  });
+  );
 }
 
-export async function syncRecurringPlanFromInvoicePaid(
+function invoiceSubscriptionMetadata(invoice: Stripe.Invoice) {
+  // Prior event API versions put subscription_details directly on the invoice.
+  const legacy = invoice as Stripe.Invoice & {
+    subscription_details?: { metadata?: Stripe.Metadata | null } | null;
+  };
+  return (
+    invoice.parent?.subscription_details?.metadata ??
+    legacy.subscription_details?.metadata
+  );
+}
+
+async function syncRecurringInvoice(
+  invoice: Stripe.Invoice,
+  stripeAccountId: string | null | undefined,
+  paid: boolean,
+) {
+  const customerId = getStripeObjectId(invoice.customer);
+  return withLockedPlan(
+    {
+      accountId: stripeAccountId,
+      subscriptionId: getInvoiceSubscriptionId(invoice),
+      customerId,
+      metadata: invoiceSubscriptionMetadata(invoice),
+    },
+    async (tx, plan, subscriptionId) => {
+      const existing = await tx.recurringBillingCharge.findUnique({
+        where: { stripeInvoiceId: invoice.id },
+      });
+      if (existing) {
+        if (existing.recurringServicePlanId !== plan.id) return null;
+        // Settlement is final. Ignore duplicate failures as well, so an old
+        // delivery cannot change the time or pause a later billing cycle.
+        if (
+          existing.status === "SUCCEEDED" ||
+          existing.status === "VOIDED" ||
+          (existing.status === "FAILED" && !paid)
+        )
+          return plan;
+      }
+
+      const bounds = getInvoicePeriodBounds(invoice);
+      const failure = paid ? null : "Automatic recurring payment failed.";
+      const charge = {
+        amount: new Prisma.Decimal(
+          paid ? invoice.amount_paid : invoice.amount_due,
+        ).div(100),
+        currency: (invoice.currency || plan.currency).toLowerCase(),
+        status: paid ? "SUCCEEDED" : "FAILED",
+        chargedAt:
+          (paid && fromUnixSeconds(invoice.status_transitions?.paid_at)) ||
+          new Date(),
+        periodStart: bounds.periodStart ?? existing?.periodStart,
+        periodEnd: bounds.periodEnd ?? existing?.periodEnd,
+        stripePaymentIntentId:
+          getInvoicePaymentIntentId(invoice) ?? existing?.stripePaymentIntentId,
+        receiptUrl: invoice.hosted_invoice_url ?? existing?.receiptUrl,
+        failureCode: paid ? null : "payment_failed",
+        failureMessage: failure,
+      } satisfies Prisma.RecurringBillingChargeUpdateInput;
+      if (existing) {
+        await tx.recurringBillingCharge.update({
+          where: { id: existing.id },
+          data: charge,
+        });
+      } else {
+        await tx.recurringBillingCharge.create({
+          data: {
+            ...charge,
+            recurringServicePlanId: plan.id,
+            stripeInvoiceId: invoice.id,
+          },
+        });
+      }
+
+      // Historical receipts still belong in the ledger after cancellation or
+      // renewal, but they cannot change the current plan.
+      if (plan.status === "CANCELED" || plan.canceledAt) return plan;
+      if (
+        charge.periodEnd &&
+        (await tx.recurringBillingCharge.findFirst({
+          where: {
+            recurringServicePlanId: plan.id,
+            periodEnd: { gt: charge.periodEnd },
+          },
+          select: { id: true },
+        }))
+      )
+        return plan;
+
+      return tx.recurringServicePlan.update({
+        where: { id: plan.id },
+        data: {
+          status: paid ? "ACTIVE" : "PAUSED",
+          stripeSubscriptionId: subscriptionId,
+          stripeCustomerId: customerId ?? plan.stripeCustomerId,
+          nextBillingAt: paid
+            ? (charge.periodEnd ?? plan.nextBillingAt)
+            : plan.nextBillingAt,
+          lastError: failure,
+        },
+      });
+    },
+  );
+}
+
+export function syncRecurringPlanFromInvoicePaid(
   invoice: Stripe.Invoice,
   stripeAccountId?: string | null,
 ) {
-  const plan = await findPlanForStripeSubscription({
-    subscriptionId: getInvoiceSubscriptionId(invoice),
-    stripeAccountId,
-  });
-
-  if (!plan) {
-    return null;
-  }
-
-  const amountPaid = centsFromMoney((invoice.amount_paid || 0) / 100);
-  const bounds = getInvoicePeriodBounds(invoice);
-
-  await prisma.recurringBillingCharge.upsert({
-    where: {
-      stripeInvoiceId: invoice.id,
-    },
-    update: {
-      amount: new Prisma.Decimal(amountPaid).div(100).toDecimalPlaces(
-        2,
-        Prisma.Decimal.ROUND_HALF_UP,
-      ),
-      currency: (invoice.currency || plan.currency || "usd").toLowerCase(),
-      status: "SUCCEEDED",
-      chargedAt:
-        fromUnixSeconds(invoice.status_transitions?.paid_at) || new Date(),
-      periodStart: bounds.periodStart,
-      periodEnd: bounds.periodEnd,
-      stripePaymentIntentId: getInvoicePaymentIntentId(invoice),
-      receiptUrl: invoice.hosted_invoice_url || null,
-      failureCode: null,
-      failureMessage: null,
-    },
-    create: {
-      recurringServicePlanId: plan.id,
-      amount: new Prisma.Decimal(amountPaid).div(100).toDecimalPlaces(
-        2,
-        Prisma.Decimal.ROUND_HALF_UP,
-      ),
-      currency: (invoice.currency || plan.currency || "usd").toLowerCase(),
-      status: "SUCCEEDED",
-      chargedAt:
-        fromUnixSeconds(invoice.status_transitions?.paid_at) || new Date(),
-      periodStart: bounds.periodStart,
-      periodEnd: bounds.periodEnd,
-      stripeInvoiceId: invoice.id,
-      stripePaymentIntentId: getInvoicePaymentIntentId(invoice),
-      receiptUrl: invoice.hosted_invoice_url || null,
-    },
-  });
-
-  return prisma.recurringServicePlan.update({
-    where: { id: plan.id },
-    data: {
-      status: "ACTIVE",
-      nextBillingAt: bounds.periodEnd,
-      lastError: null,
-      stripeCustomerId:
-        typeof invoice.customer === "string"
-          ? invoice.customer
-          : invoice.customer?.id || plan.stripeCustomerId,
-    },
-  });
+  return syncRecurringInvoice(invoice, stripeAccountId, true);
 }
 
-export async function syncRecurringPlanFromInvoicePaymentFailed(
+export function syncRecurringPlanFromInvoicePaymentFailed(
   invoice: Stripe.Invoice,
   stripeAccountId?: string | null,
 ) {
-  const plan = await findPlanForStripeSubscription({
-    subscriptionId: getInvoiceSubscriptionId(invoice),
-    stripeAccountId,
-  });
-
-  if (!plan) {
-    return null;
-  }
-
-  const amountDueDecimal = new Prisma.Decimal(invoice.amount_due || 0)
-    .div(100)
-    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-  const bounds = getInvoicePeriodBounds(invoice);
-  const failureMessage = "Automatic recurring payment failed.";
-
-  await prisma.recurringBillingCharge.upsert({
-    where: {
-      stripeInvoiceId: invoice.id,
-    },
-    update: {
-      amount: amountDueDecimal,
-      currency: (invoice.currency || plan.currency || "usd").toLowerCase(),
-      status: "FAILED",
-      chargedAt: new Date(),
-      periodStart: bounds.periodStart,
-      periodEnd: bounds.periodEnd,
-      stripePaymentIntentId: getInvoicePaymentIntentId(invoice),
-      failureCode: "payment_failed",
-      failureMessage,
-    },
-    create: {
-      recurringServicePlanId: plan.id,
-      amount: amountDueDecimal,
-      currency: (invoice.currency || plan.currency || "usd").toLowerCase(),
-      status: "FAILED",
-      chargedAt: new Date(),
-      periodStart: bounds.periodStart,
-      periodEnd: bounds.periodEnd,
-      stripeInvoiceId: invoice.id,
-      stripePaymentIntentId: getInvoicePaymentIntentId(invoice),
-      failureCode: "payment_failed",
-      failureMessage,
-    },
-  });
-
-  return prisma.recurringServicePlan.update({
-    where: { id: plan.id },
-    data: {
-      status: "PAUSED",
-      lastError: failureMessage,
-      stripeCustomerId:
-        typeof invoice.customer === "string"
-          ? invoice.customer
-          : invoice.customer?.id || plan.stripeCustomerId,
-    },
-  });
+  return syncRecurringInvoice(invoice, stripeAccountId, false);
 }
 
 export async function syncRecurringPlanFromSubscription(
   subscription: Stripe.Subscription,
   stripeAccountId?: string | null,
 ) {
-  const plan = await findPlanForStripeSubscription({
-    subscriptionId: subscription.id,
-    stripeAccountId,
-  });
-
-  if (!plan) {
-    return null;
-  }
-
-  const mappedStatus: RecurringServicePlanStatus = mapStripeSubscriptionStatus(
-    subscription.status,
-  );
-
-  return prisma.recurringServicePlan.update({
-    where: { id: plan.id },
-    data: {
-      status: mappedStatus,
-      stripeCustomerId:
-        typeof subscription.customer === "string"
-          ? subscription.customer
-          : subscription.customer?.id || plan.stripeCustomerId,
-      nextBillingAt: getSubscriptionNextBillingAt(subscription),
-      canceledAt:
-        mappedStatus === "CANCELED"
-          ? fromUnixSeconds(subscription.canceled_at) || new Date()
-          : null,
-      lastError: mappedStatus === "ACTIVE" ? null : plan.lastError,
+  const customerId = getStripeObjectId(subscription.customer);
+  return withLockedPlan(
+    {
+      accountId: stripeAccountId,
+      subscriptionId: subscription.id,
+      customerId,
+      metadata: subscription.metadata,
     },
-  });
+    async (tx, plan, subscriptionId) => {
+      if (plan.status === "CANCELED" || plan.canceledAt) return plan;
+      const status = mapStripeSubscriptionStatus(subscription.status);
+      const canceled = status === "CANCELED";
+      const nextBillingAt = canceled
+        ? null
+        : getSubscriptionNextBillingAt(subscription);
+      // A previous cycle's snapshot cannot undo a renewal. A correction
+      // within the same cycle is still valid, as is an actual cancellation.
+      if (
+        nextBillingAt &&
+        (await tx.recurringBillingCharge.findFirst({
+          where: {
+            recurringServicePlanId: plan.id,
+            periodStart: { gte: nextBillingAt },
+          },
+          select: { id: true },
+        }))
+      )
+        return plan;
+
+      return tx.recurringServicePlan.update({
+        where: { id: plan.id },
+        data: {
+          status,
+          stripeSubscriptionId: subscriptionId,
+          stripeCustomerId: customerId ?? plan.stripeCustomerId,
+          nextBillingAt,
+          canceledAt: canceled
+            ? (fromUnixSeconds(subscription.canceled_at) ?? new Date())
+            : null,
+          lastError: status === "ACTIVE" || canceled ? null : plan.lastError,
+        },
+      });
+    },
+  );
 }

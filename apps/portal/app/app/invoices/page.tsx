@@ -912,7 +912,7 @@ export default async function InvoicesPage(props: {
       status: latestCheckoutSession?.status,
       checkoutUrl: latestCheckoutSession?.checkoutUrl || null,
       expiresAt: latestCheckoutSession?.expiresAt || null,
-      lastError: latestCheckoutSession?.lastError || null,
+      lastError: latestCheckoutSession?.status === "COMPLETED" ? null : latestCheckoutSession?.lastError || null,
     });
     const checkoutIssueLabel =
       checkoutRecovery.issue === "failed"

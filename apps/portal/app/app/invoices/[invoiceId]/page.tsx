@@ -875,12 +875,13 @@ export default async function InvoiceDetailPage(props: RouteParams) {
     invoice.checkoutSessions.find(
       (session) =>
         session.status === "OPEN" &&
+        session.checkoutUrl.trim() &&
         (!session.expiresAt || session.expiresAt.getTime() > Date.now()),
     ) || null;
   const latestCheckoutSession = invoice.checkoutSessions[0] || null;
   const checkoutFailureSession = activeCheckoutSession?.lastError
     ? activeCheckoutSession
-    : latestCheckoutSession?.lastError
+    : latestCheckoutSession?.lastError && latestCheckoutSession.status !== "COMPLETED"
       ? latestCheckoutSession
       : null;
   const checkoutNeedsAttention = Boolean(
@@ -1536,7 +1537,11 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                 Latest checkout status:{" "}
                 {formatLabel(latestCheckoutSession.status)}
               </p>
-              {latestCheckoutSession.lastError ? (
+              {latestCheckoutSession.status === "OPEN" && !latestCheckoutSession.checkoutUrl.trim() ? (
+                <p className="form-status" style={{ marginTop: 12 }}>
+                  Payment has not been confirmed. Check the payment status before generating another link.
+                </p>
+              ) : latestCheckoutSession.status !== "COMPLETED" && latestCheckoutSession.lastError ? (
                 <p className="form-status" style={{ marginTop: 12 }}>
                   Latest payment attempt failed:{" "}
                   {latestCheckoutSession.lastError}

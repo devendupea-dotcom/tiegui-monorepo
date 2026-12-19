@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Prisma, type InvoiceCheckoutSessionStatus } from "@prisma/client";
 import type Stripe from "stripe";
 import { formatInvoiceNumber, recomputeInvoiceTotals, roundMoney, toMoneyDecimal } from "@/lib/invoices";
@@ -186,8 +187,8 @@ async function closeOpenInvoiceCheckoutSessions(input: {
     }
 
     if (session.expiresAt && session.expiresAt.getTime() <= Date.now()) {
-      await prisma.invoiceCheckoutSession.update({
-        where: { id: session.id },
+      await prisma.invoiceCheckoutSession.updateMany({
+        where: { id: session.id, status: "OPEN" },
         data: {
           status: "EXPIRED",
           lastError: input.localError || session.lastError,
@@ -203,8 +204,8 @@ async function closeOpenInvoiceCheckoutSessions(input: {
         stripeAccountId: input.stripeAccountId,
       });
 
-      await prisma.invoiceCheckoutSession.update({
-        where: { id: session.id },
+      await prisma.invoiceCheckoutSession.updateMany({
+        where: { id: session.id, status: "OPEN" },
         data: {
           status: expired.status === "expired" ? "EXPIRED" : input.localStatus,
           expiresAt: fromUnixSeconds(expired.expires_at) || session.expiresAt,
@@ -213,8 +214,8 @@ async function closeOpenInvoiceCheckoutSessions(input: {
       });
       closedCount += 1;
     } catch (error) {
-      await prisma.invoiceCheckoutSession.update({
-        where: { id: session.id },
+      await prisma.invoiceCheckoutSession.updateMany({
+        where: { id: session.id, status: "OPEN" },
         data: {
           ...(input.closeLocallyOnProviderFailure
             ? { status: input.localStatus }
@@ -314,7 +315,9 @@ export async function ensureInvoiceCheckoutSessionForInvoice(input: {
 
   const reusable = openSessions.find(
     (session) =>
-      session.amount.equals(invoice.balanceDue) && session.currency === currency,
+      session.checkoutUrl.trim() &&
+      session.amount.equals(invoice.balanceDue) &&
+      session.currency === currency,
   );
 
   if (reusable && !input.forceNew) {
@@ -340,6 +343,9 @@ export async function ensureInvoiceCheckoutSessionForInvoice(input: {
     invoiceId: invoice.id,
   });
 
+  // A failure can reach us after this link has been replaced, before the
+  // original intent has ever been seen. Give each link a stable local ID.
+  const invoiceCheckoutId = randomUUID();
   const session = await stripe.checkout.sessions.create(
     {
       mode: "payment",
@@ -373,6 +379,7 @@ export async function ensureInvoiceCheckoutSessionForInvoice(input: {
       },
       payment_intent_data: {
         metadata: {
+          invoiceCheckoutId,
           [PAYMENT_FLOW_METADATA_KEY]: PAYMENT_FLOW_VALUE,
           [INVOICE_METADATA_KEY]: invoice.id,
           orgId: invoice.orgId,
@@ -384,12 +391,13 @@ export async function ensureInvoiceCheckoutSessionForInvoice(input: {
     getStripeAccountOptions(stripeConnection.stripeAccountId),
   );
 
-  if (!session.url) {
+  if (!session.url?.trim()) {
     throw new Error("Stripe did not return a hosted payment URL.");
   }
 
   const checkoutSession = await prisma.invoiceCheckoutSession.create({
     data: {
+      id: invoiceCheckoutId,
       invoiceId: invoice.id,
       amount: roundMoney(invoice.balanceDue),
       currency,
@@ -412,6 +420,7 @@ async function resolveInvoiceForCheckoutSession(input: {
   session: Stripe.Checkout.Session;
   stripeAccountId?: string | null;
 }) {
+  if (!input.stripeAccountId) return null;
   const existing = await prisma.invoiceCheckoutSession.findUnique({
     where: {
       stripeCheckoutSessionId: input.session.id,
@@ -435,12 +444,10 @@ async function resolveInvoiceForCheckoutSession(input: {
     },
   });
 
-  if (
-    existing &&
-    (!input.stripeAccountId ||
-      existing.invoice.org.stripeConnection?.stripeAccountId ===
-        input.stripeAccountId)
-  ) {
+  if (existing) {
+    if (
+      existing.invoice.org.stripeConnection?.stripeAccountId !== input.stripeAccountId
+    ) return null;
     return {
       invoiceId: existing.invoiceId,
       orgId: existing.invoice.orgId,
@@ -459,17 +466,9 @@ async function resolveInvoiceForCheckoutSession(input: {
   const invoice = await prisma.invoice.findFirst({
     where: {
       id: invoiceId,
-      ...(input.stripeAccountId
-        ? {
-            org: {
-              stripeConnection: {
-                is: {
-                  stripeAccountId: input.stripeAccountId,
-                },
-              },
-            },
-          }
-        : {}),
+      org: {
+        stripeConnection: { is: { stripeAccountId: input.stripeAccountId } },
+      },
     },
     select: {
       id: true,
@@ -501,66 +500,37 @@ async function resolveInvoiceCheckoutSessionForPaymentIntent(input: {
   paymentIntent: Stripe.PaymentIntent;
   stripeAccountId?: string | null;
 }) {
-  const invoiceIdFromMetadata =
-    input.paymentIntent.metadata?.[INVOICE_METADATA_KEY] || null;
-  const sessionWhereClauses: Prisma.InvoiceCheckoutSessionWhereInput[] = [
-    { stripePaymentIntentId: input.paymentIntent.id },
-  ];
+  const { paymentIntent, stripeAccountId } = input;
+  const invoiceId = paymentIntent.metadata?.[INVOICE_METADATA_KEY];
+  if (!stripeAccountId) return null;
+  const scope: Prisma.InvoiceCheckoutSessionWhereInput = {
+    invoice: { org: { stripeConnection: { is: { stripeAccountId } } } },
+  };
 
-  if (invoiceIdFromMetadata) {
-    sessionWhereClauses.push({
-      invoiceId: invoiceIdFromMetadata,
-      status: "OPEN",
-    });
-  }
-
-  const existing = await prisma.invoiceCheckoutSession.findFirst({
-    where: {
-      OR: sessionWhereClauses,
-      ...(input.stripeAccountId
-        ? {
-            invoice: {
-              org: {
-                stripeConnection: {
-                  is: {
-                    stripeAccountId: input.stripeAccountId,
-                  },
-                },
-              },
-            },
-          }
-        : {}),
-    },
-    orderBy: [{ createdAt: "desc" }],
+  // A retried failure can belong to a link that has since been replaced.
+  // Match the intent first, including closed sessions, before trying metadata.
+  const exact = await prisma.invoiceCheckoutSession.findFirst({
+    where: { ...scope, stripePaymentIntentId: paymentIntent.id },
   });
+  if (exact || !invoiceId) return exact;
 
-  if (existing) {
-    return existing;
-  }
+  // Older links predate invoiceCheckoutId. Only use the invoice fallback
+  // for those, and never attach a failure to a newer replacement link.
+  const checkoutId = paymentIntent.metadata?.invoiceCheckoutId;
 
-  const invoiceId = invoiceIdFromMetadata;
-  if (!invoiceId) {
-    return null;
-  }
   return prisma.invoiceCheckoutSession.findFirst({
     where: {
+      ...scope,
       invoiceId,
+      ...(checkoutId
+        ? { id: checkoutId }
+        : paymentIntent.created
+          ? { createdAt: { lt: new Date((paymentIntent.created + 1) * 1000) } }
+          : {}),
       status: "OPEN",
-      ...(input.stripeAccountId
-        ? {
-            invoice: {
-              org: {
-                stripeConnection: {
-                  is: {
-                    stripeAccountId: input.stripeAccountId,
-                  },
-                },
-              },
-            },
-          }
-        : {}),
+      stripePaymentIntentId: null,
     },
-    orderBy: [{ createdAt: "desc" }],
+    orderBy: { createdAt: "desc" },
   });
 }
 
@@ -573,51 +543,54 @@ function isInvoiceCheckoutSession(
   );
 }
 
+// An event can arrive before the checkout creation request has saved its row.
+// A conditional update lets only the first paid delivery record the settlement.
+async function recordCheckoutState(
+  tx: Prisma.TransactionClient,
+  session: Stripe.Checkout.Session,
+  invoiceId: string,
+  status: "OPEN" | "COMPLETED" | "EXPIRED",
+  completedAt: Date | null,
+) {
+  const key = { invoiceId, stripeCheckoutSessionId: session.id };
+  const data = {
+    status,
+    completedAt,
+    amount: roundMoney(new Prisma.Decimal(session.amount_total || 0).div(100)),
+    currency: (session.currency || DEFAULT_CURRENCY).toLowerCase(),
+    stripePaymentIntentId: getStripeObjectId(session.payment_intent) ?? undefined,
+    checkoutUrl: session.url?.trim() || "",
+    expiresAt: fromUnixSeconds(session.expires_at),
+    lastError: null,
+  };
+
+  const inserted = await tx.invoiceCheckoutSession.createMany({
+    data: [{ ...key, ...data }],
+    skipDuplicates: true,
+  });
+  if (inserted.count) return true;
+
+  const updated = await tx.invoiceCheckoutSession.updateMany({
+    where: {
+      ...key,
+      status: status === "COMPLETED" ? { not: "COMPLETED" } : "OPEN",
+    },
+    data,
+  });
+  return updated.count === 1;
+}
+
 export async function markInvoiceCheckoutSessionExpired(
   session: Stripe.Checkout.Session,
   stripeAccountId?: string | null,
 ) {
-  if (!isInvoiceCheckoutSession(session)) {
-    return null;
-  }
+  if (!isInvoiceCheckoutSession(session)) return null;
+  const invoiceRef = await resolveInvoiceForCheckoutSession({ session, stripeAccountId });
+  if (!invoiceRef) return null;
 
-  const invoiceRef = await resolveInvoiceForCheckoutSession({
-    session,
-    stripeAccountId,
-  });
-
-  if (!invoiceRef) {
-    return null;
-  }
-
-  return prisma.invoiceCheckoutSession.upsert({
-    where: {
-      stripeCheckoutSessionId: session.id,
-    },
-    update: {
-      invoiceId: invoiceRef.invoiceId,
-      amount: roundMoney(
-        new Prisma.Decimal((session.amount_total || 0) / 100),
-      ),
-      currency: (session.currency || DEFAULT_CURRENCY).toLowerCase(),
-      status: "EXPIRED",
-      stripePaymentIntentId: getStripeObjectId(session.payment_intent),
-      checkoutUrl: session.url || "",
-      expiresAt: fromUnixSeconds(session.expires_at),
-      lastError: null,
-    },
-    create: {
-      invoiceId: invoiceRef.invoiceId,
-      amount: roundMoney(
-        new Prisma.Decimal((session.amount_total || 0) / 100),
-      ),
-      currency: (session.currency || DEFAULT_CURRENCY).toLowerCase(),
-      status: "EXPIRED",
-      stripeCheckoutSessionId: session.id,
-      stripePaymentIntentId: getStripeObjectId(session.payment_intent),
-      checkoutUrl: session.url || "",
-      expiresAt: fromUnixSeconds(session.expires_at),
-    },
+  await recordCheckoutState(prisma, session, invoiceRef.invoiceId, "EXPIRED", null);
+  return prisma.invoiceCheckoutSession.findUnique({
+    where: { stripeCheckoutSessionId: session.id },
   });
 }
 
@@ -625,82 +598,38 @@ export async function syncInvoicePaymentFromCheckoutSession(
   session: Stripe.Checkout.Session,
   stripeAccountId?: string | null,
 ) {
-  if (!isInvoiceCheckoutSession(session)) {
-    return null;
-  }
+  if (!isInvoiceCheckoutSession(session)) return null;
+  const invoiceRef = await resolveInvoiceForCheckoutSession({ session, stripeAccountId });
+  if (!invoiceRef) return null;
 
-  const invoiceRef = await resolveInvoiceForCheckoutSession({
-    session,
-    stripeAccountId,
-  });
-
-  if (!invoiceRef) {
-    return null;
-  }
-
-  const amount = roundMoney(
-    new Prisma.Decimal((session.amount_total || 0) / 100),
-  );
-  const paymentIntentId = getStripeObjectId(session.payment_intent);
+  const amount = roundMoney(new Prisma.Decimal(session.amount_total || 0).div(100));
+  const paid = session.payment_status === "paid" && amount.gt(0);
   const now = new Date();
+  const settled = await prisma.$transaction(async (tx) => {
+    const changed = await recordCheckoutState(
+      tx, session, invoiceRef.invoiceId, paid ? "COMPLETED" : "OPEN", paid ? now : null,
+    );
+    if (!paid || !changed) return false;
 
-  await prisma.$transaction(async (tx) => {
-    await tx.invoiceCheckoutSession.upsert({
-      where: {
-        stripeCheckoutSessionId: session.id,
-      },
-      update: {
-        invoiceId: invoiceRef.invoiceId,
-        amount,
-        currency: (session.currency || DEFAULT_CURRENCY).toLowerCase(),
-        status: session.payment_status === "paid" ? "COMPLETED" : "OPEN",
-        stripePaymentIntentId: paymentIntentId,
-        checkoutUrl: session.url || "",
-        expiresAt: fromUnixSeconds(session.expires_at),
-        completedAt: session.payment_status === "paid" ? now : null,
-        lastError: null,
-      },
+    await tx.invoicePayment.upsert({
+      where: { stripeCheckoutSessionId: session.id },
+      // An existing ledger entry is authoritative, even on a repair or retry.
+      update: {},
       create: {
         invoiceId: invoiceRef.invoiceId,
         amount,
-        currency: (session.currency || DEFAULT_CURRENCY).toLowerCase(),
-        status: session.payment_status === "paid" ? "COMPLETED" : "OPEN",
+        date: now,
+        method: "STRIPE",
+        note: "Paid online via Stripe Checkout.",
         stripeCheckoutSessionId: session.id,
-        stripePaymentIntentId: paymentIntentId,
-        checkoutUrl: session.url || "",
-        expiresAt: fromUnixSeconds(session.expires_at),
-        completedAt: session.payment_status === "paid" ? now : null,
+        stripePaymentIntentId: getStripeObjectId(session.payment_intent),
       },
     });
-
-    if (session.payment_status === "paid" && amount.gt(0)) {
-      await tx.invoicePayment.upsert({
-        where: {
-          stripeCheckoutSessionId: session.id,
-        },
-        update: {
-          amount,
-          date: now,
-          method: "STRIPE",
-          note: "Paid online via Stripe Checkout.",
-          stripePaymentIntentId: paymentIntentId,
-        },
-        create: {
-          invoiceId: invoiceRef.invoiceId,
-          amount,
-          date: now,
-          method: "STRIPE",
-          note: "Paid online via Stripe Checkout.",
-          stripeCheckoutSessionId: session.id,
-          stripePaymentIntentId: paymentIntentId,
-        },
-      });
-
-      await recomputeInvoiceTotals(tx, invoiceRef.invoiceId);
-    }
+    await recomputeInvoiceTotals(tx, invoiceRef.invoiceId);
+    return true;
   });
 
-  if (session.payment_status === "paid" && invoiceRef.stripeAccountId) {
+  if (settled && invoiceRef.stripeAccountId) {
     await closeOpenInvoiceCheckoutSessions({
       invoiceId: invoiceRef.invoiceId,
       stripeAccountId: invoiceRef.stripeAccountId,
@@ -710,9 +639,7 @@ export async function syncInvoicePaymentFromCheckoutSession(
   }
 
   return prisma.invoiceCheckoutSession.findUnique({
-    where: {
-      stripeCheckoutSessionId: session.id,
-    },
+    where: { stripeCheckoutSessionId: session.id },
   });
 }
 
@@ -729,26 +656,24 @@ export async function syncInvoiceCheckoutFailureFromPaymentIntent(
     stripeAccountId,
   });
 
-  if (!checkoutSession) {
-    return null;
-  }
+  if (!checkoutSession || checkoutSession.status !== "OPEN") return null;
 
-  const failureMessage = formatInvoicePaymentFailureMessage({
-    message: paymentIntent.last_payment_error?.message || null,
-    code: paymentIntent.last_payment_error?.code || null,
-  });
-
-  return prisma.invoiceCheckoutSession.update({
-    where: { id: checkoutSession.id },
+  // The checkout may have settled or been replaced since the lookup.
+  const updated = await prisma.invoiceCheckoutSession.updateMany({
+    where: {
+      id: checkoutSession.id,
+      status: "OPEN",
+      stripePaymentIntentId: checkoutSession.stripePaymentIntentId,
+    },
     data: {
-      status:
-        checkoutSession.status === "COMPLETED"
-          ? "COMPLETED"
-          : paymentIntent.status === "canceled"
-            ? "CANCELED"
-            : "OPEN",
+      status: paymentIntent.status === "canceled" ? "CANCELED" : "OPEN",
       stripePaymentIntentId: paymentIntent.id,
-      lastError: failureMessage,
+      lastError: formatInvoicePaymentFailureMessage({
+        message: paymentIntent.last_payment_error?.message,
+        code: paymentIntent.last_payment_error?.code,
+      }),
     },
   });
+  if (!updated.count) return null;
+  return prisma.invoiceCheckoutSession.findUnique({ where: { id: checkoutSession.id } });
 }

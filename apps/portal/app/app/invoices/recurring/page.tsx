@@ -283,7 +283,10 @@ export default async function RecurringBillingPage(
           },
         },
         charges: {
-          orderBy: [{ createdAt: "desc" }],
+          orderBy: [
+            { periodEnd: { sort: "desc", nulls: "last" } },
+            { createdAt: "desc" },
+          ],
           take: 1,
         },
       },
