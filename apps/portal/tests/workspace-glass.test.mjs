@@ -202,3 +202,13 @@ test("field note scan, save and record link stay in the selected client workspac
   assert.doesNotMatch(scanner, /if \(internalUser\) \{\s*formData.set/);
   assert.match(scanner, /buildWorkspaceHref\(payload.redirectTo, \{ orgId, mobile \}\)/);
 });
+
+test("installed Today shares the Daily list while its detailed work queue stays reachable", () => {
+  const nativeToday = read("app/today/page.tsx");
+  assert.match(nativeToday, /mobileMode && getParam\(searchParams\?\.view\) !== "queue"[^]*<AppHomePage searchParams=\{props\.searchParams\}/);
+  assert.match(nativeToday, /daily-work-queue/);
+  assert.match(nativeToday, /Quotes to follow up/);
+  for (const page of ["app/owner-command-center.tsx", "app/worker-ops-dashboard.tsx"]) {
+    assert.match(read(page), /href\("\/app\/today\?view=queue"\)/);
+  }
+});

@@ -200,3 +200,31 @@
   :root .daily-workspace .jobcal-toolbar { grid-template-columns: minmax(0, 1fr); }
   :root .daily-workspace .jobcal-toolbar .jobcal-direct-schedule { justify-self: start; }
 }
+
+@media screen {
+  :root .daily-workspace .daily-work-queue { gap: 18px; }
+  :root .daily-workspace .daily-work-queue > .table-link { display: flex; align-items: center; min-height: 44px; width: fit-content; }
+  :root .daily-workspace .daily-work-queue :is(.dashboard-header, .dashboard-panel) {
+    padding: 0; border: none; border-radius: 0; background: none; box-shadow: none;
+  }
+  :root .daily-workspace .daily-work-queue .dashboard-header h1 { font-size: clamp(26px, 3vw, 32px); }
+  :root .daily-workspace .daily-work-queue .dashboard-kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr)); gap: 12px;
+    padding-block: 14px; border-block: 1px solid var(--daily-rule);
+  }
+  :root .daily-workspace .daily-work-queue .dashboard-kpi-card {
+    padding: 6px 0; color: var(--daily-ink); background: none; border: 0; box-shadow: none; gap: 3px;
+  }
+  :root .daily-workspace .daily-work-queue :is(.dashboard-kpi-label,.dashboard-kpi-hint,.dashboard-panel-eyebrow) {
+    color: var(--daily-muted); text-transform: none; font: 500 13px/1.35 var(--polish-font); letter-spacing: normal;
+  }
+  :root .daily-workspace .daily-work-queue .dashboard-kpi-value { color: var(--daily-ink); font: 700 22px/1.2 var(--polish-font); }
+  :root .daily-workspace .daily-work-queue .dashboard-panel h2 { font-size: 18px; }
+  :root .daily-workspace .daily-work-queue .dashboard-list { gap: 0; }
+  :root .daily-workspace .daily-work-queue .dashboard-list-row {
+    padding: 14px 0; background: transparent; border: 0; border-radius: 0; border-bottom: 1px solid var(--daily-rule);
+  }
+  :root .daily-workspace .daily-work-queue :is(.next-job-card,.dashboard-empty-state) {
+    color: var(--daily-ink); background: var(--daily-soft); border: none; border-radius: 10px; box-shadow: none;
+  }
+}

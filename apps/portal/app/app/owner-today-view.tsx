@@ -38,6 +38,7 @@ type Invoice = {
 
 export type OwnerTodayProps = {
   orgId: string;
+  workQueueHref?: string;
   orgName: string;
   locale: string;
   dateLabel: string;
@@ -246,7 +247,7 @@ export function DailyTodayList({
 }
 
 export default function OwnerTodayView({
-  orgId, orgName, locale, dateLabel, prioritizeVisit, pipeline, copy, counts, links, leads, jobs, invoices,
+  orgId, orgName, workQueueHref, locale, dateLabel, prioritizeVisit, pipeline, copy, counts, links, leads, jobs, invoices,
 }: OwnerTodayProps) {
   return (
     <DailyTodayList orgName={orgName} locale={locale} dateLabel={dateLabel} createOrgId={orgId} canInvoice={true}
@@ -262,6 +263,7 @@ export default function OwnerTodayView({
         <Link href={links.newEstimate} prefetch={false}>{copy.newEstimate}</Link>
         <Link href={links.fieldNotes} title={copy.scanNotesHint} prefetch={false}>{copy.scanNotes}</Link>
         <Link id={!counts.invoices ? "today-payments" : undefined} href={links.invoices} prefetch={false}>{copy.invoices}</Link>
+        {workQueueHref && <Link href={workQueueHref} prefetch={false}>{locale.startsWith("es") ? "Cola de trabajo" : "Work queue"}</Link>}
         <Link href={pipeline.href} prefetch={false}>{pipeline.label}</Link>
         <Link href={links.inbox} prefetch={false}>{copy.inbox}</Link>
       </nav>

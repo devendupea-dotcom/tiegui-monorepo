@@ -151,6 +151,7 @@ export default async function OwnerCommandCenter({
   };
   return (
     <OwnerTodayView
+      workQueueHref={mobile && !scope.internalUser ? href("/app/today?view=queue") : undefined}
       orgName={scope.orgName}
       orgId={scope.orgId}
       locale={locale}

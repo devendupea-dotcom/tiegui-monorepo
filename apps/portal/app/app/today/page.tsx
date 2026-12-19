@@ -1,3 +1,4 @@
+import AppHomePage from "../page";
 import DirectionsLink from "@/app/_components/directions-link";
 import Link from "next/link";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
@@ -169,9 +170,14 @@ export default async function AppTodayMobilePage(
   }
 ) {
   const searchParams = await props.searchParams;
+  const mobileMode = getParam(searchParams?.mobile) === "1";
+  // Existing native installations start here. Use the same authorized home as
+  // the web tab, with the detailed quote and work queues still available.
+  if (mobileMode && getParam(searchParams?.view) !== "queue") {
+    return <AppHomePage searchParams={props.searchParams} />;
+  }
   const requestedOrgId = getParam(searchParams?.orgId);
   const scope = await resolveAppScope({ nextPath: "/app/today", requestedOrgId });
-  const mobileMode = getParam(searchParams?.mobile) === "1";
 
   if (!mobileMode || scope.internalUser) {
     redirect(buildWorkspaceHref("/app", { orgId: scope.orgId, mobile: mobileMode }));
@@ -517,7 +523,10 @@ export default async function AppTodayMobilePage(
   const nextEventPhone = nextEvent?.lead?.phoneE164 || null;
 
   return (
-    <div className="dashboard-shell">
+    <div className="dashboard-shell daily-work-queue">
+      <Link className="table-link" href={buildWorkspaceHref("/app", { orgId: scope.orgId, mobile: mobileMode })} prefetch={false}>
+        ← Today
+      </Link>
       <section className="card dashboard-header">
         <div className="dashboard-header-main">
           <div className="dashboard-header-copy">
@@ -531,9 +540,9 @@ export default async function AppTodayMobilePage(
             <Link className="btn secondary" href={inboxHref} prefetch={false}>
               Inbox
             </Link>
-            <Link className="btn primary" href={addLeadHref} prefetch={false}>
-              + New Lead
-            </Link>
+            {viewer.calendarAccessRole !== "READ_ONLY" && (
+              <Link className="btn primary" href={addLeadHref} prefetch={false}>+ New Lead</Link>
+            )}
           </div>
         </div>
       </section>
@@ -697,9 +706,9 @@ export default async function AppTodayMobilePage(
                 <strong>No events on the calendar today.</strong>
                 <p className="muted">Schedule work or open the calendar to see what is coming next.</p>
                 <div className="portal-empty-actions">
-                  <Link className="btn primary" href={addJobHref} prefetch={false}>
-                    Add Job
-                  </Link>
+                  {viewer.calendarAccessRole !== "READ_ONLY" && (
+                    <Link className="btn primary" href={addJobHref} prefetch={false}>Add Job</Link>
+                  )}
                   <Link className="btn secondary" href={calendarHref} prefetch={false}>
                     Open Calendar
                   </Link>

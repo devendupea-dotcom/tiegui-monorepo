@@ -245,6 +245,9 @@ export default async function WorkerOpsDashboard({ scope, viewer, mobile }: Work
         <Link href={calendar} prefetch={false}>{t("dashboard.worker.kpis.todayScheduleLabel")} · {formatNumber(todayScheduleCount, locale)}</Link>
         <Link href={calendar} prefetch={false}>{t("dashboard.worker.kpis.assignedJobsLabel")} · {formatNumber(assignedJobsCount, locale)} · {t("dashboard.worker.kpis.assignedJobsHint")}</Link>
         <Link href={calendar} prefetch={false}>{t("dashboard.worker.kpis.openSlotsLabel")} · {formatNumber(workerSummary.openSlotsNext7Days, locale)} · {t("dashboard.worker.kpis.assignedJobsHint")}</Link>
+        {mobile && !isEndeavorPortal(scope.orgId) && (
+          <Link href={href("/app/today?view=queue")} prefetch={false}>{locale.startsWith("es") ? "Cola de trabajo" : "Work queue"}</Link>
+        )}
         <Link href={href("/app/inbox")} prefetch={false}>{t("dashboard.focus.inbox")}</Link>
       </div>
       {canCreate && (
