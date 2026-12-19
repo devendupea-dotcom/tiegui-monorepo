@@ -20,6 +20,9 @@ import {
   buildOwnerBookingNotificationSms,
   buildOwnerNotificationEmail,
   buildOwnerLeadReviewNotificationSms,
+  buildOwnerLeadReviewInboxUrl,
+  resolveOwnerLeadReviewChannels,
+  type OwnerLeadReviewReason,
   resolveOwnerAlertChannels,
   resolveOwnerBookingType,
   selectOrgDispatchNotificationCandidate,
@@ -30,6 +33,7 @@ import { isEmailDeliveryConfigured, sendEmail } from "@/lib/mailer";
 import { prisma } from "@/lib/prisma";
 import { sendOutboundSms } from "@/lib/sms";
 import { ensureAutomatedSmsCompliance } from "@/lib/sms-compliance";
+import { getConfiguredBaseUrl } from "@/lib/urls";
 import { resolveTwilioVoiceForwardingNumber } from "@/lib/twilio-org";
 
 const OWNER_NOTIFICATION_GRACE_MINUTES = 5;
@@ -42,6 +46,7 @@ type OwnerNotificationContext = {
   timeZone: string;
   reminderMinutesBefore: number;
   alertChannels: OwnerAlertChannels;
+  explicitSmsNumber: string | null;
 };
 
 type OwnerBookingNotificationSendInput = {
@@ -54,12 +59,9 @@ type OwnerBookingNotificationSendInput = {
   idempotencyKey: string;
   metadata: Record<string, unknown>;
   occurredAt?: Date;
+  emailIdempotencyKey?: string;
+  requireProviderSmsReceipt?: boolean;
 };
-
-type OwnerLeadReviewNotificationReason =
-  | "Human takeover"
-  | "Customer waiting on reply"
-  | "Automation promised human review";
 
 type OwnerReminderProcessingResult = {
   organizationsScanned: number;
@@ -161,6 +163,7 @@ async function resolveOwnerNotificationContext(
       organization.dashboardConfig?.jobReminderMinutesBefore ||
       DEFAULT_REMINDER_MINUTES_BEFORE,
     alertChannels,
+    explicitSmsNumber: organization.messagingSettings?.ownerAlertPhoneE164 || null,
   };
 }
 
@@ -207,6 +210,7 @@ async function sendOwnerNotification(
           to: input.alertChannels.emailTo,
           subject: email.subject,
           text: email.text,
+          idempotencyKey: input.emailIdempotencyKey,
         });
         sentChannels.push("email");
       } catch (error) {
@@ -234,7 +238,7 @@ async function sendOwnerNotification(
     smsProviderMessageSid = dispatched.providerMessageSid;
     smsProviderStatus = dispatched.status;
     smsFromNumberE164 = dispatched.resolvedFromNumberE164;
-    if (dispatched.suppressed || dispatched.status === "FAILED") {
+    if (dispatched.suppressed || dispatched.status === "FAILED" || (input.requireProviderSmsReceipt && !dispatched.providerMessageSid)) {
       failedChannels.push("sms");
     } else {
       sentChannels.push("sms");
@@ -377,82 +381,72 @@ export async function maybeSendOrgDispatchNotifications(input: {
 export async function maybeSendOwnerLeadReviewNotification(input: {
   orgId: string;
   leadId: string;
-  reason: OwnerLeadReviewNotificationReason;
-  inboundBody?: string | null;
+  reason: OwnerLeadReviewReason;
+  inboundMessageSid?: string | null;
   conversationStateId?: string | null;
   occurredAt?: Date;
 }) {
   const [context, lead] = await Promise.all([
     resolveOwnerNotificationContext(input.orgId),
     prisma.lead.findFirst({
-      where: {
-        id: input.leadId,
-        orgId: input.orgId,
-      },
+      where: { id: input.leadId, orgId: input.orgId },
       select: {
         id: true,
-        contactName: true,
-        businessName: true,
-        phoneE164: true,
-        lastInboundAt: true,
         messages: {
           where: {
             direction: "INBOUND",
+            ...(input.inboundMessageSid ? { providerMessageSid: input.inboundMessageSid } : {}),
           },
-          orderBy: {
-            createdAt: "desc",
-          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: 1,
-          select: {
-            body: true,
-            createdAt: true,
-          },
+          select: { id: true, createdAt: true },
         },
       },
     }),
   ]);
 
-  if (!context?.alertChannels.hasAnyChannel || !lead) {
-    return "skipped" as const;
-  }
+  if (!context || !lead?.messages[0]) return "skipped" as const;
+  const alertChannels = resolveOwnerLeadReviewChannels({
+    configured: context.alertChannels,
+    explicitSmsNumber: context.explicitSmsNumber,
+    reason: input.reason,
+  });
+  if (!alertChannels.hasAnyChannel) return "skipped" as const;
 
-  const latestInbound = lead.messages[0] || null;
-  const inboundBody = input.inboundBody || latestInbound?.body || null;
-  const occurredAt = input.occurredAt || latestInbound?.createdAt || lead.lastInboundAt || new Date();
-  const customerName = cleanText(lead.contactName) || cleanText(lead.businessName) || cleanText(lead.phoneE164);
+  const inbound = lead.messages[0];
+  const inboxUrl = buildOwnerLeadReviewInboxUrl({
+    baseUrl: getConfiguredBaseUrl(),
+    orgId: input.orgId,
+    leadId: lead.id,
+  });
   const body = buildOwnerLeadReviewNotificationSms({
     orgName: context.orgName,
-    customerName,
-    phoneE164: lead.phoneE164,
     reason: input.reason,
-    inboundBody,
+    inboxUrl,
   });
-
+  // Handoff and waiting-for-reply checks can see the same inbound. Alert only once.
+  const idempotencyKey = buildCommunicationIdempotencyKey(
+    "owner-lead-review-sms",
+    input.orgId,
+    lead.id,
+    inbound.id,
+  );
   return sendOwnerNotification({
     orgId: input.orgId,
     orgName: context.orgName,
-    alertChannels: context.alertChannels,
-    summary: "Owner alert: Lead review needed",
+    alertChannels,
+    summary: "Owner alert: Inbox reply needed",
     body,
-    occurredAt,
-    idempotencyKey: buildCommunicationIdempotencyKey(
-      "owner-lead-review-sms",
-      input.orgId,
-      input.leadId,
-      input.reason,
-      latestInbound?.createdAt?.toISOString() || lead.lastInboundAt?.toISOString() || "no-inbound",
-      context.alertChannels.emailTo || "no-email",
-      context.alertChannels.smsTo || "no-sms",
-    ),
+    occurredAt: input.occurredAt || inbound.createdAt,
+    idempotencyKey,
+    emailIdempotencyKey: idempotencyKey,
+    requireProviderSmsReceipt: true,
     metadata: {
       ownerNotificationKind: "lead_review",
       reason: input.reason,
-      leadId: input.leadId,
+      leadId: lead.id,
       conversationStateId: input.conversationStateId || null,
-      customerName,
-      customerPhoneE164: lead.phoneE164,
-      latestInboundAt: latestInbound?.createdAt?.toISOString() || lead.lastInboundAt?.toISOString() || null,
-      latestInboundBody: inboundBody,
+      latestInboundAt: inbound.createdAt.toISOString(),
       source: "sms_automation",
     },
   });

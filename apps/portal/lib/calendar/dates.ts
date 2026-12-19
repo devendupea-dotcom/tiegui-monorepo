@@ -223,6 +223,22 @@ export function toUtcFromLocalDateTime(input: { date: string; time: string; time
   return fromZonedTime(`${input.date}T${input.time}:00`, ensureTimeZone(input.timeZone));
 }
 
+/** Resolve the exact minute chosen in the workspace, never substitute the current time. */
+export function parseCalendarFormTimes(start: string, end: string, timeZone: string) {
+  function parse(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
+    const [date, time] = value.split("T");
+    if (!date || !time || !parseIsoDateOnly(date)) return null;
+    const utc = toUtcFromLocalDateTime({ date, time, timeZone });
+    return isValid(utc) && formatDateTimeLocalInputValue(utc, timeZone) === value ? utc : null;
+  }
+  const startAt = parse(start);
+  const endAt = parse(end);
+  if (!startAt || !endAt) return { ok: false, reason: "invalidTime" } as const;
+  if (endAt <= startAt) return { ok: false, reason: "endBeforeStart" } as const;
+  return { ok: true, startAt: startAt.toISOString(), endAt: endAt.toISOString() } as const;
+}
+
 export function addDuration(startUtc: Date, durationMinutes: number): Date {
   return addMinutes(startUtc, durationMinutes);
 }

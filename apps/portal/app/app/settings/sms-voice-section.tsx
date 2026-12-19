@@ -335,6 +335,9 @@ export type SmsVoiceCustomTemplates = {
 };
 
 export type SmsAgentPlaybookFormValues = {
+  publicServicesAnswer?: string;
+  publicServiceAreaAnswer?: string;
+  publicHoursAnswer?: string;
   primaryGoal: string;
   businessContext: string;
   servicesSummary: string;
@@ -633,6 +636,20 @@ export function SmsVoiceSection(props: SmsVoiceSectionProps) {
               disabled={!props.canManage}
             />
           </label>
+          <fieldset>
+            <legend>{props.locale === "ES" ? "Respuestas aprobadas para clientes" : "Approved customer answers"}</legend>
+            <p>{props.locale === "ES" ? "La IA puede enviar estas respuestas tal como están escritas. No incluyas notas internas. Deja en blanco para solicitar revisión." : "AI can send these answers exactly as written. Keep internal notes out. Leave blank to require review."}</p>
+            {([
+              ["publicServicesAnswer", "smsAgentPublicServicesAnswer", "Services", "Servicios"],
+              ["publicServiceAreaAnswer", "smsAgentPublicServiceAreaAnswer", "Service area", "Área de servicio"],
+              ["publicHoursAnswer", "smsAgentPublicHoursAnswer", "Business hours", "Horario"],
+            ] as const).map(([key, name, en, es]) => (
+              <label key={key}>
+                {props.locale === "ES" ? es : en}
+                <textarea name={name} rows={2} maxLength={600} defaultValue={props.initialAgentPlaybook[key] || ""} disabled={!props.canManage} />
+              </label>
+            ))}
+          </fieldset>
           <label>
             {copy.servicesSummary}
             <textarea

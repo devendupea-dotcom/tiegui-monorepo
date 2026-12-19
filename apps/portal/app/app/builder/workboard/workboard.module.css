@@ -1,0 +1,39 @@
+.board { display:grid; gap:16px; }
+.hero { display:grid; gap:12px; border-radius:20px; padding:clamp(20px,4vw,34px); color:#fff9ee; background:radial-gradient(ellipse at top right,#3b604b,transparent 72%),#172b22; }
+.hero p,.hero h1 { color:inherit; margin:0; }
+.hero h1 { font-size:clamp(2rem,7vw,3.2rem); }
+.hero a { color:inherit; }
+.tools,.top { display:flex; flex-wrap:wrap; align-items:center; gap:10px; justify-content:space-between; }
+.filters { display:flex; flex-wrap:wrap; gap:8px; align-items:end; }
+.filters label { display:grid; gap:4px; }
+.cards { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.record { min-width:0; display:grid; align-content:start; gap:12px; }
+.record h2 { margin:0; }
+.facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0; }
+.facts > div { display:grid; gap:2px; padding:7px 9px; border-radius:8px; background:var(--surface-input-bg); overflow-wrap:anywhere; }
+.facts dt { color:var(--text-muted); font-size:.79rem; }
+.facts dd { margin:0; font-weight:650; }
+.step { white-space:pre-wrap; overflow-wrap:anywhere; }
+.edit { display:grid; gap:7px; }
+.edit summary { cursor:pointer; padding-block:10px; min-height:44px; }
+.edit label { display:grid; gap:5px; }
+.edit textarea { width:100%; }
+.board :is(a,button,summary):focus-visible { outline:3px solid #ad7221; outline-offset:3px; }
+.board :is(a,button):active { transform:scale(.98); }
+@media(max-width:680px) { .cards{grid-template-columns:minmax(0,1fr);} }
+@media(prefers-reduced-motion:reduce) { .board :is(a,button):active{transform:none;} }
+
+.tools { align-items: stretch; flex-direction: column; }
+.views { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.views a { min-height: 44px; height: auto; text-align: center; justify-content: center; white-space: normal; }
+.projectDetails summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
+.projectDetails[open] summary { margin-bottom: 6px; }
+.hero > a { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; }
+.record :is(h2, p) { overflow-wrap: anywhere; }
+.step { margin: 4px 0 0; }
+@media (max-width: 680px) {
+  .hero { gap: 5px; padding: 12px 16px 17px; }
+  .views { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters label { width: 100%; }
+  .filters label :is(input, select) { width: 100%; min-width: 0; }
+}

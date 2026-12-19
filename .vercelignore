@@ -14,3 +14,10 @@ coverage
 test-results
 **/test-results
 References
+**/*.tsbuildinfo
+.git
+apps/marketing
+apps/client-1
+apps/client-2
+apps/ss-landscaping-redesign
+apps/mobile

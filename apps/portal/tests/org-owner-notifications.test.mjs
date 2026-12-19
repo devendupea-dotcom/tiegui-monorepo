@@ -4,6 +4,8 @@ import {
   buildOwnerBookingNotificationSms,
   buildOwnerNotificationEmail,
   buildOwnerLeadReviewNotificationSms,
+  buildOwnerLeadReviewInboxUrl,
+  resolveOwnerLeadReviewChannels,
   formatOwnerReminderLeadTime,
   resolveOwnerAlertChannels,
   selectOrgDispatchNotificationCandidate,
@@ -52,32 +54,28 @@ test("owner booking reminder SMS calls out estimate reminders", () => {
   assert.match(message, /123 Main St\./);
 });
 
-test("owner lead review notification SMS explains the paused conversation", () => {
-  const message = buildOwnerLeadReviewNotificationSms({
-    orgName: "Velocity Landscapes",
-    customerName: "Cindy",
-    phoneE164: "+12535550123",
-    reason: "Customer waiting on reply",
-    inboundBody: "Hi I am working on a landscaping project in need of a quote. Do you have any availability?",
+test("lead review alert links to the exact workspace and conversation without customer details", () => {
+  const inboxUrl = buildOwnerLeadReviewInboxUrl({
+    baseUrl: "https://portal.example", orgId: "org&1", leadId: "lead/2",
   });
-
-  assert.match(message, /^Velocity Landscapes: Review needed for Cindy\./);
-  assert.match(message, /Customer waiting on reply\./);
-  assert.match(message, /Latest: "/);
-  assert.match(message, /Open TieGui Inbox to reply\.$/);
+  assert.equal(inboxUrl, "https://portal.example/app/inbox?orgId=org%261&leadId=lead%2F2");
+  const message = buildOwnerLeadReviewNotificationSms({
+    orgName: "Velocity Landscapes", reason: "Customer waiting on reply", inboxUrl,
+  });
+  assert.equal(message, `Velocity Landscapes: A customer is waiting for your reply. Open conversation: ${inboxUrl}`);
+  assert.equal(buildOwnerLeadReviewInboxUrl({ baseUrl: "javascript:alert(1)", orgId: "o", leadId: "l" }), null);
+  assert.match(buildOwnerLeadReviewNotificationSms({ orgName: "TieGui", reason: "Human takeover", inboxUrl: null }), /Open the TieGui inbox/);
 });
 
-test("owner lead review notification SMS truncates long inbound context", () => {
-  const message = buildOwnerLeadReviewNotificationSms({
-    orgName: "Velocity Landscapes",
-    phoneE164: "+12535550123",
-    reason: "Automation promised human review",
-    inboundBody: "x".repeat(200),
-  });
-
-  assert.match(message, /Review needed for \+12535550123/);
-  assert.match(message, /\.\.\."/);
-  assert.ok(message.length < 260);
+test("lead review emails are primary and a second SMS is reserved for handoff at a configured team number", () => {
+  const configured = { emailTo: "owner@example.com", smsTo: "+12535550123", hasAnyChannel: true };
+  const resolve = (reason, explicitSmsNumber, channels = configured) =>
+    resolveOwnerLeadReviewChannels({ configured: channels, reason, explicitSmsNumber });
+  assert.equal(resolve("Customer waiting on reply", "+12535550123").smsTo, null);
+  assert.equal(resolve("Human takeover", null).smsTo, null);
+  assert.equal(resolve("Human takeover", "+12535550124").smsTo, null);
+  assert.equal(resolve("Human takeover", "+12535550123").smsTo, "+12535550123");
+  assert.equal(resolve("Customer waiting on reply", "+12535550123", { ...configured, emailTo: null }).smsTo, "+12535550123");
 });
 
 test("owner alert channels default to email and require explicit SMS opt-in", () => {

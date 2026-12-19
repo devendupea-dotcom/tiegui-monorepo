@@ -400,6 +400,7 @@ model Lead {
   fbClickId                 String?
   fbBrowserId               String?
   createdAt                 DateTime               @default(now())
+  deletedAt                 DateTime?
   updatedAt                 DateTime               @updatedAt
 
   org                  Organization                 @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -428,6 +429,7 @@ model Lead {
   buyerProject         BuyerProject?
   contractProjects     ContractProject[]
 
+  @@index([orgId, deletedAt])
   @@index([orgId, status, createdAt])
   @@index([orgId, nextFollowUpAt])
   @@index([orgId, intakeStage])
@@ -501,6 +503,7 @@ model SmsDispatchQueue {
   toNumberE164   String
   body           String
   sendAfterAt    DateTime
+  replyToMessageSid String?
   status         MessageStatus   @default(QUEUED)
   attemptCount   Int             @default(0)
   lastError      String?
@@ -594,6 +597,7 @@ model BuyerProject {
   lead            Lead?                   @relation(fields: [leadId], references: [id], onDelete: SetNull)
   shareLinks      BuyerProjectShareLink[]
   journeyUpdates  BuyerJourneyUpdate[]
+  teamMessages    BuyerTeamMessage[]
   journeyVideos   BuyerJourneyVideo[]
   contractProject ContractProject?
 
@@ -601,6 +605,35 @@ model BuyerProject {
   @@index([orgId, projectType, updatedAt])
   @@index([customerId, updatedAt])
   @@index([selectedHomeSlug])
+}
+
+// Staff-only conversation. Never include these relations in buyer-link queries.
+model BuyerTeamMessage {
+  id             String @id @default(uuid())
+  buyerProjectId String
+  authorId       String
+  authorName     String
+  body           String
+  replyToId      String?
+  createdAt      DateTime @default(now())
+  project        BuyerProject @relation(fields: [buyerProjectId], references: [id], onDelete: Cascade)
+  replyTo        BuyerTeamMessage? @relation("BuyerTeamReply", fields: [buyerProjectId, replyToId], references: [buyerProjectId, id], onDelete: NoAction)
+  replies        BuyerTeamMessage[] @relation("BuyerTeamReply")
+  receipts       BuyerTeamReceipt[]
+
+  @@unique([buyerProjectId, id])
+  @@index([buyerProjectId, createdAt, id])
+  @@index([buyerProjectId, replyToId])
+}
+
+model BuyerTeamReceipt {
+  messageId String
+  staffId   String
+  staffName String
+  seenAt    DateTime @default(now())
+  message   BuyerTeamMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, staffId])
 }
 
 model BuyerProjectShareLink {
@@ -2231,6 +2264,10 @@ model MarketingSpend {
 }
 
 model LeadNote {
+  /// Manual staff outreach. Historical handoff labels survive staff changes.
+  contactMethod   String?
+  nextOwnerName   String?
+  nextInstruction String?
   id              String   @id @default(uuid())
   orgId           String
   leadId          String

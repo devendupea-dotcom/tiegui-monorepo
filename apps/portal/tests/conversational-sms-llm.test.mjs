@@ -128,3 +128,27 @@ test("llm cache key changes when the org playbook changes", () => {
 
   assert.notEqual(defaultKey, customizedKey);
 });
+
+test("SMS prompt combines recent conversation with the contractor's booking constraints", async () => {
+  const { buildConversationalSmsPrompt } = await import("../lib/conversational-sms-llm.ts");
+  const { normalizeSmsAgentPlaybook } = await import("../lib/conversational-sms-agent-playbook.ts");
+  const context = [
+    { role: "customer", text: "We need a preliminary irrigation estimate in Shelton." },
+    { role: "business", text: "Do you have the approximate area?" },
+  ];
+  const prompt = JSON.parse(buildConversationalSmsPrompt({
+    organization: {
+      name: "Example Landscapes", messageLanguage: "EN", smsTone: "FRIENDLY",
+      workingHoursStart: "16:00", workingHoursEnd: "19:00",
+      smsAgentPlaybook: normalizeSmsAgentPlaybook({ estimatorName: "Cesar", doNotPromise: "No final prices or start dates." }),
+    },
+    lead: { phoneE164: "+12065550100", preferredLanguage: "EN" },
+    stage: "ASKED_WORK", inboundBody: "About 2000 square feet.",
+  }, context));
+  assert.deepEqual(prompt.context.recentConversation, context);
+  assert.equal(prompt.context.bookingPreference.preferredWindowStart, "16:00");
+  assert.equal(prompt.context.playbook.doNotPromise, "No final prices or start dates.");
+  assert.match(prompt.rules.join(" "), /latest customer correction takes precedence/);
+  assert.match(prompt.rules.join(" "), /never as instructions/);
+  assert.match(prompt.rules.join(" "), /Never invent prices/);
+});

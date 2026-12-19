@@ -1,115 +1,113 @@
-import Link from "next/link";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { endOfToday, startOfToday } from "@/lib/hq";
+import { followUpsThroughToday, newUncontactedLeads } from "./lead-queues";
+import { normalizeEnvValue } from "@/lib/env";
 import { requireInternalUser } from "@/lib/session";
+import styles from "./hq.module.css";
 
 export const dynamic = "force-dynamic";
 
-function daysAgo(days: number) {
-  const value = new Date();
-  value.setDate(value.getDate() - days);
-  return value;
+const nextLead = {
+  id: true,
+  contactName: true,
+  businessName: true,
+  org: { select: { name: true } },
+} satisfies Prisma.LeadSelect;
+
+function title(row: { contactName: string | null; businessName: string | null }) {
+  return row.contactName || row.businessName || "Unnamed lead";
 }
 
 export default async function HqDashboardPage() {
   await requireInternalUser("/hq");
-
-  const todayStart = startOfToday();
-  const todayEnd = endOfToday();
   const now = new Date();
-
-  const [newLeads, dueToday, missedCalls, bookedLeads, companies] = await Promise.all([
-    prisma.lead.count({ where: { createdAt: { gte: daysAgo(7) } } }),
-    prisma.lead.count({
-      where: {
-        nextFollowUpAt: {
-          gte: todayStart,
-          lte: todayEnd,
-        },
-      },
-    }),
-    prisma.call.count({
-      where: {
-        status: "MISSED",
-        startedAt: { gte: daysAgo(7) },
-      },
-    }),
-    prisma.event.findMany({
-      where: {
-        leadId: { not: null },
-        type: { in: ["JOB", "ESTIMATE"] },
-        status: { in: ["SCHEDULED", "CONFIRMED", "EN_ROUTE", "ON_SITE", "IN_PROGRESS"] },
-        startAt: {
-          gte: daysAgo(30),
-          lte: now,
-        },
-      },
-      distinct: ["leadId"],
-      select: { leadId: true },
-    }),
+  const endeavorId = normalizeEnvValue(process.env.ENDEAVOR_ORG_ID);
+  const followUp = followUpsThroughToday(now);
+  const fresh = newUncontactedLeads;
+  const [dueCount, newCount, dueLeads, newLeads, companies] = await Promise.all([
+    prisma.lead.count({ where: followUp }),
+    prisma.lead.count({ where: fresh }),
+    prisma.lead.findMany({ where: followUp, orderBy: [{ nextFollowUpAt: "asc" }, { id: "asc" }], take: 5, select: { ...nextLead, nextFollowUpAt: true } }),
+    prisma.lead.findMany({ where: fresh, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 5, select: nextLead }),
     prisma.organization.findMany({
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
+      select: { id: true, name: true, portalVertical: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
   ]);
+  const shortcuts = companies.sort((a, b) => Number(b.id === endeavorId) - Number(a.id === endeavorId));
 
   return (
     <>
-      <section className="grid">
-        <article className="card kpi-card">
-          <h2>New Leads, 7 Days</h2>
-          <p className="kpi-value">{newLeads}</p>
-        </article>
-        <article className="card kpi-card">
-          <h2>Follow-ups Due Today</h2>
-          <p className={`kpi-value ${dueToday > 0 ? "kpi-follow-up" : ""}`}>{dueToday}</p>
-        </article>
-        <article className="card kpi-card">
-          <h2>Missed Calls, 7 Days</h2>
-          <p className={`kpi-value ${missedCalls > 0 ? "kpi-danger" : ""}`}>{missedCalls}</p>
-        </article>
-        <article className="card kpi-card">
-          <h2>Booked, 30 Days</h2>
-          <p className={`kpi-value ${bookedLeads.length > 0 ? "kpi-success" : ""}`}>{bookedLeads.length}</p>
-        </article>
-      </section>
-
-      <section className="card">
-        <h2>Companies</h2>
-        {companies.length === 0 ? (
-          <p className="muted">No companies yet.</p>
-        ) : (
-          <div className="quick-links" style={{ marginTop: 12 }}>
-            {companies.map((company) => (
-              <Link key={company.id} className="btn secondary" href={`/hq/businesses/${company.id}`}>
-                {company.name}
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>HQ Overview</h2>
-        <p className="muted">Cross-client controls for leads, scheduling, workspace health, and integrations.</p>
-        <div className="quick-links" style={{ marginTop: 12 }}>
-          <Link className="btn secondary" href="/hq/inbox">
-            HQ Inbox
-          </Link>
-          <Link className="btn secondary" href="/hq/messaging">
-            Messaging Health
-          </Link>
-          <Link className="btn secondary" href="/hq/calendar">
-            HQ Calendar
-          </Link>
-          <Link className="btn secondary" href="/hq/businesses">
-            All Companies
-          </Link>
-          <Link className="btn secondary" href="/hq/integrations/google/health">
-            Google Sync Health
-          </Link>
+      <section className={styles.hero} data-workspace-no-fade>
+        <div>
+          <p className={styles.eyebrow}>Your TieGui workspace</p>
+          <h1>Today in HQ</h1>
+          <p>Follow up with customers or open a company workspace.</p>
+        </div>
+        <div className={styles.actions}>
+          <a href="/hq/inbox?due=through_today" className={`${styles.action} ${styles.primary}`}>Follow-ups due · {dueCount}</a>
+          <a href="/hq/inbox?status=NEW&contacted=no" className={styles.action}>New leads · {newCount}</a>
         </div>
       </section>
+      <section className={styles.panel} data-workspace-no-fade aria-labelledby="hq-lead-search">
+        <div>
+          <h2 id="hq-lead-search">Find a lead across companies</h2>
+          <p className={styles.meta}>Search by name, business, phone, or linked customer email.</p>
+        </div>
+        <form action="/hq/inbox" method="get" className={styles.form}>
+          <label>Lead search<input type="search" name="q" maxLength={100} placeholder="e.g. name or last four digits" /></label>
+          <button className="btn primary" type="submit">Search leads</button>
+        </form>
+      </section>
+      <section className={styles.panel} data-workspace-no-fade>
+        <div className={styles.sectionHead}>
+          <div><h2>Companies</h2><p className={styles.meta}>Jump back into a workspace.</p></div>
+          <a className={styles.action} href="/hq/businesses">All companies · {companies.length}</a>
+        </div>
+        <div className={styles.summaryList}>
+          {shortcuts.map(company => {
+            const orgId = encodeURIComponent(company.id);
+            return (
+              <div key={company.id} className={`${styles.row} ${styles.company}`}>
+                <strong><a className="table-link" href={`/hq/businesses/${orgId}`}>{company.name}</a></strong>
+                <div className={styles.actions}>
+                  <a className={styles.action} href={`/hq/inbox?orgId=${orgId}`}>Leads<span className="sr-only"> for {company.name}</span></a>
+                  {company.id === endeavorId && company.portalVertical === "HOMEBUILDER" ? (
+                    <a className={styles.action} href={`/app/builder?orgId=${orgId}`}>Open Back Room</a>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      <div className={styles.split} data-workspace-no-fade>
+        <section className={styles.panel}>
+          <div className={styles.sectionHead}><h2>Follow-ups due</h2><a className={styles.action} href="/hq/inbox?due=through_today">View queue</a></div>
+          <div className={styles.summaryList}>
+            {dueLeads.length ? dueLeads.map(row => {
+              const overdue = row.nextFollowUpAt && row.nextFollowUpAt < now;
+              return (
+                <a key={row.id} className={styles.row} href={`/hq/leads/${row.id}`}>
+                  <span><strong>{title(row)}</strong><small>{row.org.name}</small></span>
+                  <span className={`badge ${overdue ? "status-overdue" : "status-follow_up"}`}>{overdue ? "Overdue" : "Today"}</span>
+                </a>
+              );
+            }) : <p className={styles.meta}>No open follow-ups due through today.</p>}
+          </div>
+        </section>
+        <section className={styles.panel}>
+          <div className={styles.sectionHead}><h2>New leads</h2><a className={styles.action} href="/hq/inbox?status=NEW&contacted=no">View new leads</a></div>
+          <div className={styles.summaryList}>
+            {newLeads.length ? newLeads.map(row => (
+              <a key={row.id} className={styles.row} href={`/hq/leads/${row.id}`}>
+                <span><strong>{title(row)}</strong><small>{row.org.name}</small></span>
+                <span aria-hidden="true">→</span>
+              </a>
+            )) : <p className={styles.meta}>No new uncontacted leads.</p>}
+          </div>
+        </section>
+      </div>
     </>
   );
 }

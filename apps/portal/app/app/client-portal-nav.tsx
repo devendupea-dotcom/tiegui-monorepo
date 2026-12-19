@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { CalendarAccessRole } from "@prisma/client";
 import { useTranslations } from "next-intl";
+import { buildWorkspaceHref, isWorkspaceNavActive, workspaceNavigationContext } from "@/lib/workspace-tools";
 import {
   isBuilderWorkspace,
   resolvePortalNavSections,
@@ -25,6 +26,11 @@ const navIcons: Record<PortalNavLinkId, ReactNode> = {
   jobs: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M9 6V4h6v2M4 8h16v11H4zM4 12h16" />
+    </svg>
+  ),
+  customers: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 5h16v14H4zM7 9h3M7 13h3M13 9h4M13 13h4" />
     </svg>
   ),
   calendar: (
@@ -84,30 +90,13 @@ const navIcons: Record<PortalNavLinkId, ReactNode> = {
   ),
 };
 
-function withPortalQuery(
-  path: string,
-  orgId: string | null,
-  mobileMode: boolean,
-): string {
-  if (!orgId && !mobileMode) {
-    return path;
-  }
-  const target = new URL(path, "https://app.tieguisolutions.com");
-  if (orgId) {
-    target.searchParams.set("orgId", orgId);
-  }
-  if (mobileMode) {
-    target.searchParams.set("mobile", "1");
-  }
-  const query = target.searchParams.toString();
-  return query ? `${target.pathname}?${query}` : target.pathname;
-}
-
 type ClientPortalNavProps = {
   calendarAccessRole: CalendarAccessRole;
   defaultOrgId?: string | null;
   internalUser?: boolean;
   portalVertical?: string | null;
+  endeavorWorkspace?: boolean;
+  endeavorOrgId: string | null;
 };
 
 export default function ClientPortalNav({
@@ -115,67 +104,97 @@ export default function ClientPortalNav({
   defaultOrgId,
   internalUser = false,
   portalVertical,
+  endeavorWorkspace,
+  endeavorOrgId,
 }: ClientPortalNavProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const t = useTranslations("appNav");
-  const orgId = searchParams.get("orgId") || defaultOrgId || null;
-  const mobileMode = searchParams.get("mobile") === "1";
+  const context = workspaceNavigationContext(searchParams, defaultOrgId);
   const workerScoped =
     calendarAccessRole === "WORKER" || calendarAccessRole === "READ_ONLY";
   const builderWorkspace = isBuilderWorkspace({ internalUser, portalVertical });
-  const sections = resolvePortalNavSections({ internalUser, portalVertical });
+  const sections = resolvePortalNavSections({
+    internalUser, portalVertical, endeavorWorkspace, endeavorOrgId, orgId: context.orgId,
+  });
 
+  const primarySections = sections.filter(
+    (section) => section.id === "command",
+  );
+  const moreSections = sections.filter((section) => section.id !== "command");
+  const moreActive = moreSections.some((section) =>
+    section.links.some(
+      (link) => isWorkspaceNavActive(link.href, pathname),
+    ),
+  );
+  const moreId = useId();
+  const [expansion, setExpansion] = useState<{
+    path: string;
+    open: boolean;
+  } | null>(null);
+  const moreOpen = expansion?.path === pathname ? expansion.open : moreActive;
+
+  const renderSection = (section: (typeof sections)[number]) => (
+    <div key={section.labelKey} className="app-nav-section">
+      <p className="app-nav-section-label">
+        {t(
+          section.labelKey === "revenueSection" && workerScoped
+            ? "recordsSection"
+            : section.labelKey,
+        )}
+      </p>
+      <div className="app-nav-section-links">
+        {section.links.map((link) => {
+          const active = isWorkspaceNavActive(link.href, pathname);
+
+          const labelKey =
+            builderWorkspace && link.builderLabelKey
+              ? link.builderLabelKey
+              : link.labelKey;
+
+          return (
+            <Link
+              key={link.href}
+              href={buildWorkspaceHref(link.href, context)}
+              prefetch={false}
+              className={`app-nav-link ${active ? "active" : ""}`}
+              aria-current={active ? "page" : undefined}
+            >
+              <span className="app-nav-icon" aria-hidden="true">
+                {navIcons[link.id]}
+              </span>
+              <span className="app-nav-label">{t(labelKey)}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
   return (
     <nav className="app-nav" aria-label={t("navigationLabel")}>
-      {sections.map((section) => (
-        <div key={section.labelKey} className="app-nav-section">
-          <p className="app-nav-section-label">
-            {t(
-              section.labelKey === "revenueSection" && workerScoped
-                ? "recordsSection"
-                : section.labelKey,
-            )}
-          </p>
-          <div className="app-nav-section-links">
-            {section.links.map((link) => {
-              const active =
-                link.href === "/app"
-                  ? pathname === "/app"
-                  : link.href === "/app/jobs"
-                    ? pathname === "/app/jobs" ||
-                      (pathname.startsWith("/app/jobs/") &&
-                        !pathname.startsWith("/app/jobs/records"))
-                    : pathname === link.href ||
-                      pathname.startsWith(`${link.href}/`);
-
-              const labelKey =
-                builderWorkspace && link.builderLabelKey
-                  ? link.builderLabelKey
-                  : link.labelKey;
-
-              return (
-                <Link
-                  key={link.href}
-                  href={withPortalQuery(link.href, orgId, mobileMode)}
-                  prefetch={false}
-                  className={`app-nav-link ${active ? "active" : ""}`}
-                  aria-label={t(labelKey)}
-                >
-                  <span
-                    className="app-nav-icon"
-                    role="img"
-                    aria-label={`${t(labelKey)} icon`}
-                  >
-                    {navIcons[link.id]}
-                  </span>
-                  <span className="app-nav-label">{t(labelKey)}</span>
-                </Link>
-              );
-            })}
-          </div>
+      {primarySections.map(renderSection)}
+      {moreSections.length > 0 && <div className="app-nav-more">
+        <button
+          type="button"
+          className={`app-nav-link app-nav-more-toggle ${moreActive ? "active" : ""}`}
+          aria-expanded={moreOpen}
+          aria-controls={moreId}
+          onClick={() => setExpansion({ path: pathname, open: !moreOpen })}
+        >
+          <span className="app-nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M5 12h2m4 0h2m4 0h2" />
+            </svg>
+          </span>
+          <span className="app-nav-label">{t("more")}</span>
+          <span className="app-nav-more-chevron" aria-hidden="true">
+            {moreOpen ? "−" : "+"}
+          </span>
+        </button>
+        <div id={moreId} className="app-nav-more-content" hidden={!moreOpen}>
+          {moreSections.map(renderSection)}
         </div>
-      ))}
+      </div>}
     </nav>
   );
 }

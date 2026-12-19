@@ -16,6 +16,8 @@ import {
 } from "@/lib/package-entitlements";
 import LeadMessageThread from "@/app/_components/lead-message-thread";
 import RoundRobinTestCard from "./round-robin-test-card";
+import { followUpsThroughToday } from "../../lead-queues";
+import styles from "../../hq.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -307,10 +309,10 @@ export default async function HqBusinessFolderPage(
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
   }
 ) {
-  const searchParams = await props.searchParams;
   const params = await props.params;
   await requireInternalUser(`/hq/businesses/${params.orgId}`);
 
+  const searchParams = await props.searchParams;
   const tab = getTab(searchParams?.tab);
   const saved = getParam(searchParams?.saved);
   const error = getParam(searchParams?.error);
@@ -377,7 +379,8 @@ async function OverviewTab({ orgId }: { orgId: string }) {
   const now = new Date();
   const start30 = new Date(now);
   start30.setDate(start30.getDate() - 30);
-  const dueFollowUpWhere = { orgId, nextFollowUpAt: { lte: now } };
+  const dueFollowUpWhere = { ...followUpsThroughToday(now), orgId };
+  const inboxHref = `/hq/inbox?orgId=${encodeURIComponent(orgId)}`;
 
   const [
     leadsCount,
@@ -512,47 +515,46 @@ async function OverviewTab({ orgId }: { orgId: string }) {
 
   return (
     <>
-      <section className="grid two-col" aria-label="Company activity">
-        <article className="card">
-          <h2>Follow-ups Due ({dueCount})</h2>
-          {dueFollowUps.length === 0 ? (
-            <p className="muted">No follow-ups are due.</p>
-          ) : (
-            <ul className="stack-cell">
-              {dueFollowUps.map((lead) => (
-                <li key={lead.id}>
-                  <Link className="table-link" href={`/hq/leads/${lead.id}`}>
-                    {lead.contactName || lead.businessName || "Unnamed Lead"}
-                  </Link>
-                  {" · "}
-                  {formatDateTime(lead.nextFollowUpAt)}
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
-        <article className="card">
-          <h2>Recent Leads</h2>
-          {recentLeads.length === 0 ? (
-            <p className="muted">No new leads in the last 30 days.</p>
-          ) : (
-            <ul className="stack-cell">
-              {recentLeads.map((lead) => (
-                <li key={lead.id}>
-                  <Link className="table-link" href={`/hq/leads/${lead.id}`}>
-                    {lead.contactName || lead.businessName || "Unnamed Lead"}
-                  </Link>
-                  {" · "}
-                  {formatLabel(lead.status)} · {formatDateTime(lead.createdAt)}
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link className="table-link" href={`/hq/businesses/${orgId}?tab=leads`}>
-            View all leads
-          </Link>
-        </article>
-      </section>
+      <div className={styles.split} data-workspace-no-fade>
+        <section className={styles.panel}>
+          <div className={styles.sectionHead}>
+            <h2>Follow-ups due · {dueCount}</h2>
+            <Link className={styles.action} href={`${inboxHref}&due=through_today`}>View queue</Link>
+          </div>
+          <div className={styles.summaryList}>
+            {dueFollowUps.length ? dueFollowUps.map(lead => (
+              <Link key={lead.id} className={styles.row} href={`/hq/leads/${lead.id}`}>
+                <span>
+                  <strong>{lead.contactName || lead.businessName || "Unnamed Lead"}</strong>
+                  <small>{formatDateTime(lead.nextFollowUpAt)}</small>
+                </span>
+                {lead.nextFollowUpAt && lead.nextFollowUpAt < now ? (
+                  <span className="badge status-overdue">Overdue</span>
+                ) : (
+                  <span className="badge status-follow_up">Today</span>
+                )}
+              </Link>
+            )) : <p className={styles.meta}>No open follow-ups due through today.</p>}
+          </div>
+        </section>
+        <section className={styles.panel}>
+          <div className={styles.sectionHead}>
+            <h2>Recent leads</h2>
+            <Link className={styles.action} href={inboxHref}>View all leads</Link>
+          </div>
+          <div className={styles.summaryList}>
+            {recentLeads.length ? recentLeads.map(lead => (
+              <Link key={lead.id} className={styles.row} href={`/hq/leads/${lead.id}`}>
+                <span>
+                  <strong>{lead.contactName || lead.businessName || "Unnamed Lead"}</strong>
+                  <small>{formatDateTime(lead.createdAt)}</small>
+                </span>
+                <span className={`badge status-${lead.status.toLowerCase()}`}>{formatLabel(lead.status)}</span>
+              </Link>
+            )) : <p className={styles.meta}>No new leads in the last 30 days.</p>}
+          </div>
+        </section>
+      </div>
 
       <section className="grid">
         <article className="card kpi-card">
@@ -802,18 +804,24 @@ async function OverviewTab({ orgId }: { orgId: string }) {
 }
 
 async function LeadsTab({ orgId }: { orgId: string }) {
-  const leads = await prisma.lead.findMany({
+  const [total, leads] = await Promise.all([
+    prisma.lead.count({ where: { orgId } }),
+    prisma.lead.findMany({
     where: { orgId },
     include: {
       assignedTo: { select: { name: true, email: true } },
     },
-    orderBy: [{ nextFollowUpAt: "asc" }, { createdAt: "desc" }],
-    take: 300,
-  });
+      orderBy: [{ nextFollowUpAt: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+      take: 25,
+    }),
+  ]);
+  const companyQueue = `/hq/inbox?orgId=${encodeURIComponent(orgId)}`;
 
   return (
     <section className="card">
-      <h2>Leads</h2>
+      <h2>Lead preview</h2>
+      <p className="muted">Showing {leads.length} of {total.toLocaleString("en-US")} leads. Use the full company queue to search, filter, or browse every lead.</p>
+      <Link href={companyQueue} className="btn primary">Open full lead queue</Link>
       {leads.length === 0 ? (
         <p className="muted" style={{ marginTop: 10 }}>
           No leads yet.

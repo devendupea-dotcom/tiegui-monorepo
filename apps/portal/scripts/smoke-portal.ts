@@ -744,14 +744,19 @@ async function main() {
   });
 
   await runCheck(results, {
-    name: "internal /app redirects into calendar",
+    name: "internal /app opens the selected workspace",
     category: "pages",
     run: () =>
       expectPage({
         session: internalSession,
         path: `/app?orgId=${encodeURIComponent(clientOrgId!)}`,
-        expectedPathPrefix: "/app/calendar",
+        expectedPathPrefix: "/app",
         label: "GET /app (internal)",
+        validate: ({ effectiveUrl, html }) => {
+          assert(effectiveUrl.pathname === "/app", "Today opened the wrong page");
+          assert(effectiveUrl.searchParams.get("orgId") === clientOrgId, "Today lost the selected organization");
+          assert(extractVisibleText(html).includes("Today in the field"), "Expected Today in the selected workspace");
+        },
       }),
   });
 
@@ -764,11 +769,12 @@ async function main() {
         path: "/app",
         expectedPathPrefix: "/app",
         label: "GET /app (owner)",
-        validate: ({ html }) => {
+        validate: ({ effectiveUrl, html }) => {
           const text = extractVisibleText(html);
-          assert(text.includes("Workflow"), "Expected workflow guidance content");
-          assert(text.includes("Lead Engine"), "Expected lead engine panel content");
-          assert(text.includes("Jobs This Week"), "Expected jobs panel content");
+          assert(effectiveUrl.pathname === "/app", "Owner landed outside Today");
+          assert(text.includes("Today in the field"), "Expected Today for the owner");
+          assert(text.includes("Lead pipeline"), "Expected pipeline shortcut");
+          assert(text.includes("New estimate"), "Expected estimate shortcut");
         },
       }),
   });
@@ -1408,7 +1414,7 @@ async function main() {
     category: "api",
     run: async () => {
       const formBody = new URLSearchParams({
-        AccountSid: createSmokeSid("AC", `${uniqueSuffix}9`),
+        AccountSid: smokeTwilioAccountSid,
         CallSid: smokeTwilioCallSid,
         From: smokeTwilioCallerPhone,
         To: smokeTwilioPhone,
@@ -1443,7 +1449,7 @@ async function main() {
     category: "api",
     run: async () => {
       const formBody = new URLSearchParams({
-        AccountSid: createSmokeSid("AC", `${uniqueSuffix}8`),
+        AccountSid: smokeTwilioAccountSid,
         CallSid: smokeTwilioCallSid,
         From: smokeTwilioCallerPhone,
         To: smokeTwilioPhone,

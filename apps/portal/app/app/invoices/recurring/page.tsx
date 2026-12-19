@@ -1,6 +1,7 @@
+import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { Prisma, type RecurringBillingInterval } from "@prisma/client";
+import type { RecurringBillingInterval } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -10,7 +11,6 @@ import {
 import {
   formatRecurringChargeLabel,
   formatRecurringIntervalLabel,
-  fromUnixSeconds,
   isRecurringBillingInterval,
   recurringBillingIntervalOptions,
 } from "@/lib/recurring-billing";
@@ -341,7 +341,7 @@ export default async function RecurringBillingPage(
             <Link className="table-link" href={invoicesPath}>
               ← Back to Invoices
             </Link>
-            <h2>Recurring Billing</h2>
+            <h1>Recurring billing</h1>
             <p className="muted">
               Set up fixed weekly, monthly, or yearly plans and send customers
               to Stripe-hosted subscription checkout.
@@ -482,15 +482,13 @@ export default async function RecurringBillingPage(
                 </label>
               </div>
 
-              <button className="btn primary" type="submit" disabled={!createReady}>
-                Create plan and generate checkout
-              </button>
+              <PendingSubmitButton disabled={!createReady} pendingLabel="Creating plan…">Create plan and generate checkout</PendingSubmitButton>
             </form>
           )}
         </article>
 
         <article className="card">
-          <h3 style={{ marginTop: 0 }}>What this ships today</h3>
+          <h3 style={{ marginTop: 0 }}>How recurring billing works</h3>
           <ul className="list">
             <li>Fixed-price recurring plans per customer.</li>
             <li>Stripe-hosted subscription checkout links you can share manually.</li>
@@ -498,7 +496,7 @@ export default async function RecurringBillingPage(
             <li>Office-side cancel flow from this workspace.</li>
           </ul>
           <p className="muted" style={{ marginTop: 12 }}>
-            Next expansion after this is one-time online invoice pay links and automated customer send flows.
+            Manage one-time invoices and payment reminders from the Invoices page.
           </p>
         </article>
       </section>

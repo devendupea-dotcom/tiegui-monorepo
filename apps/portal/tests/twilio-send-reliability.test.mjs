@@ -106,3 +106,20 @@ test("Twilio retryable failure is reported without blocking later automation", a
   assert.equal(result.failure?.retryRecommended, true);
   assert.equal(result.failure?.blocksAutomationRetry, false);
 });
+
+test("a dropped connection or gateway failure does not prove Twilio rejected the send", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const call = () => sendTwilioMessageWithConfig({config,toNumberE164:"+12065550198",body:"Fictional check"});
+  for (const fetchOutcome of [
+    async () => { throw new Error("connection reset"); },
+    async () => new Response("gateway error", {status: 502}),
+    async () => new Response("{}", {status: 201}),
+  ]) {
+    globalThis.fetch = fetchOutcome;
+    const result = await call();
+    assert.equal(result.ok, false);
+    assert.equal(result.providerAcceptedUnknown, true);
+    assert.equal(result.failure?.blocksAutomationRetry, true);
+  }
+});

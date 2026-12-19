@@ -1064,10 +1064,12 @@ export default async function AppOnboardingPage(
 
   return (
     <section className="card onboarding-shell">
-      <h1>Set up your workspace</h1>
-      <p className="muted">Finish setup in under 5 minutes.</p>
-      <p className="muted onboarding-promise">This unlocks scheduling, job tracking, and follow-ups on mobile.</p>
-      <p className="muted">Workspace: {organization.name}</p>
+      <header className="onboarding-intro">
+        <h1>Set up your workspace</h1>
+        <p className="muted">Finish setup in under 5 minutes.</p>
+        <p className="muted onboarding-promise">This unlocks scheduling, job tracking, and follow-ups on mobile.</p>
+        <p className="muted">Workspace: {organization.name}</p>
+      </header>
 
       {!organization.onboardingCompletedAt ? (
         <form action={skipOnboardingAction}>

@@ -1,3 +1,4 @@
+import { resolveBusinessQuestion } from "@/lib/conversational-sms-business-answer";
 import { addDays, addMinutes } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
 import { Prisma } from "@prisma/client";
@@ -117,6 +118,7 @@ type HandleInboundResult = {
     | "UNSTOPPED"
     | "TAKEOVER"
     | "ADVANCED"
+    | "ANSWERED"
     | "BOOKED"
     | "IGNORED"
     | "NOOP";
@@ -275,6 +277,7 @@ async function bookFromSelectedOption(input: {
   lead: ConversationLead;
   stateId: string;
   option: SlotOption;
+  replyToMessageSid?: string | null;
   templates: TemplateBundle;
   stateAddress: string | null;
   workSummary: string | null;
@@ -416,6 +419,7 @@ async function bookFromSelectedOption(input: {
     lead: input.lead,
     stateId: input.stateId,
     body: withSignature({ body: confirmation, websiteSignature: input.organization.smsWebsiteSignature }),
+    replyToMessageSid: input.replyToMessageSid,
     messageType: "AUTOMATION",
   });
 
@@ -434,6 +438,7 @@ async function activateHumanTakeover(input: {
   addressCity?: string | null;
   timeframe?: string | null;
   sendAck?: boolean;
+  replyToMessageSid?: string | null;
   templates: TemplateBundle;
 }) {
   const pausedUntil = addMinutes(new Date(), TAKEOVER_PAUSE_HOURS * 60);
@@ -493,6 +498,7 @@ async function activateHumanTakeover(input: {
         websiteSignature: input.organization.smsWebsiteSignature,
       }),
       messageType: "AUTOMATION",
+      replyToMessageSid: input.replyToMessageSid,
     });
   }
 
@@ -501,7 +507,7 @@ async function activateHumanTakeover(input: {
     leadId: input.lead.id,
     conversationStateId: input.stateId,
     reason: "Human takeover",
-    inboundBody: input.inboundBody,
+    inboundMessageSid: input.replyToMessageSid,
   });
 }
 
@@ -652,6 +658,8 @@ export async function queueConversationalIntroForQuietHours(input: {
     sendAfterAt: input.sendAfterAt,
   });
 
+  if (!queued) return { outcome: "skipped", reason: "lead_missing" };
+
   if (kickoff.delayedPromptBody) {
     await queueConversationReply({
       organization,
@@ -709,6 +717,7 @@ export async function handleConversationalSmsInbound(input: {
   leadId: string;
   inboundBody: string;
   toNumberE164?: string | null;
+  inboundMessageSid?: string | null;
 }): Promise<HandleInboundResult> {
   const body = sanitizeMessageBody(input.inboundBody);
   if (!body) {
@@ -725,6 +734,10 @@ export async function handleConversationalSmsInbound(input: {
 
   const state = await getOrCreateConversationState(lead);
   const templates = buildTemplateBundle({ organization, lead });
+  const queueInboundReply = (reply: Parameters<typeof queueConversationReply>[0]) =>
+    queueConversationReply({ ...reply, replyToMessageSid: input.inboundMessageSid });
+  const handoffInbound = (handoff: Parameters<typeof activateHumanTakeover>[0]) =>
+    activateHumanTakeover({ ...handoff, replyToMessageSid: input.inboundMessageSid });
   const now = new Date();
   const consentBeforeKeyword = await getSmsConsentState({
     orgId: organization.id,
@@ -857,7 +870,7 @@ export async function handleConversationalSmsInbound(input: {
     return { stage: "ASKED_WORK", action: "UNSTOPPED" };
   }
 
-  if (state.stoppedAt) {
+  if (!organization.autoReplyEnabled || state.stoppedAt) {
     return { stage: state.stage, action: "IGNORED" };
   }
 
@@ -870,7 +883,7 @@ export async function handleConversationalSmsInbound(input: {
   }
 
   if (shouldRouteInboundSmsToHuman(body)) {
-    await activateHumanTakeover({
+    await handoffInbound({
       organization,
       lead,
       stateId: state.id,
@@ -927,7 +940,7 @@ export async function handleConversationalSmsInbound(input: {
       return false;
     }
 
-    await activateHumanTakeover({
+    await handoffInbound({
       organization,
       lead,
       stateId: state.id,
@@ -942,6 +955,29 @@ export async function handleConversationalSmsInbound(input: {
     });
     return true;
   };
+
+  if (currentStage === "HUMAN_TAKEOVER") {
+    return { stage: currentStage, action: "IGNORED" };
+  }
+
+  // Classify questions before heuristic intake parsing can save them as job details.
+  const businessQuestion = resolveBusinessQuestion(await getLlmDecision(), organization);
+  if (businessQuestion.kind === "handoff") {
+    await handoffInbound({
+      organization, lead, stateId: state.id, currentStage,
+      reason: "Customer question needs business review",
+      inboundBody: body, workSummary, addressText, addressCity, timeframe, templates,
+    });
+    return { stage: "HUMAN_TAKEOVER", action: "TAKEOVER" };
+  }
+  if (businessQuestion.kind === "answer") {
+    await queueInboundReply({
+      organization, lead, stateId: state.id,
+      body: withSignature({ body: businessQuestion.body, websiteSignature: organization.smsWebsiteSignature }),
+      messageType: "AUTOMATION", fallbackFromNumberE164: input.toNumberE164,
+    });
+    return { stage: currentStage, action: "ANSWERED" };
+  }
 
   if (currentStage === "NEW") {
     currentStage = "ASKED_WORK";
@@ -976,7 +1012,7 @@ export async function handleConversationalSmsInbound(input: {
 
     if (!workSummary || (!addressText && !addressCity)) {
       if (stageLlmDecision?.shouldHandoff && hasConversationalSmsLlmHandoffConfidence(stageLlmDecision)) {
-        await activateHumanTakeover({
+        await handoffInbound({
           organization,
           lead,
           stateId: state.id,
@@ -1027,7 +1063,7 @@ export async function handleConversationalSmsInbound(input: {
         bizName: organization.name,
         workingHours: organization.smsWorkingHoursText || "",
       });
-      await queueConversationReply({
+      await queueInboundReply({
         organization,
         lead,
         stateId: state.id,
@@ -1068,7 +1104,7 @@ export async function handleConversationalSmsInbound(input: {
         }),
       ]);
 
-      await queueConversationReply({
+      await queueInboundReply({
         organization,
         lead,
         stateId: state.id,
@@ -1116,7 +1152,7 @@ export async function handleConversationalSmsInbound(input: {
       },
     });
     const llmDecision = await getLlmDecision();
-    await queueConversationReply({
+    await queueInboundReply({
       organization,
       lead,
       stateId: state.id,
@@ -1161,7 +1197,7 @@ export async function handleConversationalSmsInbound(input: {
     }
     if (parsed.kind !== "ADDRESS" && parsed.kind !== "CITY") {
       if (stageLlmDecision?.shouldHandoff && hasConversationalSmsLlmHandoffConfidence(stageLlmDecision)) {
-        await activateHumanTakeover({
+        await handoffInbound({
           organization,
           lead,
           stateId: state.id,
@@ -1216,7 +1252,7 @@ export async function handleConversationalSmsInbound(input: {
         },
       });
       const llmDecision = await getLlmDecision();
-      await queueConversationReply({
+      await queueInboundReply({
         organization,
         lead,
         stateId: state.id,
@@ -1256,7 +1292,7 @@ export async function handleConversationalSmsInbound(input: {
           renderSmsTemplate(templates.askAddress, { bizName: organization.name }),
           getTrustedConversationalSmsLlmReplyBody(replyLlmDecision),
         );
-    await queueConversationReply({
+    await queueInboundReply({
       organization,
       lead,
       stateId: state.id,
@@ -1282,7 +1318,7 @@ export async function handleConversationalSmsInbound(input: {
     if (!timeframe) {
       const llmDecision = await getLlmDecision();
       if (llmDecision?.shouldHandoff && hasConversationalSmsLlmHandoffConfidence(llmDecision)) {
-        await activateHumanTakeover({
+        await handoffInbound({
           organization,
           lead,
           stateId: state.id,
@@ -1305,7 +1341,7 @@ export async function handleConversationalSmsInbound(input: {
 
     if (!timeframe) {
       const llmDecision = await getLlmDecision();
-      await queueConversationReply({
+      await queueInboundReply({
         organization,
         lead,
         stateId: state.id,
@@ -1341,7 +1377,7 @@ export async function handleConversationalSmsInbound(input: {
     });
 
     if (!organization.autoBookingEnabled) {
-      await activateHumanTakeover({
+      await handoffInbound({
         organization,
         lead,
         stateId: state.id,
@@ -1386,7 +1422,7 @@ export async function handleConversationalSmsInbound(input: {
       const fallback = templates.locale === "ES"
         ? "No vemos horarios abiertos ahora mismo. Te enviaremos nuevas opciones en breve."
         : "I don't have open slots right now. I'll send fresh options shortly.";
-      await queueConversationReply({
+      await queueInboundReply({
         organization,
         lead,
         stateId: state.id,
@@ -1404,7 +1440,7 @@ export async function handleConversationalSmsInbound(input: {
         ...buildSlotTemplateContext(options),
         workingHours: organization.smsWorkingHoursText || "",
       });
-      await queueConversationReply({
+      await queueInboundReply({
         organization,
         lead,
         stateId: state.id,
@@ -1455,7 +1491,7 @@ export async function handleConversationalSmsInbound(input: {
     if (!selectedOption) {
       const llmDecision = await getLlmDecision();
       if (llmDecision?.shouldHandoff && hasConversationalSmsLlmHandoffConfidence(llmDecision)) {
-        await activateHumanTakeover({
+        await handoffInbound({
           organization,
           lead,
           stateId: state.id,
@@ -1482,6 +1518,7 @@ export async function handleConversationalSmsInbound(input: {
         lead,
         stateId: state.id,
         option: selectedOption,
+        replyToMessageSid: input.inboundMessageSid,
         templates,
         stateAddress: addressText || addressCity || null,
         workSummary,
@@ -1493,7 +1530,7 @@ export async function handleConversationalSmsInbound(input: {
     }
 
     if (isAmbiguousTimeSelection(body)) {
-      await activateHumanTakeover({
+      await handoffInbound({
         organization,
         lead,
         stateId: state.id,
@@ -1515,7 +1552,7 @@ export async function handleConversationalSmsInbound(input: {
       missingField: formatMissingField("OFFERED_BOOKING", templates.locale),
     });
     const slotList = bookingOptions.length > 0 ? `\n\n${buildSlotList(bookingOptions)}` : "";
-    await queueConversationReply({
+    await queueInboundReply({
       organization,
       lead,
       stateId: state.id,
@@ -1544,6 +1581,7 @@ export async function processDueConversationalFollowUps(input?: { maxLeads?: num
   const limit = Math.max(1, Math.min(500, input?.maxLeads ?? 150));
   const dueStates = await prisma.leadConversationState.findMany({
     where: {
+      lead: { is: { deletedAt: null } },
       nextFollowUpAt: { lte: now },
       stage: { in: [...ACTIVE_CONVERSATION_FOLLOW_UP_STAGES] },
       stoppedAt: null,

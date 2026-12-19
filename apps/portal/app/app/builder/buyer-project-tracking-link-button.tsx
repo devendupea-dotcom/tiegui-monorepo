@@ -7,15 +7,17 @@ type TrackingLinkResponse = {
   error?: string;
   tracking?: {
     url?: string;
-    smsDraft?: string;
   };
 };
 
 export default function BuyerProjectTrackingLinkButton({
   buyerProjectId,
+  locale = "en",
 }: {
   buyerProjectId: string;
+  locale?: "en" | "es";
 }) {
+  const tr = (en: string, es: string) => (locale === "es" ? es : en);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,22 +34,38 @@ export default function BuyerProjectTrackingLinkButton({
         `/api/buyer-projects/${encodeURIComponent(buyerProjectId)}/tracking-link`,
         { method: "POST" },
       );
-      const payload = (await response.json().catch(() => null)) as TrackingLinkResponse | null;
+      const payload = (await response
+        .json()
+        .catch(() => null)) as TrackingLinkResponse | null;
       const url = payload?.tracking?.url || "";
-      const smsDraft = payload?.tracking?.smsDraft || url;
       if (!response.ok || !payload?.ok || !url) {
-        throw new Error(payload?.error || "Failed to create tracking link.");
+        throw new Error(
+          locale === "es"
+            ? "No se pudo crear el enlace privado."
+            : payload?.error || "Failed to create tracking link.",
+        );
       }
 
       setTrackingUrl(url);
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(smsDraft);
-        setNotice("Tracking text copied.");
-      } else {
-        setNotice("Tracking link generated below.");
+      try {
+        await navigator.clipboard.writeText(url);
+        setNotice(tr("Private link copied.", "Se copió el enlace privado."));
+      } catch {
+        setNotice(
+          tr(
+            "Your link is ready. Open it or copy it below.",
+            "Abre o copia el enlace privado de abajo.",
+          ),
+        );
       }
     } catch (copyError) {
-      setError(copyError instanceof Error ? copyError.message : "Failed to copy tracking text.");
+      setError(
+        locale === "es"
+          ? "No se pudo crear el enlace privado."
+          : copyError instanceof Error
+            ? copyError.message
+            : "Could not create the private link.",
+      );
     } finally {
       setBusy(false);
     }
@@ -61,16 +79,40 @@ export default function BuyerProjectTrackingLinkButton({
         disabled={busy}
         onClick={() => void handleCopyTrackingText()}
       >
-        {busy ? "Preparing..." : "Copy Tracking Text"}
+        {busy
+          ? tr("Preparing…", "Preparando…")
+          : tr("Copy private project link", "Copiar enlace privado")}
       </button>
-      {notice ? <span className="form-status">{notice}</span> : null}
-      {error ? <span className="form-status error">{error}</span> : null}
+      {notice ? (
+        <span role="status" className="form-status">
+          {notice}
+        </span>
+      ) : null}
+      {error ? (
+        <span role="alert" className="form-status error">
+          {error}
+        </span>
+      ) : null}
       {trackingUrl ? (
-        <input
-          aria-label="Generated buyer project tracking link"
-          readOnly
-          value={trackingUrl}
-        />
+        <>
+          <a
+            className="btn secondary"
+            href={trackingUrl}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {tr("Open buyer view ↗", "Ver como comprador ↗")}
+          </a>
+          <input
+            onFocus={(event) => event.currentTarget.select()}
+            aria-label={tr(
+              "Generated private project link",
+              "Enlace privado del proyecto",
+            )}
+            readOnly
+            value={trackingUrl}
+          />
+        </>
       ) : null}
     </div>
   );

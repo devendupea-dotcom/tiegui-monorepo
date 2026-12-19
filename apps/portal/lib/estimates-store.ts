@@ -503,6 +503,11 @@ export async function saveEstimate(input: {
     payload: input.payload,
     existingEstimate: existing,
   });
+  if (!existing && normalized.status === "DRAFT" &&
+      ((!normalized.leadId && !normalized.customerName) ||
+        (normalized.title.toLowerCase() === "untitled estimate" && !normalized.lineItems.length))) {
+    throw new AppApiError("Enter a project title and a customer, or link a lead, before saving an estimate.", 422);
+  }
   if (requiresEstimateCustomerFacingReadiness(normalized.status)) {
     const readinessLead = await resolveEstimateLeadDefaults(
       input.orgId,

@@ -1,7 +1,8 @@
 import type { PortalNavLinkId } from "./portal-navigation";
 
 const aliases: Partial<Record<PortalNavLinkId, string>> = {
-  jobs: "leads crm contacts clientes prospectos photos fotos notes notas",
+  jobs: "leads crm prospectos photos fotos notes notas",
+  customers: "client clients contacts customer directory clientes contactos",
   jobRecords: "projects work trabajos proyectos",
   inbox: "messages sms calls conversations mensajes llamadas conversaciones",
   estimates: "quotes proposals pricing presupuestos cotizaciones propuestas",
@@ -44,4 +45,25 @@ export function buildWorkspaceHref(
   if (context.orgId) target.searchParams.set("orgId", context.orgId);
   if (context.mobile) target.searchParams.set("mobile", "1");
   return `${target.pathname}${target.search}${target.hash}`;
+}
+
+
+/** Keep workspace scope and forced phone layout without carrying transient action parameters. */
+export function workspaceNavigationContext(
+  params: Pick<URLSearchParams, "get">,
+  defaultOrgId?: string | null,
+): { orgId: string | null; mobile: boolean } {
+  return {
+    orgId: params.get("orgId")?.trim() || defaultOrgId?.trim() || null,
+    mobile: params.get("mobile") === "1",
+  };
+}
+
+export function isWorkspaceNavActive(href: string, pathname: string): boolean {
+  if (href === "/app") return pathname === "/app" || pathname === "/app/today";
+  if (href === "/app/jobs") {
+    if (pathname === "/app/jobs/records" || pathname.startsWith("/app/jobs/records/")) return false;
+    return pathname === href || pathname.startsWith(`${href}/`) || pathname.startsWith("/app/leads/");
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
 }

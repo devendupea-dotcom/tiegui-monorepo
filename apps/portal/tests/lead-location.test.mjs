@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildDirectionsHref,
   buildMapsHrefFromLocation,
+  resolveDirectionsAddress,
   normalizeLeadCity,
   resolveLeadLocationLabel,
 } from "../lib/lead-location.ts";
@@ -61,4 +63,32 @@ test("buildMapsHrefFromLocation only returns URLs for usable locations", () => {
     buildMapsHrefFromLocation("123 Main St, Tacoma, WA"),
     "https://maps.google.com/?q=123%20Main%20St%2C%20Tacoma%2C%20WA",
   );
+});
+
+
+test("directions prefer the first usable site address and skip city, ZIP, PO boxes, and work notes", () => {
+  assert.equal(
+    resolveDirectionsAddress("Tacoma, WA 98402", "98402", "P.O. Box 342", "2 days to install fence", "  123 Site Lane,   Tacoma, WA  "),
+    "123 Site Lane, Tacoma, WA",
+  );
+  for (const value of [null, undefined, "", "Graham, WA", "98338", "P.O. Box 342", "2 days to install fence", "123 https://example.test", "123 Main St, reply STOP"]) {
+    assert.equal(buildDirectionsHref(value), null, String(value));
+  }
+  assert.equal(
+    resolveDirectionsAddress("56 Site Road", "123 Billing Street"),
+    "56 Site Road",
+  );
+});
+
+test("directions contain only the encoded destination with no supplied origin", () => {
+  const address = "1230 A & B Road, Tacoma, WA #2";
+  const url = new URL(buildDirectionsHref(address));
+  assert.equal(url.origin, "https://www.google.com");
+  assert.equal(url.pathname, "/maps/dir/");
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    api: "1",
+    destination: address,
+    travelmode: "driving",
+  });
+  assert.equal(url.hash, "");
 });

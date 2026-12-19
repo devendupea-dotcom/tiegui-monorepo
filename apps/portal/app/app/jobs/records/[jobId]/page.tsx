@@ -1,11 +1,14 @@
+import DirectionsLink from "@/app/_components/directions-link";
+import { resolveDirectionsAddress } from "@/lib/lead-location";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound, redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
+import { workerJobScope, workerLeadScope } from "@/lib/job-worker-scope";
 import { DEFAULT_CALENDAR_TIMEZONE, formatDateTimeForDisplay, localDateFromUtc } from "@/lib/calendar/dates";
 import { dispatchStatusFromDb, formatDispatchDateKey, formatDispatchScheduledWindow, formatDispatchStatusLabel } from "@/lib/dispatch";
 import { getDispatchCrewSettings } from "@/lib/dispatch-store";
-import { buildInvoiceWorkerLeadAccessWhere, formatCurrency, formatInvoiceNumber } from "@/lib/invoices";
+import { formatCurrency, formatInvoiceNumber } from "@/lib/invoices";
 import { formatJobTrackingTimelineDateTime } from "@/lib/job-tracking-store";
 import { getOperationalJobPageData } from "@/lib/operational-job-detail-store";
 import { buildOperationalJobRemediationActions, getOperationalJobInboundResponseHandoff } from "@/lib/operational-job-remediation";
@@ -76,33 +79,6 @@ function buildLeadLabel(
   return lead.contactName || lead.businessName || lead.phoneE164;
 }
 
-function buildWorkerLeadCandidateWhere(input: {
-  customerId: string | null;
-  leadIds: string[];
-}): Prisma.LeadWhereInput | null {
-  const clauses: Prisma.LeadWhereInput[] = [];
-
-  if (input.leadIds.length > 0) {
-    clauses.push({
-      id: {
-        in: input.leadIds,
-      },
-    });
-  }
-
-  if (input.customerId) {
-    clauses.push({
-      customerId: input.customerId,
-    });
-  }
-
-  if (clauses.length === 0) {
-    return null;
-  }
-
-  return clauses.length === 1 ? clauses[0] || null : { OR: clauses };
-}
-
 export default async function OperationalJobDetailPage(props: PageProps) {
   const searchParams = await props.searchParams;
   const params = await props.params;
@@ -120,6 +96,15 @@ export default async function OperationalJobDetailPage(props: PageProps) {
     nextPath: `/app/jobs/records/${params.jobId}`,
     orgId: scope.orgId,
   });
+
+  const workerScoped = !viewer.internalUser && viewer.calendarAccessRole === "WORKER";
+  if (workerScoped) {
+    const allowed = await prisma.job.findFirst({
+      where: { id: params.jobId, ...workerJobScope(scope.orgId, viewer.id) },
+      select: { id: true },
+    });
+    if (!allowed) notFound();
+  }
 
   const detail = await getOperationalJobPageData({
     orgId: scope.orgId,
@@ -141,39 +126,16 @@ export default async function OperationalJobDetailPage(props: PageProps) {
     notFound();
   }
 
-  const workerLeadIds = [...new Set([
-    detail.job.leadId,
-    detail.job.sourceEstimate?.leadId || null,
-    detail.job.linkedEstimate?.leadId || null,
-  ].filter((value): value is string => Boolean(value)))];
-
-  if (!viewer.internalUser && viewer.calendarAccessRole === "WORKER") {
-    const candidateWhere = buildWorkerLeadCandidateWhere({
-      customerId: detail.job.customerId,
-      leadIds: workerLeadIds,
-    });
-
-    if (!candidateWhere) {
-      notFound();
-    }
-
-    const workerAllowed = await prisma.lead.findFirst({
-      where: {
-        orgId: scope.orgId,
-        AND: [candidateWhere, buildInvoiceWorkerLeadAccessWhere({ actorId: viewer.id })],
-      },
-      select: { id: true },
-    });
-
-    if (!workerAllowed) {
-      notFound();
-    }
-  }
-
   const job = detail.job;
   const canManage = viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY";
   const crewSettings = canManage ? await getDispatchCrewSettings(scope.orgId) : [];
-  const crmLeadId = job.leadId || detail.linkedEstimates.find((estimate) => estimate.leadId)?.leadId || null;
+  const linkedLeadId = job.leadId || detail.linkedEstimates.find((estimate) => estimate.leadId)?.leadId || null;
+  const crmLeadId = linkedLeadId && workerScoped
+    ? (await prisma.lead.findFirst({
+        where: { id: linkedLeadId, ...workerLeadScope(scope.orgId, viewer.id) },
+        select: { id: true },
+      }))?.id ?? null
+    : linkedLeadId;
   const customerPhone = job.customer?.phoneE164 || job.phone || job.lead?.phoneE164 || null;
   const customerAddress = job.address || job.customer?.addressLine || job.lead?.intakeLocationText || null;
   const leadLabel = buildLeadLabel(job.lead);
@@ -196,7 +158,7 @@ export default async function OperationalJobDetailPage(props: PageProps) {
   const settingsPath = withOrgQuery("/app/settings#settings-messaging", scope.orgId, scope.internalUser);
   const integrationsPath = withOrgQuery("/app/settings/integrations", scope.orgId, scope.internalUser);
   const costingPath = withOrgQuery(`/app/jobs/records/${job.id}/costing`, scope.orgId, scope.internalUser);
-  const recordsPath = withOrgQuery("/app/jobs/records", scope.orgId, scope.internalUser);
+  const recordsPath = withOrgQuery("/app/jobs/records", scope.orgId, scope.internalUser || viewer.accessibleOrgCount > 1);
   const remediationActions = buildOperationalJobRemediationActions({
     remediation: detail.dispatchCommunicationState.lastCustomerUpdate?.remediation || null,
     inboxThreadHref: inboxThreadPath,
@@ -219,6 +181,12 @@ export default async function OperationalJobDetailPage(props: PageProps) {
   );
   const startedVisit = activeWorkVisits.find((event) => event.status === "IN_PROGRESS" || event.status === "ON_SITE");
   const workVisit = startedVisit || selectPrimaryBookingEvent(activeWorkVisits);
+  const directionsAddress = resolveDirectionsAddress(
+    workVisit?.orgId === scope.orgId ? workVisit.addressLine : null,
+    job.address,
+    job.customer?.orgId === scope.orgId ? job.customer.addressLine : null,
+    job.lead?.orgId === scope.orgId ? job.lead.intakeLocationText : null,
+  );
   const lastDoneVisit = job.calendarEvents.filter(({ type, status }) => type === "JOB" && status === "COMPLETED")
     .sort((a, b) => b.startAt.getTime() - a.startAt.getTime())[0];
   const photoVisit = startedVisit || lastDoneVisit;
@@ -294,9 +262,10 @@ export default async function OperationalJobDetailPage(props: PageProps) {
     : null;
   const scheduled = Boolean(detail.bookingProjection.hasActiveBooking && dispatchDateKey);
   const visitAssignee = detail.bookingProjection.activeBookingEvent?.assignedTo?.name;
-  const draftInvoice = job.sourceInvoices.find(({ status }) => status === "DRAFT");
-  const nextInvoice = draftInvoice || job.sourceInvoices[0];
-  const paymentInvoice = detail.paymentInvoice;
+  const visibleInvoices = workerScoped ? [] : job.sourceInvoices;
+  const draftInvoice = visibleInvoices.find(({ status }) => status === "DRAFT");
+  const nextInvoice = draftInvoice || visibleInvoices[0];
+  const paymentInvoice = workerScoped ? null : detail.paymentInvoice;
   const paymentDueDate = paymentInvoice
     ? localDateFromUtc(paymentInvoice.dueDate, DEFAULT_CALENDAR_TIMEZONE)
     : null;
@@ -343,7 +312,14 @@ export default async function OperationalJobDetailPage(props: PageProps) {
         <Link className="fieldboard-link" href={recordsPath}>← Job records</Link>
         <p className="fieldboard-kicker">{job.serviceType || job.projectType}</p>
         <h1>{job.customerName}</h1>
-        {customerAddress ? <p className="job-field-address">{customerAddress}</p> : null}
+        {directionsAddress || customerAddress ? (
+          <p className="job-field-address">{directionsAddress || customerAddress}</p>
+        ) : null}
+        {directionsAddress ? (
+          <div className="field-work-actions">
+            <DirectionsLink address={directionsAddress} />
+          </div>
+        ) : null}
         {action ? (
           <JobNextActionCard
             action={action}
@@ -680,10 +656,10 @@ export default async function OperationalJobDetailPage(props: PageProps) {
           </div>
         </section>
 
-        <section className="card">
+        {!workerScoped ? <section className="card">
           <div className="stack-cell">
             <h3>Linked Invoices</h3>
-            {job.sourceInvoices.length === 0 ? (
+            {visibleInvoices.length === 0 ? (
               <div className="portal-empty-state operational-job-empty">
                 <strong>No linked invoices.</strong>
                 <p className="muted">Operationally linked invoices appear here once they resolve through this job.</p>
@@ -700,7 +676,7 @@ export default async function OperationalJobDetailPage(props: PageProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {job.sourceInvoices.map((invoice) => (
+                    {visibleInvoices.map((invoice) => (
                       <tr key={invoice.id} role="row">
                         <td role="cell">
                           <Link
@@ -722,7 +698,7 @@ export default async function OperationalJobDetailPage(props: PageProps) {
               </div>
             )}
           </div>
-        </section>
+        </section> : null}
       </div>
     </div>
   );

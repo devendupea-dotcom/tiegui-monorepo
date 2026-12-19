@@ -1,0 +1,959 @@
+/* Give each signed-in work surface its own visual hierarchy.
+   Leave the shared controls, route behavior, public pages, and print styles alone. */
+@media screen {
+  .portal-shell[data-workspace-appearance] {
+    --regular-paper: var(--polish-panel, var(--workspace-glass));
+    --regular-inset: var(--polish-inset, var(--surface-soft));
+    --regular-rule: var(--polish-hairline, var(--workspace-line));
+    --regular-gutter: clamp(10px, 2.3vw, 24px);
+  }
+
+  /* Today is a field brief: a distinctive masthead, a shared scoreboard, and lists. */
+  .portal-shell[data-workspace-appearance] .today-workspace {
+    width: min(100%, 1320px);
+    min-width: 0;
+    padding-top: 0;
+    gap: clamp(19px, 3.4vw, 34px);
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero { gap: 14px; }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    min-width: 0;
+    border-radius: 24px 24px 6px 24px;
+    border-color: #526b5e;
+    background: radial-gradient(ellipse at 96% 7%, #345b4d, transparent 72%), #192e28;
+    padding: clamp(18px, 4vw, 37px);
+  }
+  .today-site-sketch {
+    position: absolute;
+    inset-inline-end: 5%;
+    top: 8%;
+    width: min(33%, 320px);
+    color: #b5d1bf;
+    opacity: .27;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-actions > .btn {
+    border-radius: 999px;
+    min-height: 44px;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-overview {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    background: var(--regular-paper);
+    border: 0;
+    border-block: 1px solid var(--regular-rule);
+    border-radius: 0;
+    box-shadow: none;
+    gap: 0;
+    overflow: visible;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content max-content auto;
+    padding: 11px clamp(8px, 2vw, 20px);
+    min-width: 0;
+    gap: 3px;
+    overflow-wrap: normal;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > strong {
+    grid-area: 1 / 1;
+    justify-self: start;
+    text-align: start;
+    font-size: clamp(1.6rem, 4vw, 2.7rem);
+    letter-spacing: -.068em;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > span {
+    grid-area: 2 / 1; justify-self: start; font-size: .8rem; line-height: 1.25;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item + .today-overview-item { border-inline-start: 1px solid var(--regular-rule); }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-overview-item.has-attention {
+    background: color-mix(in srgb, var(--regular-paper), var(--gold) 9%);
+    box-shadow: inset 0 2px 0 var(--gold);
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > .today-arrow {
+    top: 13px; right: 10px;
+  }
+  .portal-shell[data-workspace-appearance] .today-action-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 clamp(8px, 3vw, 25px);
+  }
+  .portal-shell[data-workspace-appearance] .today-action-rail > a {
+    display: grid;
+    grid-template: auto / 24px minmax(0, 1fr) auto;
+    align-items: center;
+    align-content: center;
+    min-height: 47px;
+    padding: 7px 4px;
+    gap: 7px;
+    border: 0;
+    border-block-start: 1px solid var(--regular-rule);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .portal-shell[data-workspace-appearance] .today-action-rail > a > span:not(.today-action-icon, .today-ai-badge) {
+    grid-column: 2; grid-row: 1; overflow-wrap: normal;
+  }
+  .portal-shell[data-workspace-appearance] .today-action-rail :is(.today-arrow, .today-ai-badge) {
+    grid-column: 3; grid-row: 1;
+  }
+  .portal-shell[data-workspace-appearance] .today-action-icon { width: 24px; height: 26px; }
+  .portal-shell[data-workspace-appearance] .today-action-icon svg { width: 20px; height: 20px; }
+  .portal-shell[data-workspace-appearance] .today-columns .today-panel {
+    border: 0;
+    border-block-start: 1px solid var(--regular-rule);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .portal-shell[data-workspace-appearance] .today-columns .today-panel-header {
+    padding: 11px 5px;
+  }
+
+  /* Leads and inbox are queues, not galleries of copies of the same card. */
+  .portal-shell[data-workspace-appearance] :is(.lead-workspace-head, .inbox-card-head, .workspace-catalog-head, .workspace-settings-head) {
+    border: 0;
+    border-radius: 0;
+    border-block-end: 1px solid var(--regular-rule);
+    background: transparent;
+    color: var(--foreground);
+    box-shadow: none;
+  }
+  .portal-shell[data-workspace-appearance] :is(.lead-workspace-head, .inbox-card-head) {
+    padding: clamp(10px, 2vw, 22px) 2px clamp(13px, 2.4vw, 22px);
+  }
+  .portal-shell[data-workspace-appearance] .lead-workspace-head .muted { color: var(--text-muted); }
+  .portal-shell[data-workspace-appearance] .lead-workspace-head .fieldboard-kicker { color: var(--table-link); }
+  .portal-shell[data-workspace-appearance] .lead-workspace-head h1,
+  .portal-shell[data-workspace-appearance] .inbox-card-head h1 {
+    font-size: clamp(1.8rem, 5vw, 3.3rem); line-height: 1.08;
+  }
+  .portal-shell[data-workspace-appearance] .lead-lanes { border-radius: 14px; }
+  .portal-shell[data-workspace-appearance] .lead-lanes .btn { border-radius: 10px; }
+  .portal-shell[data-workspace-appearance] .lead-queue-card {
+    border: 0;
+    border-block-end: 1px solid var(--regular-rule);
+    border-radius: 0;
+    background: transparent;
+    padding-inline: 3px;
+  }
+  .portal-shell[data-workspace-appearance] .inbox-card {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+    overflow: visible;
+  }
+  .portal-shell[data-workspace-appearance] .inbox-card .inbox-thread-item {
+    border: 0;
+    border-block-end: 1px solid var(--regular-rule);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .portal-shell[data-workspace-appearance] .inbox-card .inbox-thread-item.active {
+    background: color-mix(in srgb, var(--regular-paper), var(--gold) 11%);
+    box-shadow: inset 3px 0 var(--brand-gold);
+  }
+  .portal-shell[data-workspace-appearance] .unified-thread-panel {
+    border-radius: 5px 18px 18px 18px;
+  }
+
+  /* A single lead or job opens like a file, with the next action left prominent. */
+  .portal-shell[data-workspace-appearance] .job-detail-shell .job-detail-header {
+    border: 0;
+    border-radius: 0;
+    border-block-end: 1px solid var(--regular-rule);
+    padding-inline: 2px;
+    background: transparent;
+    color: var(--text);
+    box-shadow: none;
+  }
+  .portal-shell[data-workspace-appearance] .job-detail-shell .job-title-row h1 {
+    font-size: clamp(1.75rem, 4.6vw, 3rem);
+    overflow-wrap: anywhere;
+  }
+  .portal-shell[data-workspace-appearance] .operational-job-shell .job-field-hero {
+    border-radius: 22px 22px 5px 22px;
+    border-color: #526b5e;
+    background: radial-gradient(ellipse at 96% 10%, #345b4d, transparent 78%), #192e28;
+  }
+  .portal-shell[data-workspace-appearance] .operational-job-shell .job-field-hero .btn.primary {
+    border-radius: 999px;
+  }
+
+  /* Calendar stays a planner. Dispatch status counts form a single strip. */
+  .portal-shell[data-workspace-appearance] .jobcal-shell,
+  .portal-shell[data-workspace-appearance] .dispatch-shell > section:first-child {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+  }
+  .portal-shell[data-workspace-appearance] :is(.jobcal-toolbar, .dispatch-header) {
+    background: transparent;
+    border: 0;
+    border-block-end: 1px solid var(--regular-rule);
+    border-radius: 0;
+    box-shadow: none;
+    padding-block: 11px;
+  }
+  .portal-shell[data-workspace-appearance] .dispatch-column {
+    border-radius: 8px 18px 18px 18px;
+    box-shadow: none;
+  }
+
+  /* Money tools are registers. A total is emphasized without four nested tiles. */
+  .portal-shell[data-workspace-appearance] :is(.estimate-module-shell, .invoice-register) .field-work-hero {
+    border: 0;
+    border-inline-start: 3px solid var(--brand-gold);
+    border-block-end: 1px solid var(--regular-rule);
+    border-radius: 0 16px 16px 0;
+    background: var(--regular-paper);
+    color: var(--text);
+    padding: clamp(14px, 3vw, 26px);
+  }
+  .portal-shell[data-workspace-appearance] :is(.estimate-module-shell, .invoice-register) :is(.field-work-hero .muted, .fieldboard-link) { color: var(--text-muted); }
+  .portal-shell[data-workspace-appearance] :is(.estimate-module-shell, .invoice-register) .fieldboard-kicker { color: var(--table-link); }
+  .portal-shell[data-workspace-appearance] .estimate-module-shell .estimate-register { border-radius: 16px 16px 5px 5px; box-shadow: none; }
+  .portal-shell[data-workspace-appearance] .invoice-register-total strong { font-size: clamp(1.9rem, 4.5vw, 3.4rem); font-variant-numeric: tabular-nums; letter-spacing: -.05em; }
+  .portal-shell[data-workspace-appearance] .invoice-register-tools {
+    border: 0;
+    border-block-start: 1px solid var(--regular-rule);
+    padding-inline: 0;
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .portal-shell[data-workspace-appearance] :is(.invoice-register-stats, .dispatch-summary-grid, .workspace-ledger-totals) {
+    gap: 0;
+    border-block: 1px solid var(--regular-rule);
+    background: var(--regular-paper);
+    border-radius: 0;
+  }
+  .portal-shell[data-workspace-appearance] :is(.invoice-register-stats > *, .dispatch-summary-card, .workspace-ledger-totals > .card) {
+    border: 0;
+    border-inline-start: 1px solid var(--regular-rule);
+    min-width: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    padding: 10px 8px;
+  }
+  .portal-shell[data-workspace-appearance] :is(.invoice-register-stats > *, .dispatch-summary-card, .workspace-ledger-totals > .card):first-child { border-inline-start: 0; }
+  .portal-shell[data-workspace-appearance] .dispatch-summary-card--warning strong { color: var(--tone-danger-text); }
+  .portal-shell[data-workspace-appearance] .workspace-ledger > .card:first-child {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0;
+    box-shadow: none;
+  }
+
+  /* Settings remain a directory, with the actual connection actions still buttons. */
+  .portal-shell[data-workspace-appearance] .workspace-settings-head .settings-integration-card {
+    border: 0;
+    border-block-start: 1px solid var(--regular-rule);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    padding-inline: 1px;
+  }
+  @media (hover: hover) {
+    .portal-shell[data-workspace-appearance] .today-action-rail > a:hover,
+    .portal-shell[data-workspace-appearance] .today-overview-item:hover { background: var(--regular-inset); }
+  }
+  @media (max-width: 680px) {
+    .today-site-sketch { width: 58%; inset-inline-end: 0; opacity: .15; }
+    .portal-shell[data-workspace-appearance] .today-overview-item small { display: none; }
+    .portal-shell[data-workspace-appearance] .today-overview-item:last-child > strong { font-size: clamp(1.24rem, 5.1vw, 1.75rem); }
+    .portal-shell[data-workspace-appearance] .today-overview-item > .today-arrow { width: 13px; right: 6px; }
+    .portal-shell[data-workspace-appearance] .today-action-rail > a { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px; }
+    .portal-shell[data-workspace-appearance] .invoice-register-stats,
+    .portal-shell[data-workspace-appearance] .workspace-ledger-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .portal-shell[data-workspace-appearance] .dispatch-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .portal-shell[data-workspace-appearance] .dispatch-summary-card:nth-child(3) { border-inline-start: 0; }
+    .portal-shell[data-workspace-appearance] .dispatch-summary-card:nth-child(n+3) { border-block-start: 1px solid var(--regular-rule); }
+  }
+}
+
+@media screen {
+  /* The home screen is a brief, not a second navigation menu. */
+  .portal-shell[data-workspace-appearance] .today-workspace {
+    gap: clamp(19px, 3.4vw, 36px);
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading {
+    padding: clamp(12px, 2.4vw, 24px) 3px clamp(8px, 1.8vw, 16px);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--foreground);
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading h1 {
+    font-size: clamp(1.95rem, 6vw, 3.5rem);
+    color: var(--foreground);
+    line-height: 1.02;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-date {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 9px;
+    margin-bottom: 7px;
+    color: var(--text-muted);
+    letter-spacing: .045em;
+  }
+  .portal-shell[data-workspace-appearance] .today-date :is(.today-date-org, .today-date-day) {
+    opacity: 1;
+    padding: 0;
+  }
+  .portal-shell[data-workspace-appearance] .today-date .today-date-org { color: var(--table-link); }
+  .portal-shell[data-workspace-appearance] .today-date .today-date-day {
+    border-inline-start: 1px solid var(--regular-rule);
+    padding-inline-start: 8px;
+  }
+  .portal-shell[data-workspace-appearance] .today-heading .fieldboard-link { color: var(--table-link); }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-site-sketch {
+    color: var(--table-link);
+    opacity: .13;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-subtitle {
+    color: var(--text-muted);
+    margin-block-start: 6px;
+    font-size: .9rem;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item {
+    min-height: 72px;
+    padding-block: 7px;
+  }
+  .portal-shell[data-workspace-appearance] .today-columns .today-panel-header {
+    padding-inline: 3px;
+  }
+  .portal-shell[data-workspace-appearance] .today-attention-row:first-child {
+    border-inline-start: 3px solid var(--brand-gold);
+    background: color-mix(in srgb, var(--regular-paper), var(--gold) 6%);
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .portal-shell[data-workspace-appearance] .mobile-action-btn > span { font-size: 1.05em; margin-inline-end: 4px; }
+
+  @media (max-width: 980px) {
+    .portal-shell[data-workspace-appearance]:has([data-mobile-quick-add]) .portal-quick-add-btn {
+      display: none;
+    }
+    .portal-shell[data-workspace-appearance]:has([data-mobile-quick-add]) .portal-topbar {
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+      padding: 0;
+    }
+    .portal-shell[data-workspace-appearance]:has([data-mobile-quick-add]) .portal-topbar-actions {
+      grid-template-columns: minmax(0, 1fr) 44px;
+    }
+    .portal-shell[data-workspace-appearance] .mobile-action-bar {
+      border-radius: 17px;
+    }
+    .portal-shell[data-workspace-appearance] .mobile-action-btn:not(.primary) {
+      border-radius: 10px;
+      background: transparent;
+    }
+    .portal-shell[data-workspace-appearance] .mobile-action-btn.primary {
+      border-radius: 11px;
+    }
+    .portal-shell[data-workspace-appearance] .today-heading .fieldboard-actions > .btn,
+    .portal-shell[data-workspace-appearance] .today-heading .today-subtitle {
+      display: none;
+    }
+    .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading {
+      flex-wrap: wrap;
+      column-gap: 12px;
+      row-gap: 2px;
+    }
+    .portal-shell[data-workspace-appearance] .today-heading .fieldboard-link { min-height: 44px; font-size: .85rem; }
+    .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail { grid-template-columns: 1fr; }
+    .portal-shell[data-workspace-appearance] .today-attention-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+    .portal-shell[data-workspace-appearance] .today-attention-row .today-person-row { padding: 10px 6px 10px 10px; }
+    .portal-shell[data-workspace-appearance] .today-attention-action {
+      margin-inline: 0 6px;
+      padding-inline: 5px;
+      max-inline-size: 6.5rem;
+      overflow-wrap: anywhere;
+    }
+  }
+}
+
+@media screen {
+  .portal-shell[data-workspace-appearance] .today-next-move {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: clamp(10px, 2.3vw, 20px);
+    border-block: 1px solid var(--regular-rule);
+    border-inline-start: 3px solid #517c63;
+    padding: clamp(12px, 2.4vw, 21px);
+    background: var(--regular-paper);
+    border-radius: 3px 14px 14px 3px;
+  }
+  .portal-shell[data-workspace-appearance] .today-next-move[data-kind="lead"] { border-inline-start-color: #aa7427; }
+  .portal-shell[data-workspace-appearance] .today-move-mark {
+    display: grid;
+    place-items: center;
+    width: clamp(28px, 6vw, 42px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--regular-inset);
+    color: var(--text);
+  }
+  .today-move-mark svg { width: 56%; }
+  .today-move-copy { display: grid; align-content: center; gap: 3px; overflow-wrap: anywhere; }
+  .today-move-copy > strong { font-size: clamp(1.06rem, 3.4vw, 1.43rem); line-height: 1.2; }
+  .today-move-copy > p { margin: 0; color: var(--text-muted); font-size: .85rem; }
+  .today-move-meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 9px; }
+  .today-move-meta h2 { margin: 0; color: var(--text); font-size: .68rem; text-transform: uppercase; letter-spacing: .1em; }
+  .today-move-meta > span { color: var(--text-muted); font-size: .75rem; }
+  .today-move-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+  .today-move-actions > .btn { min-height: 44px; display: inline-flex; align-items: center; gap: 7px; }
+  .today-move-actions .today-arrow { width: 15px; height: 15px; }
+  .today-job-row.is-next .today-job-status { font-weight: 760; border: 1px solid var(--regular-rule); }
+}
+@media screen and (max-width: 600px) {
+  .portal-shell[data-workspace-appearance] .today-next-move { grid-template-columns: auto minmax(0, 1fr); }
+  .today-move-actions { grid-column: 2; }
+  .today-move-actions > .btn { padding-inline: .7rem; }
+}
+
+@media screen {
+  .portal-shell[data-workspace-appearance] .lead-queue-pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-block: 16px;
+    color: var(--text-muted);
+    border-top: 1px solid var(--regular-rule);
+  }
+  .lead-queue-pages > div { display: flex; flex-wrap: wrap; gap: 8px; }
+  .lead-queue-pages .btn { min-height: 44px; }
+}
+.portal-shell[data-workspace-appearance] .lead-queue-shortcuts { gap: 8px; margin-block-end: 10px; }
+.portal-shell[data-workspace-appearance] .lead-queue-shortcuts .btn { min-height: 44px; }
+.portal-shell[data-workspace-appearance] .po-order-link {
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  cursor: pointer;
+}
+.portal-shell[data-workspace-appearance] .po-order-link:focus-visible { outline-offset: 3px; }
+
+/* On phones, keep the lead list above the fold and make each row scannable. */
+.lead-mobile-extra-queues {
+  display: none;
+}
+.lead-search-refine {
+  display: grid;
+  gap: 6px;
+}
+.lead-filter-count {
+  margin-inline-start: 6px;
+  font-weight: 700;
+}
+@media (max-width: 600px) {
+  .portal-shell .lead-workspace {
+    gap: 10px;
+  }
+  .portal-shell .lead-workspace .lead-workspace-head {
+    padding: 2px 0 7px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    box-shadow: none;
+  }
+  .portal-shell .lead-workspace .lead-workspace-head h1 {
+    font-size: 1.85rem;
+    line-height: 1.1;
+    margin: 0;
+  }
+  .lead-workspace-head > .fieldboard-kicker,
+  .lead-workspace-intro,
+  .lead-lanes .lead-lane-extra:not([aria-current]),
+  .lead-queue-shortcuts .lead-queue-high {
+    display: none;
+  }
+  .lead-workspace .lead-job-tools {
+    order: 1;
+  }
+  .portal-shell .lead-workspace .lead-lanes {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+    background: var(--surface);
+  }
+  .lead-search-refine {
+    display: flex;
+    align-items: start;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .portal-shell .lead-workspace .lead-queue-shortcuts {
+    display: flex;
+    width: auto;
+    margin: 0;
+  }
+  .portal-shell .lead-workspace .lead-queue-shortcuts .btn {
+    width: auto;
+    padding: 6px 10px;
+    font-size: .84rem;
+    box-shadow: none;
+  }
+  .portal-shell .lead-workspace .lead-queue-shortcuts .lead-queue-high {
+    display: none;
+  }
+  .lead-queue-filters[open] {
+    flex: 1 0 100%;
+  }
+  .portal-shell .lead-queue-filters > summary,
+  .portal-shell .lead-queue-details > summary {
+    min-height: 44px;
+    line-height: 22px;
+    padding: 11px 0;
+  }
+  .lead-mobile-extra-queues {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    padding-block-end: 6px;
+  }
+  .lead-mobile-extra-queues a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--table-link);
+    text-decoration: underline;
+  }
+  .portal-shell .lead-workspace-results .lead-results-count {
+    margin: 0;
+    font: 550 0.84rem/1.4 var(--font-body, sans-serif);
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--text-muted);
+  }
+  .portal-shell .lead-queue-list.mobile-list-cards {
+    gap: 0;
+  }
+  .portal-shell .lead-queue-list .lead-queue-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1px 10px;
+    padding: 10px 2px 3px;
+    border: 0;
+    border-block-end: 1px solid var(--workspace-line);
+    border-radius: 0;
+    background: transparent;
+    min-width: 0;
+  }
+  .lead-queue-card-head,
+  .lead-follow-up,
+  .lead-queue-details[open] {
+    grid-column: 1/-1;
+  }
+  .portal-shell .lead-queue-card-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    align-items: start;
+    gap: 8px;
+  }
+  .portal-shell .lead-queue-card-head .status-pill {
+    max-width: min(125px, 32vw);
+    padding: 4px 7px;
+    border: 0;
+    border-radius: 5px;
+    font-size: .75rem;
+    font-weight: 650;
+    line-height: 1.25;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--text);
+  }
+  .lead-queue-identity {
+    min-width: 0;
+  }
+  .portal-shell .lead-queue-name {
+    display: inline-block;
+    padding-block: 3px;
+    font-size: 1.05rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .portal-shell .lead-queue-card-head .muted,
+  .portal-shell .lead-queue-card .lead-follow-up {
+    margin: 1px 0 3px;
+    font-size: .82rem;
+    line-height: 1.35;
+  }
+  .portal-shell .lead-queue-card .lead-queue-actions {
+    align-self: center;
+    min-width: 0;
+  }
+  .portal-shell .lead-queue-card .lead-queue-actions .btn {
+    min-height: 44px;
+    padding: 5px 4px 5px 0;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    box-shadow: none;
+    color: var(--table-link);
+    font-size: .86rem;
+    font-weight: 700;
+    text-align: start;
+  }
+  .portal-shell .lead-queue-card .lead-queue-actions .btn::after {
+    content: "";
+    flex: 0 0 6px;
+    width: 6px;
+    height: 6px;
+    margin-inline: 7px 3px;
+    border-block-start: 1.5px solid currentColor;
+    border-inline-end: 1.5px solid currentColor;
+    transform: rotate(45deg);
+  }
+  .portal-shell .lead-queue-card .lead-queue-actions .btn:active {
+    color: var(--text);
+    background: var(--surface-soft);
+  }
+  .portal-shell .lead-queue-card .lead-queue-details {
+    border-top: 0;
+    min-width: 0;
+    justify-self: end;
+  }
+  .portal-shell .lead-queue-details[open] {
+    justify-self: stretch;
+  }
+}
+
+/* Let the inbox and daily brief use the same short-header rhythm as Leads. */
+.portal-shell .inbox-workspace-notice {
+  margin-block-start: 4px;
+}
+@media (max-width: 600px) {
+  .portal-shell .inbox-card .inbox-card-head {
+    padding: 2px 0 7px;
+    border: 0;
+  }
+  .portal-shell .inbox-card .inbox-card-head h1 {
+    font-size: 1.85rem;
+    line-height: 1.1;
+    margin: 0;
+  }
+  .inbox-intro {
+    display: none;
+  }
+  .portal-shell .unified-inbox-list .unified-inbox-panel-header {
+    padding: 6px 0;
+    gap: 8px;
+  }
+  .portal-shell .unified-inbox-list .unified-inbox-search {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+  .portal-shell .inbox-card .unified-inbox-panel-title {
+    margin-block: 1px;
+  }
+  .portal-shell .inbox-card .inbox-filter-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .portal-shell .inbox-card .inbox-filter-controls .btn {
+    min-height: 44px;
+    padding: 6px 9px;
+    box-shadow: none;
+  }
+  .portal-shell .inbox-activity-type select {
+    min-height: 44px;
+    max-width: 100%;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace {
+    gap: 16px;
+  }
+  .portal-shell[data-workspace-appearance] .today-workspace .today-heading {
+    padding: 14px;
+    border-radius: 12px;
+    background: #192e28;
+    gap: 9px;
+  }
+  .portal-shell .today-workspace .today-site-sketch,
+  .portal-shell .today-workspace .today-subtitle {
+    display: none;
+  }
+  .portal-shell .today-workspace .today-heading h1 {
+    font-size: clamp(1.75rem, 7vw, 2.4rem);
+    line-height: 1.1;
+  }
+}
+
+/* Estimate register and calendar: tools up front, lighter supporting controls. */
+.jobcal-direct-schedule {
+  display: none;
+}
+.portal-shell #estimate-line-items {
+  scroll-margin-block-start: 12px;
+}
+@media (max-width: 600px) {
+  .portal-shell .estimate-module-shell .estimate-workspace-heading {
+    padding: 2px 0 8px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--text);
+    box-shadow: none;
+  }
+  .portal-shell .estimate-workspace-heading h1,
+  .portal-shell .jobcal-toolbar-primary h1 {
+    font-size: 1.85rem;
+    line-height: 1.1;
+    margin: 0;
+  }
+  .estimate-workspace-heading > .fieldboard-kicker,
+  .estimate-workspace-intro,
+  .jobcal-toolbar-primary .jobcal-kicker {
+    display: none;
+  }
+  .portal-shell .estimate-workspace-heading .field-work-actions {
+    gap: 6px 14px;
+  }
+  .portal-shell .estimate-workspace-heading .estimate-mobile-guide {
+    margin-block: 0;
+  }
+  .portal-shell .estimate-module-shell .estimate-register {
+    padding: 2px 0 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .portal-shell .estimate-register-views .btn {
+    min-height: 44px;
+    box-shadow: none;
+    padding: 6px 10px;
+  }
+  .portal-shell .estimate-register .estimate-module-list-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 10px;
+    padding: 11px 2px;
+    background: transparent;
+    border: 0;
+    border-block-end: 1px solid var(--workspace-line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .portal-shell .estimate-module-list-item .quick-meta {
+    flex-direction: column;
+    align-items: end;
+    justify-content: start;
+    min-width: 0;
+    max-width: 118px;
+  }
+  .portal-shell .estimate-module-list-item .quick-meta .badge {
+    white-space: normal;
+  }
+  .portal-shell .estimate-module-list-item .estimate-row-site {
+    grid-column: 1/-1;
+  }
+  .portal-shell .estimate-start-form label {
+    gap: 5px;
+  }
+  .portal-shell .estimate-start-form :is(input, button) {
+    min-height: 44px;
+  }
+  .portal-shell .jobcal-toolbar {
+    padding: 3px 0 8px;
+    gap: 9px;
+  }
+  .portal-shell .jobcal-toolbar .jobcal-direct-schedule {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    width: auto;
+    justify-self: start;
+    box-shadow: none;
+  }
+  .portal-shell .jobcal-toolbar .jobcal-workspace-timezone {
+    font-size: .8rem;
+    margin: 3px 0 0;
+  }
+}
+
+/* Phone workspace: visible controls, shorter toolbars, and no changes to desktop or print. */
+@media screen and (max-width: 600px) {
+  .portal-shell[data-workspace-appearance]:has([data-mobile-quick-add]) .portal-topbar {
+    position: relative;
+    top: auto;
+    min-height: 0;
+  }
+  .portal-shell[data-workspace-appearance] .mobile-action-bar {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .portal-shell[data-workspace-appearance] .mobile-action-btn {
+    min-width: 0;
+    padding-inline: 4px;
+    font-size: clamp(.77rem, 3.25vw, .95rem);
+    line-height: 1.18;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  /* Pair the dark masthead with fixed high-contrast foregrounds in either theme. */
+  .portal-shell[data-workspace-appearance] .today-workspace .today-heading {
+    padding: 14px 15px 2px;
+    border-radius: 14px;
+    background: #192e28;
+    color: #f5f3ef;
+    gap: 0;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading h1 {
+    color: inherit;
+    font-size: clamp(1.68rem, 6.8vw, 2.25rem);
+    line-height: 1.08;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading .today-date {
+    color: #c6d7cc;
+    row-gap: 1px;
+    margin-block-end: 6px;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading :is(.today-date-org, .fieldboard-link) {
+    color: #ffd29b;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-date .today-date-day {
+    border: 0;
+    padding: 0;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-heading .fieldboard-link:focus-visible {
+    outline-color: currentColor;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero {
+    gap: 10px;
+  }
+  .portal-shell[data-workspace-appearance] .fieldboard-hero .today-overview-item {
+    min-height: 62px;
+    padding: 8px 6px 8px 9px;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > span {
+    font-size: .78rem;
+    line-height: 1.16;
+  }
+  .portal-shell[data-workspace-appearance] .today-overview-item > strong {
+    font-size: clamp(1.06rem, 5vw, 1.58rem);
+  }
+  .portal-shell[data-workspace-appearance] .today-columns .today-panel {
+    scroll-margin-block-start: calc(64px + env(safe-area-inset-top));
+  }
+  .portal-shell[data-workspace-appearance] .today-panel-header > a,
+  .portal-shell[data-workspace-appearance] .today-attention-action {
+    min-height: 44px;
+  }
+  .portal-shell[data-workspace-appearance] .today-attention-action {
+    max-inline-size: 7.2rem;
+    padding-block: 6px;
+    line-height: 1.2;
+  }
+  .portal-shell[data-workspace-appearance] .today-attention-action .today-arrow {
+    flex-shrink: 0;
+  }
+
+  .portal-shell .lead-workspace .lead-lanes,
+  .portal-shell .estimate-module-shell .estimate-register-views {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .portal-shell .estimate-module-shell .estimate-register-views {
+    display: grid;
+    gap: 5px;
+  }
+  .portal-shell :is(.lead-lanes, .estimate-register-views) > .btn {
+    min-width: 0;
+    padding-inline: 5px;
+    text-align: center;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  .portal-shell .lead-search-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .portal-shell .lead-search-row > :is(input, button),
+  .portal-shell .estimate-register-filters :is(input, select) {
+    min-width: 0;
+    min-height: 44px;
+  }
+  .portal-shell .inbox-card .inbox-filter-controls {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .portal-shell .inbox-card .inbox-filter-controls .btn {
+    padding-inline: 3px;
+    font-size: .78rem;
+    line-height: 1.15;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .portal-shell .inbox-card .inbox-activity-type select {
+    max-inline-size: 100%;
+  }
+  .portal-shell .jobcal-toolbar-controls :is(.jobcal-nav .btn, .jobcal-segment-btn) {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 3px;
+    font-size: .82rem;
+    line-height: 1.15;
+    white-space: normal;
+  }
+}
+
+/* A narrow workspace has one vertical scroll surface outside explicit overlays. */
+@media screen and (max-width: 980px) {
+  .portal-shell .unified-inbox-shell.narrow .unified-inbox-panel {
+    overflow: clip;
+  }
+  .portal-shell .unified-inbox-shell.narrow :is(.unified-inbox-panel-scroll, .unified-thread-scroll),
+  .portal-shell .message-thread-scroll,
+  .portal-shell :is(.contract-template-row, .contract-attachment) .contract-document-text {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .portal-shell .unified-inbox-shell.narrow .thread-header {
+    scroll-margin-block-start: calc(76px + env(safe-area-inset-top));
+  }
+  .portal-shell .unified-inbox-shell.narrow .unified-thread-compose {
+    scroll-margin-block-end: calc(86px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Dock quick actions to the phone's edge. Safe-area space belongs inside the dock. */
+@media screen and (max-width: 980px) {
+  .portal-shell[data-workspace-appearance] .mobile-action-bar {
+    inset-inline: 0;
+    bottom: 0;
+    padding: 6px max(8px, env(safe-area-inset-right))
+      calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: 0 -3px 16px rgb(0 0 0 / 8%);
+    background: var(--polish-panel, var(--surface));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .portal-shell[data-workspace-appearance] .mobile-action-bar[data-keyboard-open="true"] {
+    display: none;
+  }
+}

@@ -1,6 +1,10 @@
 "use client";
 
-import { useDeferredValue, useEffect, useState } from "react";
+import {
+  JOB_RECORDS_PAGE_SIZE,
+  JOB_RECORDS_SEARCH_LIMIT,
+} from "@/lib/job-records-pagination";
+import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatEstimateCurrency } from "@/lib/estimates";
 import {
@@ -17,17 +21,22 @@ import {
   type JobMeasurementRow,
 } from "@/lib/job-records";
 import type { MaterialListItem } from "@/lib/materials";
+import NewJobDialog from "./new-job-dialog";
 
 type JobRecordsManagerProps = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
+  scopeLinks: boolean;
+  homebuilder: boolean;
   canManage: boolean;
 };
+
+type JobsPagination = { page: number; pageCount: number; total: number };
 
 type JobsResponse = {
   ok?: boolean;
   jobs?: JobListItem[];
+  pagination?: JobsPagination;
   error?: string;
 } | null;
 
@@ -56,6 +65,7 @@ type JobFormState = {
   notes: string;
   status: (typeof jobStatusOptions)[number];
   estimateDraftId: string;
+  attachedEstimateDraft: JobEstimateSummary | null;
   measurements: JobMeasurementRow[];
   materials: JobMaterialRow[];
   labor: JobLaborRow[];
@@ -68,6 +78,7 @@ const emptyJobForm: JobFormState = {
   notes: "",
   status: "DRAFT",
   estimateDraftId: "",
+  attachedEstimateDraft: null,
   measurements: [],
   materials: [],
   labor: [],
@@ -102,7 +113,8 @@ function applyJobDetailToForm(job: JobDetail): JobFormState {
     projectType: job.projectType,
     notes: job.notes || "",
     status: job.status,
-    estimateDraftId: job.estimateDraft?.id || "",
+    estimateDraftId: job.attachedEstimateDraft?.id || "",
+    attachedEstimateDraft: job.attachedEstimateDraft,
     measurements: job.measurements,
     materials: job.materials.map(computeMaterialRow),
     labor: job.labor.map(computeLaborRow),
@@ -112,10 +124,14 @@ function applyJobDetailToForm(job: JobDetail): JobFormState {
 export default function JobRecordsManager({
   orgId,
   orgName,
-  internalUser,
+  scopeLinks,
+  homebuilder,
   canManage,
 }: JobRecordsManagerProps) {
   const router = useRouter();
+  const editFormId = useId();
+  const editHeading = useRef<HTMLHeadingElement>(null);
+  const updating = useRef(false);
   const [jobs, setJobs] = useState<JobListItem[]>([]);
   const [materials, setMaterials] = useState<MaterialListItem[]>([]);
   const [estimateDrafts, setEstimateDrafts] = useState<JobEstimateSummary[]>(
@@ -130,19 +146,36 @@ export default function JobRecordsManager({
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState("");
+  const [requestedPage, setRequestedPage] = useState(1);
+  const [pagination, setPagination] = useState<JobsPagination | null>(null);
 
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [reloadDetail, setReloadDetail] = useState(0);
   const [loadingReferences, setLoadingReferences] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [referenceError, setReferenceError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const attachedDraft = form.attachedEstimateDraft;
+  const draftChoices = attachedDraft && !estimateDrafts.some((draft) => draft.id === attachedDraft.id)
+    ? [attachedDraft, ...estimateDrafts]
+    : estimateDrafts;
   const selectedOperationalJobHref = selectedJobId
-    ? internalUser
-      ? `/app/jobs/records/${selectedJobId}?orgId=${orgId}`
-      : `/app/jobs/records/${selectedJobId}`
+    ? jobHref(selectedJobId)
     : null;
+
+  function jobHref(id: string) {
+    const path = `/app/jobs/records/${encodeURIComponent(id)}`;
+    return scopeLinks ? `${path}?orgId=${encodeURIComponent(orgId)}` : path;
+  }
+
+  useEffect(() => {
+    if (selectedJobId) editHeading.current?.focus();
+  }, [selectedJobId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,16 +183,8 @@ export default function JobRecordsManager({
     async function loadReferences() {
       setLoadingReferences(true);
       try {
-        const params = new URLSearchParams();
-        params.set("active", "true");
-        if (internalUser) {
-          params.set("orgId", orgId);
-        }
-
-        const draftsParams = new URLSearchParams();
-        if (internalUser) {
-          draftsParams.set("orgId", orgId);
-        }
+        const params = new URLSearchParams({ active: "true", orgId });
+        const draftsParams = new URLSearchParams({ orgId });
 
         const [materialsResponse, draftsResponse] = await Promise.all([
           fetch(`/api/materials?${params.toString()}`, {
@@ -201,15 +226,11 @@ export default function JobRecordsManager({
         if (cancelled) return;
         setMaterials(materialsPayload.materials);
         setEstimateDrafts(draftsPayload.drafts);
-      } catch (loadError) {
+      } catch {
         if (cancelled) return;
         setMaterials([]);
         setEstimateDrafts([]);
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : "Failed to load job references.",
-        );
+        setReferenceError("Estimate and material lookups are unavailable right now.");
       } finally {
         if (!cancelled) {
           setLoadingReferences(false);
@@ -222,20 +243,17 @@ export default function JobRecordsManager({
     return () => {
       cancelled = true;
     };
-  }, [internalUser, orgId]);
+  }, [orgId]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadJobs() {
       setLoadingJobs(true);
-      setError(null);
+      setListError(null);
 
       try {
-        const params = new URLSearchParams();
-        if (internalUser) {
-          params.set("orgId", orgId);
-        }
+        const params = new URLSearchParams({ page: String(requestedPage), orgId });
         if (deferredSearch.trim()) {
           params.set("q", deferredSearch.trim());
         }
@@ -246,26 +264,34 @@ export default function JobRecordsManager({
         const response = await fetch(`/api/jobs?${params.toString()}`, {
           method: "GET",
           cache: "no-store",
+          signal: controller.signal,
         });
         const payload = (await response
           .json()
           .catch(() => null)) as JobsResponse;
-        if (!response.ok || !payload?.ok || !Array.isArray(payload.jobs)) {
+        if (
+          !response.ok ||
+          !payload?.ok ||
+          !payload.pagination ||
+          !Array.isArray(payload.jobs)
+        ) {
           throw new Error(payload?.error || "Failed to load jobs.");
         }
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setJobs(payload.jobs);
+        setPagination(payload.pagination);
       } catch (loadError) {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setJobs([]);
-        setError(
+        setPagination(null);
+        setListError(
           loadError instanceof Error
             ? loadError.message
             : "Failed to load jobs.",
         );
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadingJobs(false);
         }
       }
@@ -273,9 +299,15 @@ export default function JobRecordsManager({
 
     void loadJobs();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [deferredSearch, statusFilter, internalUser, orgId, refreshToken]);
+  }, [
+    deferredSearch,
+    statusFilter,
+    orgId,
+    refreshToken,
+    requestedPage,
+  ]);
 
   useEffect(() => {
     if (!selectedJobId) return;
@@ -283,6 +315,7 @@ export default function JobRecordsManager({
     let cancelled = false;
     async function loadJobDetail() {
       setLoadingDetail(true);
+      setDetailError(null);
       setError(null);
       setNotice(null);
 
@@ -300,13 +333,9 @@ export default function JobRecordsManager({
 
         if (cancelled) return;
         setForm(applyJobDetailToForm(payload.job));
-      } catch (loadError) {
+      } catch {
         if (cancelled) return;
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : "Failed to load job details.",
-        );
+        setDetailError("Couldn't load this job.");
       } finally {
         if (!cancelled) {
           setLoadingDetail(false);
@@ -318,15 +347,7 @@ export default function JobRecordsManager({
     return () => {
       cancelled = true;
     };
-  }, [selectedJobId]);
-
-  function beginCreateJob() {
-    setSelectedJobId(null);
-    setForm(emptyJobForm);
-    setSelectedCatalogMaterialId("");
-    setError(null);
-    setNotice(null);
-  }
+  }, [selectedJobId, reloadDetail]);
 
   function updateForm<K extends keyof JobFormState>(
     field: K,
@@ -443,18 +464,15 @@ export default function JobRecordsManager({
   }
 
   async function saveJob() {
-    if (!canManage) {
-      setError("Read-only users cannot save job records.");
-      return;
-    }
+    if (!canManage || !selectedJobId || updating.current) return;
 
+    updating.current = true;
     setSaving(true);
     setError(null);
     setNotice(null);
 
     try {
       const body = {
-        ...(internalUser && !selectedJobId ? { orgId } : {}),
         customerName: form.customerName,
         address: form.address,
         projectType: form.projectType,
@@ -468,6 +486,7 @@ export default function JobRecordsManager({
           notes: row.notes,
         })),
         materials: form.materials.map((row) => ({
+          id: row.id,
           materialId: row.materialId,
           name: row.name,
           quantity: row.quantity,
@@ -477,6 +496,7 @@ export default function JobRecordsManager({
           notes: row.notes,
         })),
         labor: form.labor.map((row) => ({
+          id: row.id,
           description: row.description,
           quantity: row.quantity,
           unit: row.unit,
@@ -487,9 +507,9 @@ export default function JobRecordsManager({
       };
 
       const response = await fetch(
-        selectedJobId ? `/api/jobs/${selectedJobId}` : "/api/jobs",
+        `/api/jobs/${encodeURIComponent(selectedJobId)}`,
         {
-          method: selectedJobId ? "PUT" : "POST",
+          method: "PUT",
           headers: {
             "content-type": "application/json",
           },
@@ -502,9 +522,8 @@ export default function JobRecordsManager({
         throw new Error(payload?.error || "Failed to save job.");
       }
 
-      setSelectedJobId(payload.job.id);
       setForm(applyJobDetailToForm(payload.job));
-      setNotice(selectedJobId ? "Job updated." : "Job created.");
+      setNotice("Job updated.");
       setRefreshToken((current) => current + 1);
       router.refresh();
     } catch (saveError) {
@@ -512,6 +531,7 @@ export default function JobRecordsManager({
         saveError instanceof Error ? saveError.message : "Failed to save job.",
       );
     } finally {
+      updating.current = false;
       setSaving(false);
     }
   }
@@ -521,25 +541,30 @@ export default function JobRecordsManager({
       <section className="card">
         <div className="invoice-header-row">
           <div className="stack-cell">
-            <h2>Operational Jobs</h2>
+            <h1>Job records &amp; costs</h1>
             <p className="muted">
-              Structured execution records for sold jobs in {orgName}:
-              measurements, materials, labor, linked estimates, and operational
-              notes.
+              Measurements, materials, labor, and estimates for {orgName}.
             </p>
             <p className="muted">
-              Use the Operational Job page for dispatch, schedule, tracking, and
-              customer communication.
+              Open a job to manage its schedule, crew, and progress.
             </p>
           </div>
           <div className="portal-empty-actions">
+            {canManage ? (
+              <NewJobDialog
+                orgId={orgId}
+                homebuilder={homebuilder}
+                disabled={saving}
+                onCreated={(job) => router.push(jobHref(job.id))}
+              />
+            ) : null}
             {selectedOperationalJobHref ? (
               <button
-                className="btn primary"
+                className="btn secondary"
                 type="button"
                 onClick={() => router.push(selectedOperationalJobHref)}
               >
-                Open Operational Job
+                Open job
               </button>
             ) : null}
             <button
@@ -547,7 +572,7 @@ export default function JobRecordsManager({
               type="button"
               onClick={() =>
                 router.push(
-                  internalUser
+                  scopeLinks
                     ? `/app/jobs/records/costing?orgId=${orgId}`
                     : "/app/jobs/records/costing",
                 )
@@ -560,7 +585,7 @@ export default function JobRecordsManager({
               type="button"
               onClick={() =>
                 router.push(
-                  internalUser
+                  scopeLinks
                     ? `/app/purchase-orders?orgId=${orgId}${selectedJobId ? `&jobId=${selectedJobId}` : ""}`
                     : `/app/purchase-orders${selectedJobId ? `?jobId=${selectedJobId}` : ""}`,
                 )
@@ -573,7 +598,7 @@ export default function JobRecordsManager({
               type="button"
               onClick={() =>
                 router.push(
-                  internalUser
+                  scopeLinks
                     ? `/app/expenses?orgId=${orgId}${selectedJobId ? `&jobId=${selectedJobId}` : ""}`
                     : `/app/expenses${selectedJobId ? `?jobId=${selectedJobId}` : ""}`,
                 )
@@ -581,49 +606,35 @@ export default function JobRecordsManager({
             >
               Expenses
             </button>
-            <button
-              className={
-                selectedOperationalJobHref ? "btn secondary" : "btn primary"
-              }
-              type="button"
-              onClick={beginCreateJob}
-            >
-              New Operational Record
-            </button>
           </div>
         </div>
 
-        {notice ? (
-          <p className="form-status" style={{ marginTop: 12 }}>
-            {notice}
-          </p>
-        ) : null}
-        {error ? (
-          <p className="form-status" style={{ marginTop: 12 }}>
-            {error}
-          </p>
-        ) : null}
       </section>
 
-      <div className="job-records-grid">
+      <div className={selectedJobId ? "job-records-grid" : "job-records-grid job-records-grid--list-only"}>
         <section className="card">
           <div className="invoice-header-row">
             <div className="stack-cell">
-              <h3>Operational Record Lookup</h3>
-              <p className="muted">
-                Find a sold job when you need records, costing, or other
-                structured deep-work detail.
-              </p>
+              <h2>Find a job</h2>
+              <p className="muted">Search by customer, address, or project.</p>
             </div>
           </div>
 
-          <form className="filters" style={{ marginTop: 12 }}>
+          <form
+            className="filters"
+            style={{ marginTop: 12 }}
+            onSubmit={(event) => event.preventDefault()}
+          >
             <label>
               Search
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.currentTarget.value)}
+                maxLength={JOB_RECORDS_SEARCH_LIMIT}
+                onChange={(event) => {
+                  setSearch(event.currentTarget.value);
+                  setRequestedPage(1);
+                }}
                 placeholder="Customer, address, project type"
               />
             </label>
@@ -631,7 +642,10 @@ export default function JobRecordsManager({
               Status
               <select
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.currentTarget.value)}
+                onChange={(event) => {
+                  setStatusFilter(event.currentTarget.value);
+                  setRequestedPage(1);
+                }}
               >
                 <option value="">All</option>
                 {jobStatusOptions.map((status) => (
@@ -647,13 +661,38 @@ export default function JobRecordsManager({
             <div className="portal-empty-state job-records-empty">
               <strong>Loading jobs...</strong>
             </div>
+          ) : listError ? (
+            <div className="portal-empty-state job-records-empty">
+              <p role="alert">{listError}</p>
+              <button className="btn secondary" type="button" onClick={() => setRefreshToken((current) => current + 1)}>
+                Try again
+              </button>
+            </div>
           ) : jobs.length === 0 ? (
             <div className="portal-empty-state job-records-empty">
-              <strong>No operational records yet.</strong>
+              <strong>
+                {deferredSearch.trim() || statusFilter
+                  ? "No matching job records."
+                  : "No operational records yet."}
+              </strong>
               <p className="muted">
-                Create your first operational job record to track measurements,
-                materials, labor, and estimate links.
+                {deferredSearch.trim() || statusFilter
+                  ? "Try a different customer, address, or status."
+                  : "Create your first operational job record to track measurements, materials, labor, and estimate links."}
               </p>
+              {deferredSearch.trim() || statusFilter ? (
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("");
+                    setRequestedPage(1);
+                  }}
+                >
+                  Clear filters
+                </button>
+              ) : null}
             </div>
           ) : (
             <div className="job-records-list">
@@ -662,7 +701,16 @@ export default function JobRecordsManager({
                   key={job.id}
                   className={`job-records-list-item ${selectedJobId === job.id ? "active" : ""}`}
                   type="button"
+                  aria-pressed={selectedJobId === job.id}
+                  disabled={saving}
                   onClick={() => {
+                    if (selectedJobId === job.id) {
+                      if (detailError) setReloadDetail((current) => current + 1);
+                      editHeading.current?.focus();
+                      return;
+                    }
+                    setSelectedCatalogMaterialId("");
+                    setLoadingDetail(true);
                     setSelectedJobId(job.id);
                     setError(null);
                     setNotice(null);
@@ -691,14 +739,52 @@ export default function JobRecordsManager({
               ))}
             </div>
           )}
+          {!loadingJobs && pagination && pagination.total > 0 ? (
+            <div className="filters">
+              <p className="muted" role="status">
+                Showing{" "}
+                {(
+                  (pagination.page - 1) * JOB_RECORDS_PAGE_SIZE +
+                  1
+                ).toLocaleString()}
+                –
+                {Math.min(
+                  pagination.page * JOB_RECORDS_PAGE_SIZE,
+                  pagination.total,
+                ).toLocaleString()}{" "}
+                of {pagination.total.toLocaleString()} jobs
+              </p>
+              {pagination.pageCount > 1 ? (
+                <nav
+                  className="portal-empty-actions"
+                  aria-label="Job record pages"
+                >
+                  <button
+                    className="btn secondary"
+                    type="button"
+                    disabled={pagination.page === 1}
+                    onClick={() => setRequestedPage(pagination.page - 1)}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    className="btn secondary"
+                    type="button"
+                    disabled={pagination.page === pagination.pageCount}
+                    onClick={() => setRequestedPage(pagination.page + 1)}
+                  >
+                    Next
+                  </button>
+                </nav>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
-        <section className="card">
+        {selectedJobId && <section className="card">
           <div className="invoice-header-row">
             <div className="stack-cell">
-              <h3>
-                {selectedJobId ? "Operational Record" : "New Operational Job"}
-              </h3>
+              <h2 tabIndex={-1} ref={editHeading}>Edit job record</h2>
               <p className="muted">
                 Edit job info, attach an estimate, and maintain structured
                 production data when you need it.
@@ -710,12 +796,24 @@ export default function JobRecordsManager({
             <div className="portal-empty-state job-records-empty">
               <strong>Loading job details...</strong>
             </div>
+          ) : detailError ? (
+            <div className="portal-empty-state job-records-empty">
+              <p role="alert">{detailError}</p>
+              <button className="btn secondary" type="button" onClick={() => setReloadDetail((current) => current + 1)}>
+                Try again
+              </button>
+            </div>
           ) : (
             <>
+              {referenceError ? <p className="muted">{referenceError}</p> : null}
               <form
+                id={editFormId}
                 className="auth-form"
                 style={{ marginTop: 14 }}
-                onSubmit={(event) => event.preventDefault()}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveJob();
+                }}
               >
                 <div className="grid two-col">
                   <label>
@@ -774,7 +872,7 @@ export default function JobRecordsManager({
                 </div>
 
                 <label>
-                  Attach estimate
+                  Attach estimate draft
                   <select
                     value={form.estimateDraftId}
                     onChange={(event) =>
@@ -782,8 +880,8 @@ export default function JobRecordsManager({
                     }
                     disabled={loadingReferences}
                   >
-                    <option value="">No estimate attached</option>
-                    {estimateDrafts.map((draft) => (
+                    <option value="">No draft attached</option>
+                    {draftChoices.map((draft) => (
                       <option key={draft.id} value={draft.id}>
                         {draft.projectName} ·{" "}
                         {draft.customerName || "No customer"} ·{" "}
@@ -1163,22 +1261,15 @@ export default function JobRecordsManager({
               </section>
 
               <div className="portal-empty-actions" style={{ marginTop: 18 }}>
-                <button
-                  className="btn primary"
-                  type="button"
-                  disabled={saving || !canManage}
-                  onClick={() => void saveJob()}
-                >
-                  {saving
-                    ? "Saving..."
-                    : selectedJobId
-                      ? "Save Job"
-                      : "Create Job"}
+                <button className="btn primary" type="submit" form={editFormId} disabled={saving || !canManage}>
+                  {saving ? "Saving…" : "Save job"}
                 </button>
               </div>
+              {error ? <p className="form-status" role="alert">{error}</p> : null}
+              {notice ? <p className="form-status" role="status">{notice}</p> : null}
             </>
           )}
-        </section>
+        </section>}
       </div>
     </div>
   );

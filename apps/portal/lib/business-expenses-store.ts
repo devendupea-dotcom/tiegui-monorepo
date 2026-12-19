@@ -11,6 +11,10 @@ import {
   serializeBusinessExpense,
 } from "@/lib/business-expenses";
 import { roundMoney, toMoneyDecimal } from "@/lib/invoices";
+import {
+  financeRegisterPage,
+  FINANCE_REGISTER_PAGE_SIZE,
+} from "@/lib/finance-register-page";
 import { prisma } from "@/lib/prisma";
 
 export const businessExpenseInclude = {
@@ -273,13 +277,17 @@ export async function listExpenseReferences(orgId: string) {
   };
 }
 
-export async function listBusinessExpenses(input: {
+type BusinessExpenseListQuery = {
   orgId: string;
   query?: string;
   category?: string;
   jobId?: string | null;
-}) {
-  const where: Prisma.BusinessExpenseWhereInput = {
+};
+
+function buildBusinessExpenseListWhere(
+  input: BusinessExpenseListQuery,
+): Prisma.BusinessExpenseWhereInput {
+  return {
     orgId: input.orgId,
     ...(input.category ? { category: input.category } : {}),
     ...(input.jobId ? { jobId: input.jobId } : {}),
@@ -299,15 +307,64 @@ export async function listBusinessExpenses(input: {
         }
       : {}),
   };
+}
 
+const expenseRegisterOrder = [
+  { expenseDate: "desc" },
+  { createdAt: "desc" },
+  { id: "asc" },
+] satisfies Prisma.BusinessExpenseOrderByWithRelationInput[];
+
+export async function listBusinessExpenses(input: BusinessExpenseListQuery) {
+  const expenses = await prisma.businessExpense.findMany({
+    where: buildBusinessExpenseListWhere(input),
+    include: businessExpenseInclude,
+    orderBy: expenseRegisterOrder,
+    take: 200,
+  });
+  return expenses.map(serializeBusinessExpense);
+}
+
+export async function getBusinessExpenseRegister(
+  input: BusinessExpenseListQuery & { requestedPage: string },
+) {
+  const where = buildBusinessExpenseListWhere(input);
+  const [amounts, withReceipts, categoryRows] = await Promise.all([
+    prisma.businessExpense.aggregate({
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    }),
+    prisma.businessExpense.count({
+      where: { AND: [where, { receiptPhotoId: { not: null } }] },
+    }),
+    prisma.businessExpense.groupBy({
+      by: ["category"],
+      where: { orgId: input.orgId },
+      orderBy: { category: "asc" },
+    }),
+  ]);
+  const pagination = financeRegisterPage(
+    input.requestedPage,
+    amounts._count._all,
+  );
   const expenses = await prisma.businessExpense.findMany({
     where,
     include: businessExpenseInclude,
-    orderBy: [{ expenseDate: "desc" }, { createdAt: "desc" }],
-    take: 200,
+    orderBy: expenseRegisterOrder,
+    skip: pagination.offset,
+    take: FINANCE_REGISTER_PAGE_SIZE,
   });
-
-  return expenses.map(serializeBusinessExpense);
+  return {
+    expenses: expenses.map(serializeBusinessExpense),
+    pagination,
+    categories: categoryRows.map((row) => row.category),
+    summary: {
+      totalCount: pagination.total,
+      total: Number(amounts._sum.amount ?? 0),
+      withReceipts,
+    },
+  };
 }
 
 export async function getBusinessExpense(orgId: string, expenseId: string) {

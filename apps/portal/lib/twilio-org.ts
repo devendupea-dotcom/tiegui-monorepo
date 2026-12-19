@@ -329,6 +329,7 @@ export async function validateTwilioOrgConfig(input: ValidateConfigInput): Promi
 export async function sendTwilioMessageWithConfig(input: {
   config: Pick<TwilioOrgRuntimeConfig, "twilioSubaccountSid" | "twilioAuthToken" | "messagingServiceSid">;
   toNumberE164: string;
+  fromNumberE164?: string;
   body: string;
   statusCallbackUrl?: string | null;
   requestTimeoutMs?: number;
@@ -372,6 +373,7 @@ export async function sendTwilioMessageWithConfig(input: {
         To: input.toNumberE164,
         Body: input.body,
         MessagingServiceSid: input.config.messagingServiceSid,
+        ...(input.fromNumberE164 ? { From: input.fromNumberE164 } : {}),
         ...(input.statusCallbackUrl ? { StatusCallback: input.statusCallbackUrl } : {}),
       }),
     ),
@@ -384,8 +386,10 @@ export async function sendTwilioMessageWithConfig(input: {
   const providerErrorMessage =
     response.errorMessage || readString(response.payload?.message) || (response.ok ? null : twilioErrorMessage(response.payload, response.status, "Twilio send failed"));
 
-  if (!response.ok) {
-    const providerAcceptedUnknown = Boolean(response.timedOut);
+  if (!response.ok || !providerMessageSid) {
+    // Losing the response is not proof Twilio rejected a POST.
+    const providerAcceptedUnknown = Boolean(response.timedOut) ||
+      response.status === 0 || response.status >= 500 || response.ok;
     const failure = classifySmsFailure({
       providerStatus: providerStatus || (response.timedOut ? "timeout" : "failed"),
       lifecycleStatus: "FAILED",
@@ -402,8 +406,8 @@ export async function sendTwilioMessageWithConfig(input: {
       requestTimedOut: Boolean(response.timedOut),
       providerAcceptedUnknown,
       failure,
-      error: response.timedOut
-        ? "Twilio send timed out before TieGui received confirmation. The SMS may have been accepted; refresh the thread or check Twilio before retrying."
+      error: providerAcceptedUnknown
+        ? "Twilio did not confirm the send. It may have been accepted; check Twilio before sending another text."
         : providerErrorMessage || "Twilio send failed.",
     };
   }

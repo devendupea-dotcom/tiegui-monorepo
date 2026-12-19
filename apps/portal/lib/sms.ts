@@ -1,3 +1,4 @@
+import { practiceWorkspace } from "@/lib/contractor-practice";
 import type { MessageStatus } from "@prisma/client";
 import { normalizeEnvValue } from "./env";
 import { prisma } from "@/lib/prisma";
@@ -26,12 +27,15 @@ type SendSmsInput = {
   fromNumberE164?: string | null;
   toNumberE164: string;
   body: string;
+  leadId?: string;
   compliance?: {
     audience?: SmsOutboundAudience;
     useCase?: SmsOutboundUseCase;
     leadId?: string | null;
     legacyLeadStatus?: string | null;
     requiresExplicitOptIn?: boolean;
+    allowCustomerInitiatedReply?: boolean;
+    replyToMessageSid?: string | null;
   };
 };
 
@@ -103,8 +107,14 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
 
   const messagingMode = await prisma.organization.findUnique({
     where: { id: input.orgId },
-    select: { package: true, messagingLaunchMode: true },
+    select: { package: true, messagingLaunchMode: true, licenseNumber:true, email:true },
   });
+  if (messagingMode?.licenseNumber === practiceWorkspace.licenseNumber && messagingMode.email === practiceWorkspace.email) {
+    return {
+      providerMessageSid:null, status:"FAILED", resolvedFromNumberE164:null,
+      suppressed:true, notice:"This sample account does not send real texts.",
+    };
+  }
   const packageEntitlements = getPackageEntitlements(messagingMode?.package);
 
   if (
@@ -166,6 +176,10 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     leadId: input.compliance?.leadId,
     legacyLeadStatus: input.compliance?.legacyLeadStatus,
     requiresExplicitOptIn: input.compliance?.requiresExplicitOptIn,
+    allowCustomerInitiatedReply: input.compliance?.allowCustomerInitiatedReply,
+    automatedReply: input.compliance?.replyToMessageSid
+      ? { messageSid: input.compliance.replyToMessageSid, fromNumberE164: resolvedFromNumberE164 }
+      : undefined,
   });
 
   if (!compliance.allowed) {
@@ -290,6 +304,22 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
 
   let providerResponse: Awaited<ReturnType<typeof sendTwilioMessageWithConfig>>;
   try {
+    const leadId = input.leadId ?? input.compliance?.leadId;
+    if (leadId && !await prisma.lead.findFirst({
+      where: { id: leadId, orgId: input.orgId },
+      select: { id: true },
+    })) {
+      await refundReservedSmsUsage({ orgId: input.orgId, periodStart, smsCostEstimateCents }).catch(() => undefined);
+      return {
+        providerMessageSid: null,
+        status: "FAILED",
+        resolvedFromNumberE164,
+        notice: "The lead is no longer available.",
+        suppressed: true,
+        compliance,
+      };
+    }
+
     providerResponse = await sendTwilioMessageWithConfig({
       config: {
         twilioSubaccountSid: twilioConfig.twilioSubaccountSid,
@@ -297,6 +327,7 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
         messagingServiceSid: twilioConfig.messagingServiceSid,
       },
       toNumberE164: normalizedToNumber,
+      fromNumberE164: input.compliance?.replyToMessageSid ? resolvedFromNumberE164 : undefined,
       body: input.body,
       statusCallbackUrl: (() => {
         const baseUrl = getConfiguredBaseUrl();

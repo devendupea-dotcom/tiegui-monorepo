@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import {
   AppApiError,
   assertCanMutateLeadJob,
+  assertCanReadLeadAttachment,
   assertOrgReadAccess,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
@@ -48,8 +49,8 @@ export async function GET(_: Request, props: RouteContext) {
     const actor = await requireAppApiActor();
     const estimate = await getScopedEstimateOrThrow(params.estimateId);
     assertOrgReadAccess(actor, estimate.orgId);
-
     const leadId = requireEstimateLeadId(estimate.leadId);
+    await assertCanReadLeadAttachment({ actor, orgId: estimate.orgId, leadId });
 
     const photos = await prisma.leadPhoto.findMany({
       where: {

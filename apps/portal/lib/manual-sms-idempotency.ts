@@ -3,7 +3,6 @@ import {
   buildScopedClientMutationIdempotencyKey,
   claimClientMutationReceipt,
   normalizeClientMutationIdempotencyKey,
-  releaseClientMutationReceipt,
   storeClientMutationReceiptResponse,
 } from "@/lib/client-mutation-receipts";
 
@@ -22,7 +21,7 @@ export const MANUAL_SMS_IN_FLIGHT_RESPONSE: ManualSmsApiResponse = {
   httpStatus: 409,
   body: {
     ok: false,
-    error: "Message send is already in progress. Refresh the thread in a moment.",
+    error: "This send is already in progress or could not be confirmed. Check the thread before starting a new text.",
   },
 };
 
@@ -96,23 +95,14 @@ export async function runIdempotentManualSmsMutation(input: {
     return MANUAL_SMS_IN_FLIGHT_RESPONSE;
   }
 
-  try {
-    const response = await input.run();
-    await client.$transaction((tx: Tx) =>
-      storeClientMutationReceiptResponse(tx, {
-        receiptId: claim.receiptId,
-        responseJson: serializeResponse(response),
-      }),
-    );
-    return response;
-  } catch (error) {
-    await client
-      .$transaction((tx: Tx) =>
-        releaseClientMutationReceipt(tx, {
-          receiptId: claim.receiptId,
-        }),
-      )
-      .catch(() => undefined);
-    throw error;
-  }
+  // A transport or database error can occur after the provider accepts an SMS.
+  // Never release this claim on an unexpected throw: a replay must not send twice.
+  const response = await input.run();
+  await client.$transaction((tx: Tx) =>
+    storeClientMutationReceiptResponse(tx, {
+      receiptId: claim.receiptId,
+      responseJson: serializeResponse(response),
+    }),
+  );
+  return response;
 }

@@ -16,19 +16,18 @@ export default async function ClientCalendarPage(
   }
 ) {
   const searchParams = await props.searchParams;
+  const requestedOrgId = getParam(searchParams?.orgId);
+  const quickLeadId = getParam(searchParams?.leadId);
+  const nextPath = "/app/calendar";
+  const scope = await resolveAppScope({ nextPath, requestedOrgId });
+  const viewer = await requireAppPageViewer({ nextPath, orgId: scope.orgId });
+
   try {
     const t = await getRequestTranslator();
-    const requestedOrgId = getParam(searchParams?.orgId);
-    const quickLeadId = getParam(searchParams?.leadId);
-    const scope = await resolveAppScope({
-      nextPath: "/app/calendar",
-      requestedOrgId,
-    });
-
     if (!scope.onboardingComplete) {
       return (
         <section className="card">
-          <h2>{t("calendar.title")}</h2>
+          <h1>{t("calendar.title")}</h1>
           <div className="portal-empty-state">
             <strong>{t("calendar.emptyTitle")}</strong>
             <p className="muted">{t("calendar.emptyBody")}</p>
@@ -47,11 +46,6 @@ export default async function ClientCalendarPage(
         </section>
       );
     }
-
-    const viewer = await requireAppPageViewer({
-      nextPath: "/app/calendar",
-      orgId: scope.orgId,
-    });
 
     const fallbackSettings: OrgCalendarSettings = {
       allowOverlaps: false,
@@ -112,6 +106,7 @@ export default async function ClientCalendarPage(
 
     return (
       <PremiumJobCalendar
+        key={scope.orgId}
         orgId={scope.orgId}
         orgName={scope.orgName}
         internalUser={viewer.internalUser}
@@ -153,7 +148,7 @@ export default async function ClientCalendarPage(
     const t = await getRequestTranslator();
     return (
       <section className="card">
-        <h2>{t("calendar.unavailableTitle")}</h2>
+        <h1>{t("calendar.unavailableTitle")}</h1>
         <p className="muted">{t("calendar.unavailableBody")}</p>
       </section>
     );

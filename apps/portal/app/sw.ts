@@ -2,6 +2,7 @@
 /// <reference types="@serwist/next/typings" />
 
 import { Serwist } from "serwist";
+import { isPublicBuildAsset, purgeLegacyPortalCaches } from "../lib/service-worker-cache-policy";
 
 declare global {
   interface ServiceWorkerGlobalScope {
@@ -11,21 +12,17 @@ declare global {
 
 declare const self: ServiceWorkerGlobalScope;
 
-// Only versioned build assets are shared across accounts on this device.
-const serwist = new Serwist({
-  precacheEntries: self.__SW_MANIFEST.filter((entry) => {
-    const url = new URL(typeof entry === "string" ? entry : entry.url, self.location.origin);
-    return url.origin === self.location.origin && url.pathname.startsWith("/_next/static/");
-  }),
-  skipWaiting: true,
-  clientsClaim: true,
+self.addEventListener("activate", (event) => {
+  event.waitUntil(purgeLegacyPortalCaches(self.caches));
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(Promise.all([
-    self.caches.delete("app-shell-v1"),
-    self.caches.delete("calendar-data-v1"),
-  ]));
+const serwist = new Serwist({
+  precacheEntries: self.__SW_MANIFEST.filter((entry) =>
+    isPublicBuildAsset(typeof entry === "string" ? entry : entry.url, self.location.origin),
+  ),
+  skipWaiting: true,
+  clientsClaim: true,
+  navigationPreload: false,
 });
 
 serwist.addEventListeners();

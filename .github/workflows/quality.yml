@@ -42,5 +42,9 @@ jobs:
       - name: Build web apps
         run: npm run build --workspaces --if-present
 
+      - name: Check mobile dependencies against the Expo SDK
+        working-directory: apps/mobile
+        run: npm exec -- expo install --check
+
       - name: Bundle iOS and Android
         run: npm run export:native --workspace=mobile -- --max-workers 2

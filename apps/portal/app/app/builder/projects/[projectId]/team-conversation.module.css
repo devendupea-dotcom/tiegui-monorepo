@@ -1,0 +1,47 @@
+.panel { display: grid; gap: 1rem; scroll-margin-top: 6rem; }
+.panel p { margin: 0.35rem 0 0; overflow-wrap: anywhere; }
+.next { border-block-start: 1px solid var(--border); padding-block-start: 0.85rem; }
+.thread { display: grid; gap: 1rem; padding: 0; margin: 0; list-style: none; }
+.message { display: grid; justify-items: start; min-width: 0; scroll-margin-top: 6rem; }
+.message[data-side="outgoing"] { justify-items: end; }
+.bubble {
+  box-sizing: border-box;
+  max-inline-size: min(86%, 38rem);
+  min-inline-size: 0;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 1.15rem 1.15rem 1.15rem 0.4rem;
+  background: var(--surface-2);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.message[data-side="outgoing"] .bubble {
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: 1.15rem 1.15rem 0.4rem 1.15rem;
+  background: color-mix(in srgb, var(--surface) 84%, #2484ed 16%);
+}
+.messageHeading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.1rem 0.7rem; }
+.messageHeading strong { font-size: 0.92rem; color: var(--text); }
+.messageHeading time, .receipts { font-size: 0.78rem; color: var(--text-muted); }
+.bubble blockquote {
+  margin: 0.45rem 0 0;
+  padding: 0.22rem 0 0.22rem 0.55rem;
+  border-inline-start: 2px solid var(--text-muted);
+  font-size: 0.8rem;
+}
+.bubble blockquote p { margin-block-start: 0.1rem; }
+.body { white-space: pre-wrap; }
+.receipts { padding: 0; margin: 0.3rem 0 0; list-style: none; overflow-wrap: anywhere; }
+.history, .actions { display: flex; align-items: start; flex-wrap: wrap; gap: 0.35rem; }
+.actions { margin-block-start: 0.25rem; max-width: 100%; }
+.actions:has(details[open]) { width: 100%; }
+.actions details[open] { flex: 1 0 100%; min-width: 0; }
+.actions summary { list-style: none; cursor: pointer; }
+.actions summary::-webkit-details-marker { display: none; }
+.actions button, .actions summary, .form button { min-height: 44px; }
+.form { display: grid; gap: 0.5rem; justify-items: start; margin-block: 0.35rem; min-width: 0; }
+.form label { display: grid; gap: 0.35rem; width: 100%; min-width: 0; }
+.form textarea { box-sizing: border-box; width: 100%; min-height: 68px; font-size: 1rem; }
+@media (max-width: 480px) {
+  .bubble { max-inline-size: 92%; }
+}

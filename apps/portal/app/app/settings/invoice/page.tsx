@@ -1,3 +1,4 @@
+import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestTranslator } from "@/lib/i18n";
@@ -275,7 +276,7 @@ export default async function InvoiceTemplateSettingsPage(
             <Link className="table-link" href={settingsPath}>
               {t("invoiceTemplateSettings.page.back")}
             </Link>
-            <h2>{t("invoiceTemplateSettings.page.title")}</h2>
+            <h1>{t("invoiceTemplateSettings.page.title")}</h1>
             <p className="muted">
               {t("invoiceTemplateSettings.page.description")}
             </p>
@@ -283,6 +284,10 @@ export default async function InvoiceTemplateSettingsPage(
         </div>
       </div>
 
+      <section className="card contract-settings-callout">
+        <div><p className="contract-eyebrow">AGREEMENTS &amp; ACCEPTANCE</p><h2>Contracts that travel with your invoice.</h2><p className="muted">Save your wording or a PDF, attach it to an invoice, and let customers sign online.</p></div>
+        <Link className="btn primary" href={withOrgQuery("/app/settings/contracts",scope.orgId,scope.internalUser)}>Open contract library</Link>
+      </section>
       <InvoiceTemplateSettings
         orgId={organization.id}
         canManage={canManage}
@@ -436,9 +441,9 @@ export default async function InvoiceTemplateSettingsPage(
           </label>
 
           <div className="quick-links">
-            <button className="btn primary" type="submit" disabled={!canManage}>
+            <PendingSubmitButton disabled={!canManage}>
               {t("invoiceTemplateSettings.collections.save")}
-            </button>
+            </PendingSubmitButton>
             <Link className="btn secondary" href={invoiceSettingsPath}>
               {t("invoiceTemplateSettings.collections.reset")}
             </Link>

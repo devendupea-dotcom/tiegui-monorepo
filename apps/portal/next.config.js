@@ -45,6 +45,7 @@ function isKnownServerInstrumentationWarning(warning) {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
   async headers() {
     const isProduction = process.env.NODE_ENV === "production";
     const privateHeaders = [
@@ -69,6 +70,17 @@ const nextConfig = {
       ].map(
         (segment) => ({ source: `/${segment}/:path*`, headers: privateHeaders }),
       ),
+      // Only the dedicated, same-origin text reader needs WebAssembly.
+      {
+        source: "/scan/reader.js",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value:
+              "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+          },
+        ],
+      },
     ];
   },
   webpack(config, { isServer }) {

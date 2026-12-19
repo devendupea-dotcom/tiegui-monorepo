@@ -21,14 +21,12 @@ export async function POST(_: Request, props: RouteContext) {
       estimate,
     });
   } catch (error) {
-    await capturePortalError(error, {
-      route: "POST /api/estimate-share/[token]/view",
-    });
-
-    if (error instanceof AppApiError) {
+    if (error instanceof AppApiError && error.status >= 400 && error.status < 500) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    return NextResponse.json({ ok: false, error: "Failed to record estimate view." }, { status: 500 });
+    const message = "Failed to record estimate view.";
+    await capturePortalError(new Error(message), { route: "POST /api/estimate-share/[token]/view" });
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

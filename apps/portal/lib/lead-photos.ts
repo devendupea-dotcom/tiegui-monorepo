@@ -1,6 +1,6 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   GetObjectCommand,
   HeadObjectCommand,
@@ -64,8 +64,11 @@ export async function prepareLeadPhoto(input: {
   actorId: string;
   fallbackFileName?: string;
   verifyStoredPhoto?: boolean;
+  photoDb?: Pick<Prisma.TransactionClient, "photo">;
+  storageRetryKey?: string;
 }): Promise<Prisma.LeadPhotoUncheckedCreateInput> {
   const fallbackFileName = input.fallbackFileName || "job-photo";
+  const photoDb = input.photoDb ?? prisma;
   const contentType = input.req.headers.get("content-type") || "";
   let file: File | null = null;
   let photoId: string | null = null;
@@ -95,7 +98,7 @@ export async function prepareLeadPhoto(input: {
   }
 
   if (photoId) {
-    const photo = await prisma.photo.findUnique({
+    const photo = await photoDb.photo.findUnique({
       where: { id: photoId },
       select: {
         id: true,
@@ -187,7 +190,13 @@ export async function prepareLeadPhoto(input: {
   }
 
   const { r2, bucket } = requireR2();
-  const key = `${input.orgId}/${toUtcDatePrefix()}/${randomUUID()}.${ext}`;
+  // A retry uses the same scoped object if the storage write outlives a DB rollback.
+  const retryHash = input.storageRetryKey
+    ? createHash("sha256").update(input.storageRetryKey).digest("hex")
+    : null;
+  const key = retryHash
+    ? `${input.orgId}/job-photo-retry/${retryHash}.${ext}`
+    : `${input.orgId}/${toUtcDatePrefix()}/${randomUUID()}.${ext}`;
 
   await r2.send(
     new PutObjectCommand({
@@ -196,9 +205,10 @@ export async function prepareLeadPhoto(input: {
       Body: Buffer.from(await file.arrayBuffer()),
       ContentType: file.type,
     }),
+    retryHash ? { abortSignal: AbortSignal.timeout(12_000) } : undefined,
   );
 
-  const stored = await prisma.photo.create({
+  const stored = await photoDb.photo.create({
     data: {
       orgId: input.orgId,
       key,

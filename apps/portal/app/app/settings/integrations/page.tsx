@@ -821,7 +821,7 @@ export default async function IntegrationsSettingsPage(
   return (
     <>
       <section className="card">
-        <h2>{copy.page.title}</h2>
+        <h1>{copy.page.title}</h1>
         <p className="muted">{copy.page.subtitle(organization.name)}</p>
         <div className="quick-links" style={{ marginTop: 12 }}>
           <Link className="btn secondary" href={withOrgQuery("/app/settings", scope.orgId, scope.internalUser)}>

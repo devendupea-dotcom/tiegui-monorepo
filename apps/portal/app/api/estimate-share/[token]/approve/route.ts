@@ -31,14 +31,12 @@ export async function POST(req: Request, props: RouteContext) {
       estimate,
     });
   } catch (error) {
-    await capturePortalError(error, {
-      route: "POST /api/estimate-share/[token]/approve",
-    });
-
-    if (error instanceof AppApiError) {
+    if (error instanceof AppApiError && error.status >= 400 && error.status < 500) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    return NextResponse.json({ ok: false, error: "Failed to approve estimate." }, { status: 500 });
+    const message = "Failed to approve estimate.";
+    await capturePortalError(new Error(message), { route: "POST /api/estimate-share/[token]/approve" });
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

@@ -190,6 +190,7 @@ async function sendAutomationMessage({
     fromNumberE164: organization.smsFromNumberE164,
     toNumberE164,
     body: compliantBody,
+    leadId,
   });
   if (smsResult.suppressed) {
     return;
@@ -806,6 +807,7 @@ export async function queueMissedCallIntroForQuietHours({
     sendAfterAt,
   });
 
+  if (!queued) return { queued: false as const, reason: "lead_missing" };
   return { queued: true as const, queueId: queued.id, created: queued.created };
 }
 

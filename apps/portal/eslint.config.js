@@ -7,6 +7,7 @@ export default [
   ...nextJsConfig,
   globalIgnores([
     "public/sw.js",
+    "public/scan/engine/**",
     ".turbo/**",
     ".vercel/**",
     "node_modules.old/**",

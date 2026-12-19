@@ -1,3 +1,4 @@
+import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -141,8 +142,8 @@ export default async function BrandingSettingsPage(
           <Link className="table-link" href={settingsPath}>
             ← Back to Settings
           </Link>
-          <h2>Branding & Invoices</h2>
-          <p className="muted">These details appear on invoice PDFs so they look like your own system.</p>
+          <h1>Branding &amp; invoices</h1>
+          <p className="muted">Your logo and business details, on every invoice.</p>
         </div>
       </div>
 
@@ -150,7 +151,7 @@ export default async function BrandingSettingsPage(
         <article>
           <h2 style={{ marginTop: 0 }}>Logo</h2>
           <p className="muted">Optional. Recommended size: a wide logo, under 2MB.</p>
-          <p className="form-status">If object storage is unavailable, uploads fall back to secure inline storage.</p>
+          <p className="muted">Upload your logo, review the preview, then save.</p>
           <OrgLogoUploader orgId={org.id} />
         </article>
 
@@ -200,7 +201,7 @@ export default async function BrandingSettingsPage(
             <div className="grid two-col">
               <label>
                 Email
-                <input name="email" defaultValue={org.email || ""} maxLength={120} />
+                <input type="email" name="email" defaultValue={org.email || ""} maxLength={120} />
               </label>
               <label>
                 Website
@@ -238,9 +239,7 @@ export default async function BrandingSettingsPage(
               />
             </label>
 
-            <button className="btn primary" type="submit">
-              Save Branding
-            </button>
+            <PendingSubmitButton>Save branding</PendingSubmitButton>
           </form>
 
           <BrandingSaveStatus

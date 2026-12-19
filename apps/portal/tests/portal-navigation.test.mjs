@@ -47,3 +47,14 @@ test("internal preview does not turn on builder-only navigation globally", () =>
   assert.equal(hrefs.includes("/app/builder"), false);
   assert.ok(hrefs.includes("/app/dispatch"));
 });
+
+test("Endeavor hides the Customers directory without changing other workspace links", () => {
+  for (const internalUser of [true, false]) {
+    const scope = { internalUser, portalVertical: "HOMEBUILDER", endeavorOrgId: "endeavor" };
+    const other = hrefsFor({ ...scope, orgId: "other" });
+    assert.ok(other.includes("/app/customers"));
+    assert.deepEqual(hrefsFor({ ...scope, orgId: "endeavor" }), other.filter((href) => href !== "/app/customers"));
+    assert.deepEqual(hrefsFor({ ...scope, orgId: null }), other);
+    assert.deepEqual(hrefsFor({ ...scope, orgId: null, endeavorOrgId: null }), other);
+  }
+});

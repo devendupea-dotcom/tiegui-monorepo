@@ -1,12 +1,16 @@
 "use client";
 
-import Image from "next/image";
+import WorkspaceBrandLink from "./_components/workspace-brand-link";
+import type { EndeavorPortalBrand } from "@/lib/endeavor-portal";
 import Link from "next/link";
 import type { CalendarAccessRole } from "@prisma/client";
-import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { trapDialogFocus } from "@/lib/dialog-focus";
 import ClientPortalNav from "./client-portal-nav";
+import LocaleToggle from "./locale-toggle";
 import LogoutButton from "./logout-button";
+import WorkspaceLink from "./_components/workspace-link";
 
 type MobilePortalMenuProps = {
   calendarAccessRole: CalendarAccessRole;
@@ -15,6 +19,9 @@ type MobilePortalMenuProps = {
   email?: string | null;
   internalUser?: boolean;
   portalVertical?: string | null;
+  endeavorBrand?: EndeavorPortalBrand | null;
+  endeavorOrgId: string | null;
+  previewBrand?: (EndeavorPortalBrand & { orgId: string }) | null;
 };
 
 export default function MobilePortalMenu({
@@ -24,11 +31,17 @@ export default function MobilePortalMenu({
   email,
   internalUser = false,
   portalVertical,
+  endeavorBrand,
+  endeavorOrgId,
+  previewBrand,
 }: MobilePortalMenuProps) {
   const t = useTranslations("portalLayout");
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  const brandTitle = internalUser ? t("internalBrandTitle") : t("brandTitle");
+  const brandTitle = t(internalUser ? "internalBrandTitle" : "brandTitle");
   const brandSubtitle = internalUser
     ? t("internalBrandSubtitle")
     : t("brandSubtitle");
@@ -40,19 +53,26 @@ export default function MobilePortalMenu({
     : t("workspaceSettings");
 
   useEffect(() => {
-    if (!open) return;
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setOpen(false);
-    }
-
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    dialog.showModal();
+    closeButtonRef.current?.focus();
+    const mobileLayout = window.matchMedia("(max-width: 980px)");
+    const closeOnDesktop = () => {
+      if (!mobileLayout.matches) setOpen(false);
+    };
+    mobileLayout.addEventListener("change", closeOnDesktop);
     document.body.classList.add("mobile-portal-menu-open");
-    window.addEventListener("keydown", onKeyDown);
     return () => {
+      mobileLayout.removeEventListener("change", closeOnDesktop);
+      dialog.close();
       document.body.classList.remove("mobile-portal-menu-open");
-      window.removeEventListener("keydown", onKeyDown);
+      if (previousFocus?.isConnected)
+        previousFocus.focus({ preventScroll: true });
     };
   }, [open]);
 
@@ -70,61 +90,60 @@ export default function MobilePortalMenu({
           <span />
           <span />
         </button>
-        <Link className="mobile-portal-brand-link" href="/app" prefetch={false}>
-          <span className="mobile-portal-brand-mark">
-            <Image
-              src="/tiegui-mark.png"
-              alt="TieGui"
-              width={32}
-              height={32}
-              className="portal-brand-image"
-              priority
-            />
-          </span>
-          <span className="mobile-portal-brand-text">
-            <strong>{brandTitle}</strong>
-            <span>{brandSubtitle}</span>
-          </span>
-        </Link>
+        <WorkspaceBrandLink compact defaultOrgId={defaultOrgId} staffBrand={endeavorBrand} preview={previewBrand} title={brandTitle} />
+        {endeavorBrand && <LocaleToggle fullNames />}
       </header>
 
       {open ? (
-        <div className="mobile-portal-drawer" role="dialog" aria-modal="true">
+        <dialog
+          ref={dialogRef}
+          className="mobile-portal-drawer"
+          onKeyDown={(event) => {
+            trapDialogFocus(event);
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(false);
+            }
+          }}
+          aria-label={t("openNavigation")}
+          onCancel={() => setOpen(false)}
+          style={{
+            margin: 0,
+            padding: 0,
+            border: 0,
+            width: "100%",
+            height: "100%",
+            maxWidth: "none",
+            maxHeight: "none",
+            background: "transparent",
+            color: "inherit",
+          }}
+        >
           <button
             type="button"
             className="mobile-portal-drawer-backdrop"
+            tabIndex={-1}
             aria-label={t("closeNavigation")}
             onClick={() => setOpen(false)}
           />
           <aside className="mobile-portal-drawer-card">
             <div className="mobile-portal-drawer-head">
               <div className="portal-brand">
-                <Link
-                  className="portal-brand-link"
-                  href="/app"
-                  prefetch={false}
+                <WorkspaceBrandLink
+                  defaultOrgId={defaultOrgId}
+                  staffBrand={endeavorBrand}
+                  preview={previewBrand}
+                  title={brandTitle}
+                  subtitle={brandSubtitle}
+                  description={brandDescription}
                   onClick={() => setOpen(false)}
-                >
-                  <span className="portal-brand-mark">
-                    <Image
-                      src="/tiegui-mark.png"
-                      alt="TieGui"
-                      width={44}
-                      height={44}
-                      className="portal-brand-image"
-                      priority
-                    />
-                  </span>
-                  <span className="portal-brand-text">
-                    <strong>{brandTitle}</strong>
-                    <span>{brandSubtitle}</span>
-                  </span>
-                </Link>
-                <p className="portal-brand-sub">{brandDescription}</p>
+                />
               </div>
               <button
                 type="button"
                 className="mobile-portal-close-btn"
+                ref={closeButtonRef}
                 aria-label={t("closeNavigation")}
                 onClick={() => setOpen(false)}
               >
@@ -134,17 +153,21 @@ export default function MobilePortalMenu({
               </button>
             </div>
 
-            <div onClick={(event) => {
-              const target = event.target;
-              if (target instanceof Element && target.closest("a")) {
-                setOpen(false);
-              }
-            }}>
+            <div
+              onClick={(event) => {
+                const target = event.target;
+                if (target instanceof Element && target.closest("a")) {
+                  setOpen(false);
+                }
+              }}
+            >
               <ClientPortalNav
                 calendarAccessRole={calendarAccessRole}
                 defaultOrgId={defaultOrgId}
                 internalUser={internalUser}
                 portalVertical={portalVertical}
+                endeavorWorkspace={Boolean(endeavorBrand)}
+                endeavorOrgId={endeavorOrgId}
               />
             </div>
 
@@ -169,18 +192,19 @@ export default function MobilePortalMenu({
             ) : null}
 
             <section className="portal-profile">
-              <Link
+              <WorkspaceLink
                 className="portal-side-link"
                 href="/app/settings"
+                defaultOrgId={defaultOrgId}
                 prefetch={false}
                 onClick={() => setOpen(false)}
               >
                 {workspaceSettingsLabel}
-              </Link>
-              <LogoutButton />
+              </WorkspaceLink>
+              <LogoutButton label={locale === "es" ? "Cerrar sesión" : "Log Out"} returnTo={endeavorBrand ? "/login?workspace=endeavor" : undefined} />
             </section>
           </aside>
-        </div>
+        </dialog>
       ) : null}
     </>
   );

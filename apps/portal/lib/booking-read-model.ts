@@ -142,9 +142,14 @@ export function deriveLeadBookingProjection<TEvent extends BookingEventLike>(inp
 export function deriveJobBookingProjection<TEvent extends JobBookingEventLike>(input: {
   events: TEvent[];
   timeZone?: string | null;
+  now?: Date;
 }): JobBookingProjection<TEvent> {
-  const activeBookingEvent = selectActiveBookingEvent(input.events);
-  const primaryBookingEvent = selectPrimaryBookingEvent(input.events);
+  const now = input.now ?? new Date();
+  const upcomingJob = selectActiveBookingEvent(input.events.filter(
+    (event) => event.type === "JOB" && (event.endAt || event.startAt) >= now,
+  ));
+  const activeBookingEvent = upcomingJob || selectActiveBookingEvent(input.events);
+  const primaryBookingEvent = upcomingJob || selectPrimaryBookingEvent(input.events, now);
   const scheduleEvent = activeBookingEvent || primaryBookingEvent;
   const timeZone = ensureTimeZone(input.timeZone || DEFAULT_CALENDAR_TIMEZONE);
   const scheduledDateKey = scheduleEvent ? zonedDateString(scheduleEvent.startAt, timeZone) : null;

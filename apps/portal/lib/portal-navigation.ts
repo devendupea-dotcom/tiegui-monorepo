@@ -6,6 +6,7 @@ export type PortalNavLinkId =
   | "today"
   | "inbox"
   | "jobs"
+  | "customers"
   | "calendar"
   | "builder"
   | "estimates"
@@ -53,6 +54,11 @@ export const portalNavSections: PortalNavSection[] = [
         href: "/app/jobs",
         labelKey: "jobs",
         builderLabelKey: "buyers",
+      },
+      {
+        id: "customers",
+        href: "/app/customers",
+        labelKey: "customers",
       },
       {
         id: "calendar",
@@ -147,14 +153,31 @@ export function isBuilderWorkspace(input: {
 export function resolvePortalNavSections(input: {
   internalUser: boolean;
   portalVertical?: string | null;
+  endeavorWorkspace?: boolean;
+  endeavorOrgId?: string | null;
+  orgId?: string | null;
 }): PortalNavSection[] {
   const builderWorkspace = isBuilderWorkspace(input);
+  if (builderWorkspace && input.endeavorWorkspace) {
+    return [{
+      id: "command",
+      labelKey: "workspaceSection",
+      links: [
+        { id: "builder", href: "/app/builder", labelKey: "endeavorProjects" },
+        { id: "jobs", href: "/app/jobs", labelKey: "endeavorInquiries" },
+        { id: "calendar", href: "/app/calendar", labelKey: "endeavorSchedule" },
+      ],
+    }];
+  }
 
+  const showCustomers = !input.endeavorOrgId || input.orgId !== input.endeavorOrgId;
   return portalNavSections
     .filter((section) => !section.internalOnly || input.internalUser)
     .map((section) => ({
       ...section,
-      links: section.links.filter((link) => builderWorkspace || !link.builderOnly),
+      links: section.links.filter((link) =>
+        (builderWorkspace || !link.builderOnly) && (showCustomers || link.id !== "customers"),
+      ),
     }))
     .filter((section) => section.links.length > 0);
 }

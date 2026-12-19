@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
   AppApiError,
-  assertOrgWriteAccess,
+  assertOperationalJobAccess,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
 import { capturePortalError } from "@/lib/telemetry";
@@ -49,7 +49,7 @@ export async function POST(req: Request, props: RouteContext) {
   try {
     const actor = await requireAppApiActor();
     const scoped = await getScopedJobOrThrow(params.jobId);
-    assertOrgWriteAccess(actor, scoped.orgId);
+    await assertOperationalJobAccess({ actor, orgId: scoped.orgId, jobId: scoped.id, write: true });
 
     const payload = (await req.json().catch(() => null)) as Payload | null;
     const job = await createJobCostingMaterial({

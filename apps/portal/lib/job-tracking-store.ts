@@ -343,6 +343,17 @@ function mapJobEventToTimelineItem(input: {
   }
 
   if (input.event.eventType === "STATUS_CHANGED") {
+    const visitAction = recordString(metadata, "visitAction");
+    if (visitAction === "start-visit" || visitAction === "finish-visit") {
+      return {
+        id: input.event.id,
+        kind: "job_event",
+        title: visitAction === "start-visit" ? "Visit started" : "Visit finished",
+        detail: null,
+        occurredAt: input.event.createdAt.toISOString(),
+      };
+    }
+
     const nextStatus =
       typeof input.event.toValue === "string" &&
       isDispatchStatusValue(input.event.toValue)

@@ -1,21 +1,15 @@
+import TieGuiBrand from "@/components/tiegui-brand";
 import Link from "next/link";
 import { NextIntlClientProvider } from "next-intl";
 import { getGoogleSyncAlertState } from "@/lib/integrations/google-sync";
 import { checkRequiredTables } from "@/lib/internal-health";
 import { getRequestI18nContext } from "@/lib/i18n";
 import { requireInternalUser } from "@/lib/session";
+import HqNav from "./hq-nav";
 import WorkspacePreferences from "../app/workspace-preferences";
-import LogoutButton from "../app/logout-button";
+import styles from "./hq.module.css";
 import PortalActionFeedback from "../_components/portal-action-feedback";
-
-const links = [
-  { href: "/hq", label: "Today" },
-  { href: "/hq/inbox", label: "Inbox" },
-  { href: "/hq/messaging", label: "SMS Trust" },
-  { href: "/hq/calendar", label: "Calendar" },
-  { href: "/hq/businesses", label: "Companies" },
-  { href: "/hq/integrations/google/health", label: "Google Sync" },
-];
+import WorkspaceScrollFade from "../_components/workspace-scroll-fade";
 
 export default async function HqLayout({
   children,
@@ -62,33 +56,29 @@ export default async function HqLayout({
 
   return (
     <NextIntlClientProvider locale={locale} messages={messages}>
-      <main className="page">
+      <main className={`page ${styles.shell}`} id="hq-workspace-content" data-workspace-appearance>
+        <WorkspaceScrollFade rootId="hq-workspace-content" />
+        <a className={styles.skipLink} href="#hq-main">Skip to page content</a>
         <PortalActionFeedback />
-        <header className="card hq-header">
-          <div className="hq-header-top">
-            <div>
-              <h1>TieGui HQ</h1>
-              <p className="muted">
-                Admin workspace for account operations, client workspaces,
-                messaging safety, and integrations.
-              </p>
-            </div>
-            <div className="hq-header-actions">
-              <WorkspacePreferences userId={user.id ?? user.email ?? ""} />
-              <Link className="btn secondary" href="/app">
-                Open Workspace Preview
-              </Link>
-              <LogoutButton />
+        <header className={styles.header} data-workspace-no-fade>
+          <div className={styles.bar}>
+            <div className={styles.brand}><TieGuiBrand compact /><span>HQ</span></div>
+            <div className={styles.actions}>
+              <WorkspacePreferences accountId={user.id} />
+              <a className={styles.action} href="/api/auth/signout?callbackUrl=%2Flogin">Sign out</a>
             </div>
           </div>
-          <nav className="hq-nav" aria-label="HQ navigation">
-            {links.map((link) => (
-              <Link key={link.href} href={link.href} className="hq-nav-link">
-                {link.label}
-              </Link>
-            ))}
-          </nav>
+          <HqNav />
+          <details className={styles.tools}>
+            <summary>More tools</summary>
+            <div className={styles.actions}>
+              <a className={styles.action} href="/contractor-demo">Contractor account · Demo</a>
+              <a className={styles.action} href="/hq/messaging">Texting settings</a>
+              <a className={styles.action} href="/hq/integrations/google/health">Google Calendar connection</a>
+            </div>
+          </details>
         </header>
+        <div className={styles.content} id="hq-main" tabIndex={-1}>{children}</div>
         {!dbTables ? (
           <section className="card tone-panel danger">
             <p className="muted" style={{ margin: 0 }}>
@@ -139,7 +129,6 @@ export default async function HqLayout({
             </div>
           </section>
         ) : null}
-        {children}
       </main>
     </NextIntlClientProvider>
   );

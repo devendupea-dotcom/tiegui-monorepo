@@ -109,7 +109,7 @@ async function handleCronIntake(req: Request) {
         direction: "INBOUND",
         status: "MISSED",
         startedAt: { gte: since },
-        leadId: { not: null },
+        lead: { is: { deletedAt: null } },
         org: {
           missedCallAutoReplyOn: true,
           OR: [{ smsFromNumberE164: { not: null } }, { twilioConfig: { isNot: null } }],

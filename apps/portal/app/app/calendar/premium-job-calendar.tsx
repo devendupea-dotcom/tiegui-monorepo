@@ -10,13 +10,14 @@ import {
   isSameDay,
   isSameMonth,
   parseISO,
+  startOfMonth,
   startOfWeek,
   subDays,
   subMonths,
 } from "date-fns";
 import { formatInTimeZone, toZonedTime } from "date-fns-tz";
 import type { CalendarAccessRole, Role } from "@prisma/client";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type enMessages from "@/messages/en.json";
 import {
   clampSlotMinutes,
@@ -24,6 +25,7 @@ import {
   getMonthGridDays,
   getVisibleRange,
   minutesToHHmm,
+  parseCalendarFormTimes,
   toUtcFromLocalDateTime,
   zonedDateTimeLabel,
   zonedTimeString,
@@ -103,7 +105,7 @@ type DragCreateState = {
 
 type ResizeState = {
   eventId: string;
-  dayKey: string;
+  pointerId: number;
   startY: number;
   initialDuration: number;
 };
@@ -182,18 +184,6 @@ function toDateOnlyKey(date: Date): string {
 
 function fromUtcIsoToLocalInput(value: string, timeZone: string): string {
   return formatInTimeZone(new Date(value), timeZone, "yyyy-MM-dd'T'HH:mm");
-}
-
-function toUtcIsoFromLocalInput(value: string, timeZone: string): string {
-  const [datePart, timePart] = value.split("T");
-  if (!datePart || !timePart) {
-    return new Date().toISOString();
-  }
-  return toUtcFromLocalDateTime({
-    date: datePart,
-    time: timePart,
-    timeZone,
-  }).toISOString();
 }
 
 function localMinutes(isoUtc: string, timeZone: string): number {
@@ -305,6 +295,7 @@ export default function PremiumJobCalendar({
   workers: Worker[];
 }) {
   const t = useTranslations("calendar");
+  const locale = useLocale();
   const buttonT = useTranslations("buttons");
   const statusT = useTranslations("status");
   const router = useRouter();
@@ -322,9 +313,16 @@ export default function PremiumJobCalendar({
     workers.length > 0 ? workers.map((worker) => worker.id) : [],
   );
   const [dragCreate, setDragCreate] = useState<DragCreateState | null>(null);
+  const [resizePreview, setResizePreview] = useState<number | null>(null);
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
   const [eventForm, setEventForm] = useState<EventFormState | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const eventSubmitPending = useRef(false);
+  const assignableWorkers = useMemo(() => workers.filter((worker) => (
+    worker.calendarAccessRole !== "READ_ONLY" &&
+    (internalUser || currentUserCalendarRole !== "WORKER" || worker.id === currentUserId)
+  )), [currentUserCalendarRole, currentUserId, internalUser, workers]);
   const [dayPanelDate, setDayPanelDate] = useState<Date | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [slotAction, setSlotAction] = useState<SlotActionState | null>(null);
@@ -332,6 +330,7 @@ export default function PremiumJobCalendar({
     format(new Date(), "yyyy-MM"),
   );
   const [isMobile, setIsMobile] = useState(false);
+  const [showMobileTimeline, setShowMobileTimeline] = useState(false);
   const [mobileExpandedDayKey, setMobileExpandedDayKey] = useState<string>(
     toDateOnlyKey(new Date()),
   );
@@ -363,9 +362,6 @@ export default function PremiumJobCalendar({
   const quickActionHandledRef = useRef<string | null>(null);
   const firstColumnWrapRef = useRef<HTMLDivElement | null>(null);
   const firstDayColumnRef = useRef<HTMLDivElement | null>(null);
-  const mobileDayPillRefs = useRef<Record<string, HTMLButtonElement | null>>(
-    {},
-  );
   const [timeAxisOffset, setTimeAxisOffset] = useState(0);
 
   useEffect(() => {
@@ -388,49 +384,67 @@ export default function PremiumJobCalendar({
     currentUserCalendarRole === "WORKER";
 
   const weekStartsOn = clampWeekStartsOn(defaultSettings.weekStartsOn);
+  const fetchDateKey = toDateOnlyKey(
+    view === "month" ? startOfMonth(focusDate) : focusDate,
+  );
+  const eventsRequest = useRef(0);
   const visibleRange = useMemo(
     () => getVisibleRange({ view, date: focusDate, weekStartsOn }),
     [focusDate, view, weekStartsOn],
   );
 
-  const fetchEvents = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({
-        orgId,
-        view,
-        date: toDateOnlyKey(focusDate),
-      });
+  const fetchEvents = useCallback(
+    async (signal: AbortSignal) => {
+      const request = ++eventsRequest.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({
+          orgId,
+          view,
+          date: fetchDateKey,
+        });
 
-      if (selectedWorkerIds.length > 0) {
-        params.set("workerIds", selectedWorkerIds.join(","));
+        if (selectedWorkerIds.length > 0) {
+          params.set("workerIds", selectedWorkerIds.join(","));
+        }
+
+        const response = await fetch(
+          `/api/calendar/events?${params.toString()}`,
+          { signal },
+        );
+        const payload = (await response.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+          events?: CalendarEvent[];
+        } | null;
+
+        if (signal.aborted || request !== eventsRequest.current) return;
+        if (!response.ok || !payload?.ok) {
+          setError(payload?.error || t("loadEventsError"));
+          return;
+        }
+
+        setEvents(payload.events || []);
+      } catch (fetchError) {
+        if (signal.aborted || request !== eventsRequest.current) return;
+        setError(
+          fetchError instanceof Error
+            ? fetchError.message
+            : t("loadEventsError"),
+        );
+      } finally {
+        if (!signal.aborted && request === eventsRequest.current)
+          setLoading(false);
       }
-
-      const response = await fetch(`/api/calendar/events?${params.toString()}`);
-      const payload = (await response.json().catch(() => null)) as {
-        ok?: boolean;
-        error?: string;
-        events?: CalendarEvent[];
-      } | null;
-
-      if (!response.ok || !payload?.ok) {
-        setError(payload?.error || t("loadEventsError"));
-        return;
-      }
-
-      setEvents(payload.events || []);
-    } catch (fetchError) {
-      setError(
-        fetchError instanceof Error ? fetchError.message : t("loadEventsError"),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [focusDate, orgId, selectedWorkerIds, t, view]);
+    },
+    [fetchDateKey, orgId, selectedWorkerIds, t, view],
+  );
 
   useEffect(() => {
-    void fetchEvents();
+    const controller = new AbortController();
+    void fetchEvents(controller.signal);
+    return () => controller.abort();
   }, [fetchEvents]);
 
   const saveResizedEvent = useCallback(
@@ -472,15 +486,20 @@ export default function PremiumJobCalendar({
           orgId,
           endAt: nextEndAt,
         }),
-      });
-      const payload = (await response.json().catch(() => null)) as {
+      }).catch(() => null);
+      const payload = (await response?.json().catch(() => null)) as {
         ok?: boolean;
         error?: string;
         suggestedSlots?: string[];
         event?: CalendarEvent;
       } | null;
+      if (!response?.ok || !payload?.ok || !payload.event) {
+        setEvents((current) =>
+          current.map((item) => item.id === target.id && item.localPending && item.endAt === nextEndAt ? target : item),
+        );
+      }
       if (
-        response.status === 409 &&
+        response?.status === 409 &&
         payload?.suggestedSlots &&
         payload.suggestedSlots.length > 0
       ) {
@@ -489,15 +508,10 @@ export default function PremiumJobCalendar({
           suggestedSlots: payload.suggestedSlots,
           durationMinutes: nextDuration,
         });
-        setEvents((current) =>
-          current.map((item) =>
-            item.id === target.id ? { ...item, localPending: false } : item,
-          ),
-        );
         return;
       }
 
-      if (!response.ok || !payload?.ok || !payload.event) {
+      if (!response?.ok || !payload?.ok || !payload.event) {
         setError(payload?.error || t("saveRetryError"));
         setFailedMutation({
           kind: "resize",
@@ -522,58 +536,36 @@ export default function PremiumJobCalendar({
 
   useEffect(() => {
     if (resizeState === null) return;
-    const activeResize = resizeState;
+    const { pointerId, startY, initialDuration, eventId } = resizeState;
 
-    function onPointerMove(event: PointerEvent) {
-      const deltaY = event.clientY - activeResize.startY;
-      const slotDelta = Math.round(deltaY / SLOT_ROW_HEIGHT);
-      const nextDuration = Math.max(
-        slotMinutes,
-        activeResize.initialDuration + slotDelta * slotMinutes,
-      );
-      setEvents((current) =>
-        current.map((item) =>
-          item.id === activeResize.eventId
-            ? {
-                ...item,
-                durationMinutes: nextDuration,
-                endAt: addMinutes(
-                  new Date(item.startAt),
-                  nextDuration,
-                ).toISOString(),
-              }
-            : item,
-        ),
-      );
+    function durationAt(clientY: number) {
+      const slots = Math.round((clientY - startY) / SLOT_ROW_HEIGHT);
+      return slots === 0 ? initialDuration : Math.max(slotMinutes, initialDuration + slots * slotMinutes);
     }
 
-    async function onPointerUp() {
-      const target = events.find(
-        (eventItem) => eventItem.id === activeResize.eventId,
-      );
+    function onPointerMove(event: PointerEvent) {
+      if (event.pointerId === pointerId) setResizePreview(durationAt(event.clientY));
+    }
+
+    function onPointerEnd(event: PointerEvent) {
+      if (event.pointerId !== pointerId) return;
       setResizeState(null);
-      if (!target) return;
-      await saveResizedEvent(target, target.durationMinutes);
+      setResizePreview(null);
+      if (event.type === "pointercancel") return;
+      const target = events.find((item) => item.id === eventId);
+      const duration = durationAt(event.clientY);
+      if (target && duration !== initialDuration) void saveResizedEvent(target, duration);
     }
 
     window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
     };
-  }, [
-    canWrite,
-    currentUserCalendarRole,
-    currentUserId,
-    events,
-    fetchEvents,
-    internalUser,
-    orgId,
-    resizeState,
-    saveResizedEvent,
-    slotMinutes,
-  ]);
+  }, [events, resizeState, saveResizedEvent, slotMinutes]);
 
   const daysForGrid = useMemo(() => {
     if (view === "day") return [focusDate];
@@ -582,11 +574,17 @@ export default function PremiumJobCalendar({
   }, [focusDate, view, weekStartsOn]);
 
   const visibleEvents = useMemo(() => {
-    if (selectedWorkerIds.length === 0) return events;
-    return events.filter((eventItem) =>
+    const filtered = selectedWorkerIds.length === 0 ? events : events.filter((eventItem) =>
       eventItem.workerIds.some((id) => selectedWorkerIds.includes(id)),
     );
-  }, [events, selectedWorkerIds]);
+    // Keep the saved duration intact until the drag commits.
+    if (!resizeState || resizePreview === null) return filtered;
+    return filtered.map((item) => item.id === resizeState.eventId ? {
+      ...item,
+      durationMinutes: resizePreview,
+      endAt: addMinutes(new Date(item.startAt), resizePreview).toISOString(),
+    } : item);
+  }, [events, selectedWorkerIds, resizeState, resizePreview]);
 
   const eventsByDayKey = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -721,18 +719,15 @@ export default function PremiumJobCalendar({
   }, [defaultSettings.calendarTimezone, now, slotMinutes]);
 
   const getDefaultWorkerIds = useCallback(() => {
-    return currentUserCalendarRole === "WORKER" && !internalUser
-      ? [currentUserId]
-      : selectedWorkerIds.length > 0
-        ? selectedWorkerIds.slice(0, 2)
-        : workers.slice(0, 1).map((worker) => worker.id);
-  }, [
-    currentUserCalendarRole,
-    currentUserId,
-    internalUser,
-    selectedWorkerIds,
-    workers,
-  ]);
+    // A list filter shows calendars; it does not assign people to a new job.
+    const visible = assignableWorkers.filter((worker) => selectedWorkerIds.includes(worker.id));
+    const defaultWorker = visible.find((worker) => worker.id === currentUserId)
+      ?? visible.find((worker) => worker.role === "CLIENT")
+      ?? assignableWorkers.find((worker) => worker.id === currentUserId)
+      ?? assignableWorkers.find((worker) => worker.role === "CLIENT")
+      ?? assignableWorkers[0];
+    return defaultWorker ? [defaultWorker.id] : [];
+  }, [assignableWorkers, currentUserId, selectedWorkerIds]);
 
   useEffect(() => {
     const quickAction =
@@ -824,8 +819,9 @@ export default function PremiumJobCalendar({
     slotMinutes,
   ]);
 
+  const requestedView = searchParams.get("view")?.trim().toLowerCase();
+  const requestedDate = searchParams.get("date")?.trim();
   useEffect(() => {
-    const requestedView = searchParams.get("view")?.trim().toLowerCase();
     if (
       requestedView === "day" ||
       requestedView === "week" ||
@@ -836,38 +832,18 @@ export default function PremiumJobCalendar({
       );
     }
 
-    const requestedDate = searchParams.get("date")?.trim();
     if (!requestedDate) return;
     const parsed = parseISO(`${requestedDate}T00:00:00`);
     if (Number.isNaN(parsed.getTime())) return;
 
-    const parsedKey = toDateOnlyKey(parsed);
-    if (parsedKey !== toDateOnlyKey(focusDate)) {
-      setFocusDate(parsed);
-      setMonthPickerValue(format(parsed, "yyyy-MM"));
-    }
-  }, [focusDate, searchParams]);
+    setFocusDate(parsed);
+    setMonthPickerValue(format(parsed, "yyyy-MM"));
+  }, [requestedDate, requestedView]);
 
   useEffect(() => {
     if (view !== "week") return;
-    const todayKey = toDateOnlyKey(new Date());
-    const inCurrentWeek = mobileWeekDays.some(
-      (day) => toDateOnlyKey(day) === todayKey,
-    );
-    setMobileExpandedDayKey(
-      inCurrentWeek ? todayKey : toDateOnlyKey(mobileWeekDays[0] || new Date()),
-    );
-  }, [mobileWeekDays, view]);
-
-  useEffect(() => {
-    if (!isMobile || view !== "week") return;
-    const target = mobileDayPillRefs.current[mobileExpandedDayKey];
-    target?.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-      inline: "center",
-    });
-  }, [isMobile, mobileExpandedDayKey, view]);
+    setMobileExpandedDayKey(toDateOnlyKey(focusDate));
+  }, [focusDate, view]);
 
   useEffect(() => {
     if (view === "month" || selectedWorkerIds.length < 2) {
@@ -914,6 +890,7 @@ export default function PremiumJobCalendar({
     durationMinutes: number;
   }) {
     if (!canWrite) return;
+    setError(null);
     const defaultWorkerIds = getDefaultWorkerIds();
 
     setEventForm(
@@ -967,18 +944,24 @@ export default function PremiumJobCalendar({
 
   async function submitEventForm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!eventForm) return;
-    setSubmitting(true);
+    if (!eventForm || eventSubmitPending.current) return;
     setError(null);
-
-    const startAtUtc = toUtcIsoFromLocalInput(
+    setSaveNotice(null);
+    const times = parseCalendarFormTimes(
       eventForm.startLocal,
-      defaultSettings.calendarTimezone,
-    );
-    const endAtUtc = toUtcIsoFromLocalInput(
       eventForm.endLocal,
       defaultSettings.calendarTimezone,
     );
+    if (!times.ok) {
+      setError(t(times.reason));
+      return;
+    }
+    if (eventForm.workerIds.length === 0) {
+      setError(t("chooseAssignee"));
+      return;
+    }
+    eventSubmitPending.current = true;
+    setSubmitting(true);
     const payload = {
       orgId,
       title: eventForm.title.trim(),
@@ -990,8 +973,8 @@ export default function PremiumJobCalendar({
       status: eventForm.status,
       busy: eventForm.busy,
       allDay: eventForm.allDay,
-      startAt: startAtUtc,
-      endAt: endAtUtc,
+      startAt: times.startAt,
+      endAt: times.endAt,
       workerIds: eventForm.workerIds,
     };
 
@@ -1041,8 +1024,21 @@ export default function PremiumJobCalendar({
 
       setEventForm(null);
       if (eventForm.mode === "create") {
+        const saved = result.event;
+        const scheduledDay = parseISO(`${formatInTimeZone(new Date(saved.startAt), defaultSettings.calendarTimezone, "yyyy-MM-dd")}T00:00:00`);
+        setFocusDate(scheduledDay);
+        setMonthPickerValue(format(scheduledDay, "yyyy-MM"));
+        setView("day");
+        setDayPanelDate(null);
+        setShowMobileTimeline(false);
+        setSelectedWorkerIds((current) =>
+          current.length && !saved.workerIds.some((id) => current.includes(id))
+            ? [...new Set([...current, ...saved.workerIds])]
+            : current,
+        );
+        setSaveNotice(t("eventSaved"));
         setEvents((current) => {
-          const nextEvent = { ...result.event!, localPending: false };
+          const nextEvent = { ...saved, localPending: false };
           const exists = current.some((item) => item.id === nextEvent.id);
           if (exists) {
             return current.map((item) =>
@@ -1061,6 +1057,7 @@ export default function PremiumJobCalendar({
           : t("saveEventError"),
       );
     } finally {
+      eventSubmitPending.current = false;
       setSubmitting(false);
     }
   }
@@ -1302,24 +1299,6 @@ export default function PremiumJobCalendar({
     setSlotAction(null);
   }
 
-  function deepLinkToDayView(dayKey: string) {
-    const parsed = parseISO(`${dayKey}T00:00:00`);
-    if (!Number.isNaN(parsed.getTime())) {
-      setFocusDate(parsed);
-      setMonthPickerValue(format(parsed, "yyyy-MM"));
-      setView("day");
-      setDayPanelDate(parsed);
-    }
-
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("view", "day");
-    params.set("date", dayKey);
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, {
-      scroll: false,
-    });
-  }
-
   async function scheduleNextOpenFromDay(dayKey: string) {
     if (!canWrite || resolvingNextOpenDayKey) {
       return;
@@ -1396,25 +1375,83 @@ export default function PremiumJobCalendar({
     return eventsByDayKey.get(dayKey) || [];
   }, [dayPanelDate, eventsByDayKey]);
 
+  const mobileAgenda =
+    isMobile &&
+    !(
+      (view === "day" && showMobileTimeline) ||
+      (view === "week" && shouldSplitByWorker)
+    );
+  const agendaDate =
+    view === "week"
+      ? mobileWeekDays.find(
+          (day) => toDateOnlyKey(day) === mobileExpandedDayKey,
+        ) || focusDate
+      : focusDate;
+  const dayKey = toDateOnlyKey(agendaDate);
+  const agendaEvents = eventsByDayKey.get(dayKey) || [];
+  const formatDate = (date: Date, options: Intl.DateTimeFormatOptions) =>
+    date.toLocaleDateString(locale, options).replace(/\s+/gu, " ");
+  const weekEnd = addDays(visibleRange.rangeEnd, -1);
+  // ICU formatRange can use different spaces in Node and the phone browser.
+  const weekRangeLabel = `${formatDate(visibleRange.rangeStart, {
+    month: "short",
+    day: "numeric",
+    ...(visibleRange.rangeStart.getFullYear() !== weekEnd.getFullYear() ? { year: "numeric" } : {}),
+  })} – ${formatDate(weekEnd, { dateStyle: "medium" })}`;
+  const monthPicker = (
+    <label className="jobcal-toolbar-field">
+      <span>{t("jumpToMonth")}</span>
+      <input
+        type="month"
+        value={monthPickerValue}
+        className="jobcal-month-picker"
+        onChange={(event) => onMonthPickerChange(event.target.value)}
+      />
+    </label>
+  );
+
   return (
     <section className="jobcal-shell card">
-      <header className="jobcal-toolbar">
+      <header className="jobcal-toolbar workspace-glass-heading" data-workspace-no-fade>
         <div className="jobcal-toolbar-primary">
-          <p className="jobcal-kicker">{t("jobCalendar")}</p>
-          <h2>{orgName}</h2>
-          <p className="muted">
+          <p className="jobcal-kicker">{orgName}</p>
+          <h1>{t("jobCalendar")}</h1>
+          <p className="muted jobcal-workspace-timezone">
             {t("timeZone", { value: defaultSettings.calendarTimezone })}
           </p>
         </div>
 
+        {canWrite ? (
+          <button
+            className="btn primary jobcal-direct-schedule"
+            type="button"
+            onClick={() => openNewEvent({
+              dateKey: dayKey,
+              minute: Math.max(GRID_START_MINUTE, Math.min(GRID_END_MINUTE - slotMinutes, defaultSettings.defaultUntimedStartHour * 60)),
+              durationMinutes: slotMinutes,
+            })}
+          >
+            {t("scheduleJob")}
+          </button>
+        ) : null}
+
         <div className="jobcal-toolbar-controls">
-          <div className="jobcal-segment" aria-label={t("viewLabel")}>
+          <div className="jobcal-segment" role="group" aria-label={t("viewLabel")}>
             {(["day", "week", "month"] as const).map((item) => (
               <button
                 key={item}
                 type="button"
                 className={`jobcal-segment-btn ${view === item ? "active" : ""}`}
-                onClick={() => setView(item)}
+                aria-pressed={view === item}
+                onClick={() => {
+                  if (mobileAgenda && view === "week" && item !== "week") {
+                    setFocusDate(agendaDate);
+                    setMonthPickerValue(format(agendaDate, "yyyy-MM"));
+                  }
+                  setView(item);
+                  setShowMobileTimeline(false);
+                  setDayPanelDate(null);
+                }}
               >
                 {t(item)}
               </button>
@@ -1448,7 +1485,18 @@ export default function PremiumJobCalendar({
             </button>
           </div>
 
-          {isMobile ? (
+          {isMobile && view === "day" ? (
+            <button
+              type="button"
+              className="btn secondary jobcal-timeline-toggle"
+              aria-pressed={showMobileTimeline}
+              onClick={() => setShowMobileTimeline((current) => !current)}
+            >
+              {t("timeline")}
+            </button>
+          ) : null}
+
+          {isMobile && !mobileAgenda ? (
             <label className="jobcal-toolbar-field">
               <span>{t("spacing")}</span>
               <select
@@ -1467,7 +1515,7 @@ export default function PremiumJobCalendar({
                 ))}
               </select>
             </label>
-          ) : (
+          ) : !isMobile ? (
             <div className="jobcal-segment" aria-label="Calendar spacing">
               {SLOT_INTERVAL_OPTIONS.map((interval) => (
                 <button
@@ -1480,23 +1528,23 @@ export default function PremiumJobCalendar({
                 </button>
               ))}
             </div>
-          )}
+          ) : null}
 
-          <label className="jobcal-toolbar-field">
-            <span>{t("jumpToMonth")}</span>
-            <input
-              type="month"
-              value={monthPickerValue}
-              className="jobcal-month-picker"
-              onChange={(event) => onMonthPickerChange(event.target.value)}
-            />
-          </label>
+          {isMobile ? null : monthPicker}
 
           <details className="jobcal-worker-filter">
             <summary>
-              {t("workers", { count: selectedWorkerIds.length })}
+              {isMobile
+                ? t("calendarOptions")
+                : t("workers", { count: selectedWorkerIds.length })}
             </summary>
             <div className="jobcal-worker-list">
+              {isMobile ? monthPicker : null}
+              {isMobile && workers.length > 0 ? (
+                <strong>
+                  {t("workers", { count: selectedWorkerIds.length })}
+                </strong>
+              ) : null}
               {workers.map((worker) => (
                 <label key={worker.id}>
                   <input
@@ -1510,7 +1558,9 @@ export default function PremiumJobCalendar({
             </div>
           </details>
 
-          {view !== "month" && selectedWorkerIds.length > 1 ? (
+          {view !== "month" &&
+          selectedWorkerIds.length > 1 &&
+          (!isMobile || !mobileAgenda || view === "week") ? (
             <label className="jobcal-split-toggle">
               <input
                 type="checkbox"
@@ -1526,8 +1576,10 @@ export default function PremiumJobCalendar({
       <div className="jobcal-header-row">
         <strong>
           {view === "month"
-            ? format(focusDate, "MMMM yyyy")
-            : `${format(visibleRange.rangeStart, "MMM d")} - ${format(addDays(visibleRange.rangeEnd, -1), "MMM d, yyyy")}`}
+            ? formatDate(focusDate, { month: "long", year: "numeric" })
+            : view === "day"
+              ? formatDate(focusDate, { dateStyle: "full" })
+              : weekRangeLabel}
         </strong>
         <span className="muted">
           {loading
@@ -1536,7 +1588,7 @@ export default function PremiumJobCalendar({
         </span>
       </div>
 
-      {error ? (
+      {error && !eventForm ? (
         <div className="jobcal-error-row">
           <p className="form-status">{error}</p>
           {failedMutation ? (
@@ -1551,7 +1603,7 @@ export default function PremiumJobCalendar({
         </div>
       ) : null}
 
-      {!loading && visibleEvents.length === 0 ? (
+      {!mobileAgenda && !loading && visibleEvents.length === 0 ? (
         <div className="portal-empty-state">
           <strong>{t("emptyTitle")}</strong>
           <p className="muted">{t("emptyBody")}</p>
@@ -1583,7 +1635,7 @@ export default function PremiumJobCalendar({
         </div>
       ) : null}
 
-      {view === "month" ? (
+      {view === "month" && !mobileAgenda ? (
         <div className="jobcal-month">
           <div className="jobcal-month-weekdays">
             {getWeekDays(focusDate, weekStartsOn).map((day) => (
@@ -1680,240 +1732,260 @@ export default function PremiumJobCalendar({
             })}
           </div>
         </div>
-      ) : view === "week" && isMobile ? (
+      ) : mobileAgenda ? (
         <div className="jobcal-mobile-week">
-          <div className="jobcal-mobile-strip">
-            {mobileWeekDays.map((day) => {
-              const dayKey = toDateOnlyKey(day);
-              const count = (eventsByDayKey.get(dayKey) || []).length;
-              const loadClass =
-                count >= 7
-                  ? "heavy"
-                  : count >= 4
-                    ? "med"
-                    : count >= 1
-                      ? "light"
-                      : "none";
-              return (
-                <button
-                  key={dayKey}
-                  type="button"
-                  ref={(node) => {
-                    mobileDayPillRefs.current[dayKey] = node;
-                  }}
-                  className={`jobcal-mobile-day-pill ${mobileExpandedDayKey === dayKey ? "active" : ""}`}
-                  onClick={() => setMobileExpandedDayKey(dayKey)}
-                >
-                  <span>{format(day, "EEE")}</span>
-                  <strong>{format(day, "d")}</strong>
-                  <em>{count}</em>
-                  <i className={`jobcal-load ${loadClass}`} />
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="jobcal-mobile-week-list">
-            {mobileWeekDays.map((day) => {
-              const dayKey = toDateOnlyKey(day);
-              const eventsForDay = eventsByDayKey.get(dayKey) || [];
-              const expanded = mobileExpandedDayKey === dayKey;
-              return (
-                <section
-                  key={dayKey}
-                  className={`jobcal-mobile-day ${expanded ? "expanded" : ""}`}
-                >
+          {view === "month" ? (
+            <div className="jobcal-pocket-month">
+              <div className="jobcal-pocket-dates" aria-hidden="true">
+                {mobileWeekDays.map((day) => (
+                  <span key={toDateOnlyKey(day)}>
+                    {formatDate(day, { weekday: "narrow" })}
+                  </span>
+                ))}
+              </div>
+              <div className="jobcal-pocket-dates">
+                {daysForGrid.map((day) => {
+                  const dateKey = toDateOnlyKey(day);
+                  const count = eventsByDayKey.get(dateKey)?.length || 0;
+                  const selected = isSameDay(day, focusDate);
+                  return (
+                    <button
+                      key={dateKey}
+                      type="button"
+                      className={
+                        isSameMonth(day, focusDate) ? undefined : "outside"
+                      }
+                      aria-pressed={selected}
+                      aria-current={isSameDay(day, now) ? "date" : undefined}
+                      aria-label={`${formatDate(day, { dateStyle: "full" })}, ${t("eventsCount", { count })}`}
+                      onClick={() => {
+                        setFocusDate(day);
+                        setMonthPickerValue(format(day, "yyyy-MM"));
+                      }}
+                    >
+                      <span>{format(day, "d")}</span>
+                      {count > 0 ? <i aria-hidden="true" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : view === "week" ? (
+            <div className="jobcal-mobile-strip">
+              {mobileWeekDays.map((day) => {
+                const dayKey = toDateOnlyKey(day);
+                const count = (eventsByDayKey.get(dayKey) || []).length;
+                const loadClass =
+                  count >= 7
+                    ? "heavy"
+                    : count >= 4
+                      ? "med"
+                      : count >= 1
+                        ? "light"
+                        : "none";
+                return (
                   <button
+                    key={dayKey}
                     type="button"
-                    className="jobcal-mobile-day-header"
+                    className={`jobcal-mobile-day-pill ${mobileExpandedDayKey === dayKey ? "active" : ""}`}
+                    aria-pressed={mobileExpandedDayKey === dayKey}
+                    aria-current={isSameDay(day, now) ? "date" : undefined}
+                    aria-label={`${formatDate(day, { dateStyle: "full" })}, ${t("eventsCount", { count })}`}
                     onClick={() => setMobileExpandedDayKey(dayKey)}
                   >
-                    <span>
-                      <strong>{format(day, "EEEE")}</strong>
-                      <span className="muted">{format(day, "MMM d")}</span>
-                    </span>
-                    <span className="jobcal-mobile-day-meta">
-                      <span className="muted">
-                        {t("eventsCount", { count: eventsForDay.length })}
-                      </span>
-                      <span aria-hidden>{expanded ? "▾" : "▸"}</span>
-                    </span>
+                    <span>{formatDate(day, { weekday: "short" })}</span>
+                    <strong>{format(day, "d")}</strong>
+                    <em>{count}</em>
+                    <i className={`jobcal-load ${loadClass}`} />
                   </button>
+                );
+              })}
+            </div>
+          ) : null}
 
-                  {expanded ? (
-                    <>
-                      {eventsForDay.length > 0 ? (
-                        <ul className="jobcal-mobile-events">
-                          {eventsForDay.map((eventItem) => {
-                            const canEdit = canEditEvent({
-                              internalUser,
-                              currentUserId,
-                              currentUserRole: currentUserCalendarRole,
-                              event: eventItem,
-                            });
-                            return (
-                              <li
-                                key={eventItem.id}
-                                className="jobcal-mobile-event"
-                              >
-                                <div className="stack-cell">
-                                  <strong className="jobcal-event-title">
-                                    {eventItem.customerName || eventItem.title}
-                                  </strong>
-                                  <span className="jobcal-event-time">
-                                    {zonedTimeString(
-                                      new Date(eventItem.startAt),
-                                      defaultSettings.calendarTimezone,
-                                    )}{" "}
-                                    -{" "}
-                                    {zonedTimeString(
-                                      new Date(
-                                        eventItem.endAt ||
-                                          addMinutes(
-                                            new Date(eventItem.startAt),
-                                            eventItem.durationMinutes,
-                                          ).toISOString(),
-                                      ),
-                                      defaultSettings.calendarTimezone,
-                                    )}
-                                  </span>
-                                  {eventItem.addressLine ? (
-                                    <span className="jobcal-event-address">
-                                      {eventItem.addressLine}
-                                    </span>
-                                  ) : null}
-                                  <span
-                                    className={`jobcal-status-chip status-${eventItem.status.toLowerCase()}`}
-                                  >
-                                    {localizeStatus(eventItem.status)}
-                                    {eventItem.localPending
-                                      ? ` • ${t("pendingChanges")}`
-                                      : ""}
-                                  </span>
-                                </div>
-                                <div className="jobcal-mobile-event-actions">
-                                  {canEdit && canWrite ? (
-                                    <button
-                                      type="button"
-                                      className="btn secondary"
-                                      onClick={() => openEditEvent(eventItem)}
-                                    >
-                                      {t("editEvent")}
-                                    </button>
-                                  ) : (
-                                    <span className="muted">
-                                      {t("readOnly")}
-                                    </span>
-                                  )}
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      ) : (
-                        <p className="muted jobcal-mobile-empty">
-                          {t("noJobsScheduled")}
-                        </p>
-                      )}
-                      {canWrite ? (
-                        <div className="jobcal-mobile-day-cta">
-                          <div className="jobcal-mobile-next-open-row">
-                            <button
-                              type="button"
-                              className="btn primary"
-                              onClick={() =>
-                                void scheduleNextOpenFromDay(dayKey)
-                              }
-                              disabled={Boolean(resolvingNextOpenDayKey)}
-                            >
-                              {resolvingNextOpenDayKey === dayKey
-                                ? t("findingOpenTime")
-                                : t("scheduleNextOpenTime")}
-                            </button>
-                            <label className="jobcal-mobile-next-open-duration">
-                              <span>{t("duration")}</span>
-                              <select
-                                value={nextOpenDurationMinutes}
-                                onChange={(event) =>
-                                  setNextOpenDurationMinutes(
-                                    clampNextOpenDuration(
-                                      Number.parseInt(event.target.value, 10),
-                                    ),
-                                  )
-                                }
-                                disabled={Boolean(resolvingNextOpenDayKey)}
-                              >
-                                {NEXT_OPEN_DURATIONS.map((duration) => (
-                                  <option key={duration} value={duration}>
-                                    {duration}m
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          </div>
-                          <div className="jobcal-mobile-next-open-options">
-                            <label>
-                              <span>{t("fallback")}</span>
-                              <select
-                                value={nextOpenFallbackStrategy}
-                                onChange={(event) =>
-                                  setNextOpenFallbackStrategy(
-                                    event.target.value === "ROUND_ROBIN"
-                                      ? "ROUND_ROBIN"
-                                      : "OWNER",
-                                  )
-                                }
-                                disabled={Boolean(resolvingNextOpenDayKey)}
-                              >
-                                <option value="OWNER">{t("owner")}</option>
-                                <option value="ROUND_ROBIN">
-                                  {t("roundRobin")}
-                                </option>
-                              </select>
-                            </label>
-                            <label>
-                              <span>{t("window")}</span>
-                              <select
-                                value={nextOpenLookaheadDays}
-                                onChange={(event) => {
-                                  const parsed = Number.parseInt(
-                                    event.target.value,
-                                    10,
-                                  );
-                                  setNextOpenLookaheadDays(
-                                    NEXT_OPEN_LOOKAHEAD_OPTIONS.includes(
-                                      parsed as (typeof NEXT_OPEN_LOOKAHEAD_OPTIONS)[number],
-                                    )
-                                      ? parsed
-                                      : 7,
-                                  );
-                                }}
-                                disabled={Boolean(resolvingNextOpenDayKey)}
-                              >
-                                {NEXT_OPEN_LOOKAHEAD_OPTIONS.map((days) => (
-                                  <option key={days} value={days}>
-                                    {t("daysCount", { count: days })}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          </div>
+          <section className="jobcal-mobile-day expanded">
+            <div className="jobcal-mobile-day-header">
+              <span>
+                <strong>{formatDate(agendaDate, { weekday: "long" })}</strong>
+                <span className="muted">
+                  {formatDate(agendaDate, { month: "short", day: "numeric" })}
+                </span>
+              </span>
+              <span className="jobcal-mobile-day-meta">
+                <span className="muted">
+                  {t("eventsCount", { count: agendaEvents.length })}
+                </span>
+              </span>
+            </div>
+
+            {agendaEvents.length > 0 ? (
+              <ul className="jobcal-mobile-events">
+                {agendaEvents.map((eventItem) => {
+                  const canEdit = canEditEvent({
+                    internalUser,
+                    currentUserId,
+                    currentUserRole: currentUserCalendarRole,
+                    event: eventItem,
+                  });
+                  return (
+                    <li key={eventItem.id} className="jobcal-mobile-event">
+                      <div className="stack-cell">
+                        <strong className="jobcal-event-title">
+                          {eventItem.customerName || eventItem.title}
+                        </strong>
+                        <span className="jobcal-event-time">
+                          {zonedTimeString(
+                            new Date(eventItem.startAt),
+                            defaultSettings.calendarTimezone,
+                          )}{" "}
+                          -{" "}
+                          {zonedTimeString(
+                            new Date(
+                              eventItem.endAt ||
+                                addMinutes(
+                                  new Date(eventItem.startAt),
+                                  eventItem.durationMinutes,
+                                ).toISOString(),
+                            ),
+                            defaultSettings.calendarTimezone,
+                          )}
+                        </span>
+                        {eventItem.addressLine ? (
+                          <span className="jobcal-event-address">
+                            {eventItem.addressLine}
+                          </span>
+                        ) : null}
+                        <span
+                          className={`jobcal-status-chip status-${eventItem.status.toLowerCase()}`}
+                        >
+                          {localizeStatus(eventItem.status)}
+                          {eventItem.localPending
+                            ? ` • ${t("pendingChanges")}`
+                            : ""}
+                        </span>
+                      </div>
+                      <div className="jobcal-mobile-event-actions">
+                        {canEdit && canWrite ? (
                           <button
                             type="button"
                             className="btn secondary"
-                            onClick={() => deepLinkToDayView(dayKey)}
-                            disabled={Boolean(resolvingNextOpenDayKey)}
+                            onClick={() => openEditEvent(eventItem)}
                           >
-                            Pick exact time
+                            {t("editEvent")}
                           </button>
-                        </div>
-                      ) : null}
-                    </>
-                  ) : null}
-                </section>
-              );
-            })}
-          </div>
+                        ) : (
+                          <span className="muted">{t("readOnly")}</span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="muted jobcal-mobile-empty">
+                {loading ? t("loadingEvents") : t("noJobsScheduled")}
+              </p>
+            )}
+            {canWrite ? (
+              <div className="jobcal-mobile-day-cta">
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() =>
+                    openNewEvent({
+                      dateKey: dayKey,
+                      minute: defaultSettings.defaultUntimedStartHour * 60,
+                      durationMinutes: slotMinutes,
+                    })
+                  }
+                >
+                  {t("addEvent")}
+                </button>
+                <details className="jobcal-worker-filter">
+                  <summary>{t("openTimeOptions")}</summary>
+                  <div className="jobcal-worker-list">
+                    <div className="jobcal-mobile-next-open-row">
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => void scheduleNextOpenFromDay(dayKey)}
+                        disabled={Boolean(resolvingNextOpenDayKey)}
+                      >
+                        {resolvingNextOpenDayKey === dayKey
+                          ? t("findingOpenTime")
+                          : t("scheduleNextOpenTime")}
+                      </button>
+                      <label className="jobcal-mobile-next-open-duration">
+                        <span>{t("duration")}</span>
+                        <select
+                          value={nextOpenDurationMinutes}
+                          onChange={(event) =>
+                            setNextOpenDurationMinutes(
+                              clampNextOpenDuration(
+                                Number.parseInt(event.target.value, 10),
+                              ),
+                            )
+                          }
+                          disabled={Boolean(resolvingNextOpenDayKey)}
+                        >
+                          {NEXT_OPEN_DURATIONS.map((duration) => (
+                            <option key={duration} value={duration}>
+                              {duration}m
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="jobcal-mobile-next-open-options">
+                      <label>
+                        <span>{t("fallback")}</span>
+                        <select
+                          value={nextOpenFallbackStrategy}
+                          onChange={(event) =>
+                            setNextOpenFallbackStrategy(
+                              event.target.value === "ROUND_ROBIN"
+                                ? "ROUND_ROBIN"
+                                : "OWNER",
+                            )
+                          }
+                          disabled={Boolean(resolvingNextOpenDayKey)}
+                        >
+                          <option value="OWNER">{t("owner")}</option>
+                          <option value="ROUND_ROBIN">{t("roundRobin")}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{t("window")}</span>
+                        <select
+                          value={nextOpenLookaheadDays}
+                          onChange={(event) => {
+                            const parsed = Number.parseInt(
+                              event.target.value,
+                              10,
+                            );
+                            setNextOpenLookaheadDays(
+                              NEXT_OPEN_LOOKAHEAD_OPTIONS.includes(
+                                parsed as (typeof NEXT_OPEN_LOOKAHEAD_OPTIONS)[number],
+                              )
+                                ? parsed
+                                : 7,
+                            );
+                          }}
+                          disabled={Boolean(resolvingNextOpenDayKey)}
+                        >
+                          {NEXT_OPEN_LOOKAHEAD_OPTIONS.map((days) => (
+                            <option key={days} value={days}>
+                              {t("daysCount", { count: days })}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            ) : null}
+          </section>
         </div>
       ) : (
         <div className="jobcal-grid-shell">
@@ -1948,7 +2020,7 @@ export default function PremiumJobCalendar({
             className={`jobcal-day-columns-scroll ${shouldSplitByWorker ? "split" : ""}`}
           >
             <div
-              className={`jobcal-day-columns ${view === "day" ? "single" : ""} ${shouldSplitByWorker ? "split" : ""}`}
+              className={`jobcal-day-columns ${view === "day" && !shouldSplitByWorker ? "single" : ""} ${shouldSplitByWorker ? "split" : ""}`}
               style={{
                 gridTemplateColumns: `repeat(${gridColumns.length}, minmax(${shouldSplitByWorker ? 220 : 0}px, 1fr))`,
               }}
@@ -2326,9 +2398,10 @@ export default function PremiumJobCalendar({
                                 onPointerDown={(pointerEvent) => {
                                   pointerEvent.preventDefault();
                                   pointerEvent.stopPropagation();
+                                  if (pointerEvent.button !== 0 || !pointerEvent.isPrimary || eventItem.localPending) return;
                                   setResizeState({
                                     eventId: eventItem.id,
-                                    dayKey,
+                                    pointerId: pointerEvent.pointerId,
                                     startY: pointerEvent.clientY,
                                     initialDuration: eventItem.durationMinutes,
                                   });
@@ -2475,10 +2548,10 @@ export default function PremiumJobCalendar({
       ) : null}
 
       {slotAction ? (
-        <div className="jobcal-modal-backdrop" role="dialog" aria-modal>
+        <div className="jobcal-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jobcal-slot-action-title">
           <div className="jobcal-modal">
             <header>
-              <strong>{t("addFromEmptySlot")}</strong>
+              <strong id="jobcal-slot-action-title">{t("addFromEmptySlot")}</strong>
             </header>
             <p className="muted">
               {t("emptySlotDetails", {
@@ -2521,17 +2594,19 @@ export default function PremiumJobCalendar({
         </div>
       ) : null}
 
+      {saveNotice && !eventForm ? <p className="form-status" role="status">{saveNotice}</p> : null}
+
       {eventForm ? (
-        <div className="jobcal-modal-backdrop" role="dialog" aria-modal>
+        <div className="jobcal-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jobcal-event-editor-title">
           <div className="jobcal-modal">
             <header>
-              <strong>
+              <strong id="jobcal-event-editor-title">
                 {eventForm.mode === "create"
-                  ? t("createEvent")
+                  ? eventForm.type === "JOB" ? t("scheduleJob") : t("createEvent")
                   : t("editEvent")}
               </strong>
             </header>
-            <form className="auth-form" onSubmit={submitEventForm}>
+            <form className="auth-form" onSubmit={submitEventForm} aria-busy={submitting}>
               {eventForm.leadId && eventForm.mode === "create" ? (
                 <p className="muted">{t("linkedLeadNotice")}</p>
               ) : null}
@@ -2622,6 +2697,7 @@ export default function PremiumJobCalendar({
                 {t("start")}
                 <input
                   type="datetime-local"
+                  required
                   value={eventForm.startLocal}
                   onChange={(event) =>
                     setEventForm((current) =>
@@ -2637,6 +2713,7 @@ export default function PremiumJobCalendar({
                 {t("end")}
                 <input
                   type="datetime-local"
+                  required
                   value={eventForm.endLocal}
                   onChange={(event) =>
                     setEventForm((current) =>
@@ -2648,16 +2725,18 @@ export default function PremiumJobCalendar({
                 />
               </label>
 
-              <fieldset className="jobcal-workers-fieldset">
+              <p className="muted">{t("workspaceTimeZone", { timeZone: defaultSettings.calendarTimezone.replaceAll("_", " ") })}</p>
+              <fieldset className="jobcal-workers-fieldset" disabled={submitting}>
                 <legend>{t("assignedWorkers")}</legend>
                 <div className="jobcal-worker-list inline">
-                  {workers.map((worker) => {
+                  {workers.filter((worker) => assignableWorkers.includes(worker) || eventForm.workerIds.includes(worker.id)).map((worker) => {
                     const checked = eventForm.workerIds.includes(worker.id);
                     return (
                       <label key={worker.id}>
                         <input
                           type="checkbox"
                           checked={checked}
+                          disabled={!assignableWorkers.includes(worker)}
                           onChange={() =>
                             setEventForm((current) => {
                               if (!current) return current;
@@ -2712,6 +2791,7 @@ export default function PremiumJobCalendar({
                 {t("busyEvent")}
               </label>
 
+              {error ? <p className="form-status" role="alert">{error}</p> : null}
               <div className="jobcal-modal-actions">
                 <button
                   type="button"

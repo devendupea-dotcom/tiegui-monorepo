@@ -27,6 +27,7 @@ type LeadMessageThreadProps = {
   templates?: ThreadTemplate[];
   senderNumber?: string | null;
   canSend?: boolean;
+  readOnlyHistory?: boolean;
   composerNotice?: string | null;
 };
 
@@ -52,6 +53,7 @@ export default function LeadMessageThread({
   templates = [],
   senderNumber = null,
   canSend = true,
+  readOnlyHistory = false,
   composerNotice = null,
 }: LeadMessageThreadProps) {
   const [messages, setMessages] = useState<ThreadMessage[]>(initialMessages);
@@ -79,7 +81,7 @@ export default function LeadMessageThread({
     event.preventDefault();
 
     const body = draft.trim();
-    if (!body || submitting || submittingRef.current || !senderNumber || !canSend) {
+    if (!body || submitting || submittingRef.current || !senderNumber || !canSend || readOnlyHistory) {
       return;
     }
 
@@ -191,6 +193,9 @@ export default function LeadMessageThread({
         )}
       </div>
 
+      {readOnlyHistory ? (
+        <p className="muted">You’re viewing older messages. Open the newest page to reply.</p>
+      ) : (
       <form className="message-compose" onSubmit={handleSend}>
         {senderNumber ? (
           <p className="muted">
@@ -234,6 +239,7 @@ export default function LeadMessageThread({
           </button>
         </div>
       </form>
+      )}
 
       {status ? <p className="form-status">{status}</p> : null}
     </div>

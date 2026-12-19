@@ -1,7 +1,17 @@
+import DirectionsLink from "@/app/_components/directions-link";
 import Link from "next/link";
 
 export type OwnerTodayProps = {
   orgName: string;
+  focus: {
+    kind: "visit" | "lead" | "invoice" | "plan";
+    eyebrow: string;
+    title: string;
+    detail: string;
+    actionLabel: string;
+    actionHref: string;
+    directionAddress?: string | null;
+  };
   dateLabel: string;
   pipeline?: { label: string; href: string };
   copy: Record<
@@ -9,6 +19,8 @@ export type OwnerTodayProps = {
     | "subtitle"
     | "attention"
     | "attentionHint"
+    | "nextMove"
+    | "nextStop"
     | "schedule"
     | "scheduleHint"
     | "overdue"
@@ -27,9 +39,8 @@ export type OwnerTodayProps = {
     | "review"
     | "message"
     | "paymentAction"
-    | "more"
-    | "estimates"
-    | "newLead"
+    | "quickActions"
+    | "newEstimate"
     | "scanNotes"
     | "scanNotesHint"
     | "countShown"
@@ -42,8 +53,7 @@ export type OwnerTodayProps = {
     | "calendar"
     | "invoices"
     | "addJob"
-    | "newLead"
-    | "estimates"
+    | "newEstimate"
     | "fieldNotes",
     string
   >;
@@ -65,6 +75,7 @@ export type OwnerTodayProps = {
     time: string;
     status: string;
     complete: boolean;
+    isNext: boolean;
     href: string;
   }>;
   invoices: Array<{
@@ -106,6 +117,7 @@ function Empty({ title, body }: { title: string; body: string }) {
 
 export default function OwnerTodayView({
   orgName,
+  focus,
   dateLabel,
   pipeline,
   copy,
@@ -118,10 +130,19 @@ export default function OwnerTodayView({
   return (
     <div className="today-workspace">
       <div className="fieldboard-hero">
-        <header className="today-heading">
+        <header className="today-heading workspace-glass-heading" data-workspace-no-fade>
+          <svg className="today-site-sketch" viewBox="0 0 250 140" fill="none" aria-hidden="true">
+            <g stroke="currentColor" strokeWidth="1">
+              <path d="M8 111 85 65l59 32 97-49M8 122l77-46 59 32 97-49M49 134l36-22 59 32" opacity=".4"/>
+              <path d="m64 69 56-33 67 36-55 33-68-36Zm0 0V49l56-33 67 36v20m-67-56v20m12 49v20m0-20 55-33M64 49l68 36"/>
+              <path d="M39 27h140M33 34V19m151 15V19M85 10v127m59-127v127" strokeDasharray="3 4" opacity=".5"/>
+              <circle cx="64" cy="69" r="3"/><circle cx="132" cy="105" r="3"/><circle cx="187" cy="72" r="3"/>
+            </g>
+          </svg>
           <div>
             <p className="today-date">
-              {dateLabel} <span aria-hidden="true">/</span> {orgName}
+              <span className="today-date-org">{orgName}</span>
+              <span className="today-date-day">{dateLabel}</span>
             </p>
             <h1>{copy.title}</h1>
             <p className="today-subtitle">{copy.subtitle}</p>
@@ -141,53 +162,16 @@ export default function OwnerTodayView({
             )}
           </div>
         </header>
-        <nav className="today-overview" aria-label={copy.title}>
-          <a
-            href="#today-attention"
-            className={
-              counts.attention
-                ? "today-overview-item has-attention"
-                : "today-overview-item"
-            }
-          >
-            <span>{copy.attention}</span>
-            <strong>{counts.attention}</strong>
-            <small>{copy.attentionHint}</small>
-            <Arrow />
-          </a>
-          <a href="#today-schedule" className="today-overview-item">
-            <span>{copy.schedule}</span>
-            <strong>{counts.jobs}</strong>
-            <small>{copy.scheduleHint}</small>
-            <Arrow />
-          </a>
-          <a href="#today-payments" className="today-overview-item">
-            <span>{copy.overdue}</span>
-            <strong>{counts.overdue}</strong>
-            <small>{copy.overdueHint}</small>
-            <Arrow />
-          </a>
-        </nav>
       </div>
 
-      <nav className="today-action-rail" aria-label={copy.more}>
-        <Link href={links.newLead} prefetch={false}>
+      <nav className="today-action-rail" aria-label={copy.quickActions} data-workspace-no-fade>
+        <Link href={links.newEstimate} prefetch={false}>
           <span className="today-action-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24">
-              <circle cx="9" cy="8" r="3" />
-              <path d="M3 20v-2a6 6 0 0 1 12 0v2m3-13v6m-3-3h6" />
+              <path d="M4 3h11l4 4v14H4V3Zm8 6v8m-4-4h8" />
             </svg>
           </span>
-          <span>{copy.newLead}</span>
-          <Arrow />
-        </Link>
-        <Link href={links.estimates} prefetch={false}>
-          <span className="today-action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M7 3h10l3 3v15H4V3h3m1 6h8m-8 4h8m-8 4h5" />
-            </svg>
-          </span>
-          <span>{copy.estimates}</span>
+          <span>{copy.newEstimate}</span>
           <Arrow />
         </Link>
         <Link
@@ -215,6 +199,58 @@ export default function OwnerTodayView({
           <span>{copy.invoices}</span>
           <Arrow />
         </Link>
+      </nav>
+
+      <section className="today-next-move workspace-glass-feature" data-kind={focus.kind} aria-labelledby="today-next-move-label" data-workspace-no-fade>
+        <span className="today-move-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65">
+            {focus.kind === "visit" ? <path d="m4 11 16-7-7 16-2-7-7-2Z" /> : <path d="M4 6h8m-8 6h16M4 18h8m4-12 4 0m-4 12 4 0" />}
+          </svg>
+        </span>
+        <div className="today-move-copy">
+          <div className="today-move-meta">
+            <h2 id="today-next-move-label">{copy.nextMove}</h2>
+            <span>{focus.eyebrow}</span>
+          </div>
+          <strong>{focus.title}</strong>
+          <p>{focus.detail}</p>
+        </div>
+        <div className="today-move-actions">
+          {focus.actionHref.startsWith("tel:") ? (
+            <a className="btn primary" href={focus.actionHref}>{focus.actionLabel} <Arrow /></a>
+          ) : (
+            <Link className="btn primary" href={focus.actionHref} prefetch={false}>{focus.actionLabel} <Arrow /></Link>
+          )}
+          {focus.kind === "visit" && <DirectionsLink address={focus.directionAddress} />}
+        </div>
+      </section>
+
+      <nav className="today-overview" aria-label={copy.title}>
+        <a
+          href="#today-attention"
+          className={
+            counts.attention
+              ? "today-overview-item has-attention"
+              : "today-overview-item"
+          }
+        >
+          <span>{copy.attention}</span>
+          <strong>{counts.attention}</strong>
+          <small>{copy.attentionHint}</small>
+          <Arrow />
+        </a>
+        <a href="#today-schedule" className="today-overview-item">
+          <span>{copy.schedule}</span>
+          <strong>{counts.jobs}</strong>
+          <small>{copy.scheduleHint}</small>
+          <Arrow />
+        </a>
+        <a href="#today-payments" className="today-overview-item">
+          <span>{copy.overdue}</span>
+          <strong>{counts.overdue}</strong>
+          <small>{copy.overdueHint}</small>
+          <Arrow />
+        </a>
       </nav>
 
       <div className="today-columns">
@@ -298,7 +334,7 @@ export default function OwnerTodayView({
                   <li key={job.id}>
                     <Link
                       href={job.href}
-                      className={`today-job-row${job.complete ? " is-complete" : ""}`}
+                      className={`today-job-row${job.complete ? " is-complete" : ""}${job.isNext ? " is-next" : ""}`}
                       prefetch={false}
                     >
                       <span className="today-job-time">{job.time}</span>
@@ -306,7 +342,7 @@ export default function OwnerTodayView({
                         <strong>{job.name}</strong>
                         <span>{job.address}</span>
                       </span>
-                      <span className="today-job-status">{job.status}</span>
+                      <span className="today-job-status">{job.isNext ? copy.nextStop : job.status}</span>
                     </Link>
                   </li>
                 ))}
@@ -376,6 +412,7 @@ export default function OwnerTodayView({
           </section>
         </aside>
       </div>
+
     </div>
   );
 }

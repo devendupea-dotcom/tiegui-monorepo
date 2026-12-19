@@ -555,66 +555,110 @@
   color: var(--table-link);
 }
 .workspace-preferences {
-  position: relative;
   flex-shrink: 0;
 }
-.workspace-preferences > summary {
+.workspace-preferences-trigger {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 42px;
+  min-height: 44px;
   padding: 9px 12px;
   border: 1px solid var(--workspace-line);
   border-radius: 12px;
   color: var(--text-muted);
   background: var(--workspace-glass);
   cursor: pointer;
-  list-style: none;
   font-size: 0.8rem;
 }
-.workspace-preferences > summary::-webkit-details-marker {
-  display: none;
-}
-.workspace-preferences > summary svg {
+.workspace-preferences-trigger svg {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
 }
-.workspace-preferences > summary:focus-visible {
+.workspace-preferences-trigger:focus-visible,
+.workspace-preferences-header button:focus-visible {
   outline: 2px solid var(--table-link);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
-.workspace-preferences[open] > summary {
+.workspace-preferences-trigger[aria-expanded="true"] {
   border-color: var(--gold-border);
   background: var(--workspace-warmth);
   color: var(--text);
 }
+:root:has(.workspace-preferences-panel[open]) {
+  overflow: hidden;
+}
 .workspace-preferences-panel {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  z-index: 45;
-  display: grid;
-  gap: 10px;
-  width: min(280px, calc(100vw - 48px));
-  padding: 18px;
+  position: fixed;
+  inset: 0;
+  width: min(390px, calc(100% - 24px));
+  max-height: min(560px, 85vh);
+  max-height: min(560px, 85dvh);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--workspace-line);
   border-radius: 18px;
   color: var(--text);
-  background: var(--bg-2);
-  box-shadow:
-    inset 0 1px 0 var(--workspace-edge),
-    var(--shadow-2);
+  background: var(--workspace-glass-strong);
+  box-shadow: inset 0 1px 0 var(--workspace-edge), var(--shadow-2);
 }
-.workspace-preferences:not([open]) .workspace-preferences-panel {
-  display: none;
+.workspace-preferences-panel[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
 }
-.workspace-preferences-panel > p {
+.workspace-preferences-panel::backdrop {
+  background: rgba(12, 18, 29, .46);
+}
+.workspace-preferences-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--workspace-line);
+}
+.workspace-preferences-header h2 {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  font: 700 1.05rem var(--font-ui);
+  overflow-wrap: break-word;
+}
+.workspace-preferences-header button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--workspace-glass);
+  font: 650 .88rem var(--font-ui);
+  cursor: pointer;
+}
+.workspace-preferences-body {
+  display: grid;
+  min-height: 0;
+  gap: 10px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.workspace-preferences-body > p {
   color: var(--text-muted);
-  font: 0.65rem var(--font-meta);
+  font: 0.7rem var(--font-meta);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
+}
+@media (max-width: 600px) {
+  .workspace-preferences-panel {
+    inset-block: auto max(10px, env(safe-area-inset-bottom));
+    inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    width: min(390px, calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
+    margin-block: 0;
+  }
 }
 .workspace-locale-control {
   display: grid;
@@ -626,7 +670,7 @@
   color: var(--text-muted);
   line-height: 1.5;
 }
-.workspace-preferences-panel > p:not(:first-child) {
+.workspace-preferences-body > p:not(:first-child) {
   margin-top: 8px;
 }
 .workspace-preferences-panel :is(.theme-toggle, .locale-toggle) {
@@ -1989,7 +2033,7 @@ dialog.quicklead-backdrop::backdrop {
   .workspace-tool-trigger kbd {
     display: none;
   }
-  .workspace-preferences > summary > span {
+  .workspace-preferences-trigger > span {
     display: none;
   }
   .portal-shell .portal-topbar-copy {
@@ -2038,46 +2082,12 @@ dialog.quicklead-backdrop::backdrop {
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .portal-shell :is(.today-panel, .today-overview, .portal-topbar) {
-    animation: workspace-arrive 600ms var(--workspace-ease) both;
-  }
-  .portal-shell .today-overview {
-    animation-delay: 65ms;
-  }
-  .portal-shell .today-panel {
-    animation-delay: 110ms;
-  }
-  @supports (animation-timeline: view()) {
-    .portal-shell
-      .workspace-content
-      :is(.today-panel, .field-notes-shell > .card) {
-      animation: workspace-reveal linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 24%;
-    }
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
     .portal-shell::before {
       animation: workspace-light linear both;
       animation-timeline: scroll(root block);
     }
-  }
-}
-@keyframes workspace-arrive {
-  from {
-    opacity: 0.8;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes workspace-reveal {
-  from {
-    opacity: 0.72;
-    translate: 0 18px;
-  }
-  to {
-    opacity: 1;
-    translate: none;
   }
 }
 @keyframes workspace-light {
@@ -2110,7 +2120,7 @@ dialog.quicklead-backdrop::backdrop {
   .portal-shell .portal-topbar-actions {
     flex: 1;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 42px;
+    grid-template-columns: minmax(0, 1fr) 44px;
     gap: 8px;
   }
   .portal-shell .portal-topbar-copy {
@@ -2119,8 +2129,8 @@ dialog.quicklead-backdrop::backdrop {
   .portal-shell .portal-quick-add-btn {
     grid-column: 1 / -1;
   }
-  .workspace-preferences > summary {
-    width: 42px;
+  .workspace-preferences-trigger {
+    width: 44px;
     padding: 10px;
   }
   .workspace-tool-trigger {
@@ -2347,7 +2357,7 @@ html[data-mobile-mode="1"] .portal-shell .portal-topbar {
 }
 html[data-mobile-mode="1"] .portal-shell .portal-topbar-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 42px;
+  grid-template-columns: minmax(0, 1fr) 44px;
   gap: 8px;
 }
 html[data-mobile-mode="1"] .portal-shell .portal-topbar-copy {
@@ -2356,31 +2366,54 @@ html[data-mobile-mode="1"] .portal-shell .portal-topbar-copy {
 html[data-mobile-mode="1"] .portal-shell .portal-quick-add-btn {
   grid-column: 1 / -1;
 }
-html[data-mobile-mode="1"] .workspace-preferences > summary {
-  width: 42px;
+html[data-mobile-mode="1"] .workspace-preferences-trigger {
+  width: 44px;
   padding: 10px;
 }
-html[data-mobile-mode="1"] .workspace-preferences > summary > span {
+html[data-mobile-mode="1"] .workspace-preferences-trigger > span {
   display: none;
 }
 
-@media (min-width: 360px) and (max-width: 600px) {
+.workspace-toolbar-label-short {
+  display: none;
+}
+@media (max-width: 600px) {
   :is(html, html[data-mobile-mode="1"]) .portal-shell .portal-topbar {
     padding: 8px;
   }
   :is(html, html[data-mobile-mode="1"]) .portal-shell .portal-topbar-actions {
-    grid-template-columns: minmax(0, 1fr) 42px auto;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) 44px;
     align-items: center;
+    gap: 6px;
+  }
+  :is(html, html[data-mobile-mode="1"]) .portal-shell:not(:has([data-mobile-quick-add]))
+    .portal-topbar-actions:has(> .portal-quick-add-btn) {
+    grid-template-columns: minmax(0, 1.1fr) 44px minmax(0, 1fr);
   }
   :is(html, html[data-mobile-mode="1"]) .portal-shell .portal-quick-add-btn {
     grid-column: auto;
-    padding-inline: 10px;
-    white-space: normal;
+    min-height: 44px;
+    min-width: 0;
+    padding-inline: 8px;
+    font-size: .875rem;
+    white-space: nowrap;
   }
   .portal-shell .workspace-tool-trigger {
-    padding-inline: 8px;
+    min-height: 44px;
     min-width: 0;
-    white-space: normal;
+    gap: 5px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+  .portal-topbar-actions .workspace-toolbar-label-full {
+    display: none;
+  }
+  .portal-topbar-actions .workspace-toolbar-label-short {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -2530,6 +2563,129 @@ html[data-mobile-mode="1"] .workspace-preferences > summary > span {
   border: 1px solid var(--workspace-line);
   border-radius: 12px;
   background: var(--workspace-glass);
+}
+/* Use the existing cards when the workspace is too narrow for a table. */
+.lead-workspace-results { container: lead-results / inline-size; }
+.portal-shell .lead-table {
+  table-layout: fixed;
+  min-width: 0;
+}
+.lead-table-lead-col { width: 28%; }
+.lead-table-status-col { width: 19%; }
+.lead-table-activity-col { width: 16%; }
+.lead-table-action-col { width: 23%; }
+.lead-table-updated-col { width: 14%; }
+
+.portal-shell .lead-table :is(th, td) {
+  padding-inline: clamp(10px, 1.2vw, 18px);
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.portal-shell .lead-table tr:last-child td { border-bottom: 0; }
+.lead-table-name { font-size: 1.03rem; font-weight: 700; }
+.lead-table-service, .lead-table-meta { margin-top: 5px; }
+.lead-table-service, .lead-table-activity, .lead-table-meta, .lead-table-date {
+  font-size: .875rem;
+  line-height: 1.4;
+}
+.lead-table-date {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.lead-table-status, .lead-table-activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+.lead-table-next { display: grid; justify-items: start; gap: 6px; }
+.portal-shell .lead-table :is(.status-pill, .badge, .btn) {
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: pretty;
+}
+.portal-shell .lead-table .status-pill {
+  color: var(--text);
+  font-family: inherit;
+  font-size: .8rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.portal-shell .lead-table .lead-table-action {
+  /* A polished top edge and tinted lower edge make the glass visible at row size. */
+  --lead-glass-color: var(--selected-accent, var(--brand-gold));
+  --lead-glass-edge: color-mix(in srgb, var(--lead-glass-color) 62%, var(--workspace-line));
+  --lead-glass-tint: color-mix(in srgb, var(--lead-glass-color) 34%, var(--workspace-glass-strong));
+  --lead-glass-ink: #142033;
+  --lead-glass-glint: #fffe;
+  --lead-glass-reflection: #fff9;
+  width: fit-content;
+  min-height: 32px;
+  padding: 4px 13px;
+  border: 1px solid var(--lead-glass-edge);
+  border-radius: 999px;
+  background: var(--lead-glass-top, var(--workspace-glass-strong));
+  background:
+    radial-gradient(ellipse 67% 78% at 22% -20%, var(--lead-glass-glint), transparent 95%),
+    linear-gradient(168deg,
+      var(--lead-glass-top, var(--workspace-glass-strong)) 8%,
+      var(--lead-glass-mid, var(--workspace-glass-strong)) 42%,
+      var(--lead-glass-tint) 100%);
+  box-shadow:
+    inset 0 1px 0 var(--lead-glass-reflection),
+    inset 0 -1px 0 color-mix(in srgb, var(--lead-glass-color) 40%, transparent),
+    0 4px 9px -5px color-mix(in srgb, var(--lead-glass-color) 70%, #132b53),
+    0 1px 2px #0002;
+  color: var(--lead-glass-ink);
+  font-size: .875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+:root[data-theme="dark"] .portal-shell .lead-table .lead-table-action {
+  --lead-glass-ink: #f7fbff;
+  --lead-glass-glint: #ffffff45;
+  --lead-glass-reflection: #ffffff72;
+  --lead-glass-tint: color-mix(in srgb, var(--lead-glass-color) 30%, #151b26);
+}
+/* Ocean's navy-to-blue fade follows the reference without recoloring other palettes. */
+:root .portal-shell[data-workspace-accent="ocean"] .lead-table .lead-table-action {
+  --lead-glass-color: #4389e5;
+  --lead-glass-top: #06152f;
+  --lead-glass-mid: #163675;
+  --lead-glass-tint: #2457b4;
+  --lead-glass-edge: #527ac7;
+  --lead-glass-ink: #ffffff;
+  --lead-glass-glint: #b2d8ff36;
+  --lead-glass-reflection: #d1e6ff99;
+}
+.portal-shell .lead-table .lead-table-action:hover {
+  border-color: var(--polish-focus, currentColor);
+  color: var(--lead-glass-ink);
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+.portal-shell .lead-table .lead-table-action:focus-visible {
+  outline: 2px solid var(--polish-focus, currentColor);
+  outline-offset: 2px;
+}
+@media (any-pointer: coarse) {
+  .portal-shell .lead-table .lead-table-action { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .portal-shell .lead-table .lead-table-action {
+    background: ButtonFace;
+    border-color: ButtonText;
+    color: ButtonText;
+    box-shadow: none;
+  }
+  .portal-shell .lead-table .lead-table-action:focus-visible { outline-color: Highlight; }
+}
+.lead-table-review-actions { margin-top: 8px; }
+@container lead-results (max-width: 48rem) {
+  .lead-workspace-results .lead-table-wrap { display: none; }
+  .lead-workspace-results .mobile-list-cards.lead-queue-list { display: grid; gap: 10px; }
 }
 .lead-queue-list {
   list-style: none;
@@ -2962,6 +3118,19 @@ html[data-mobile-mode="1"] .workspace-preferences > summary > span {
   background:
     radial-gradient(ellipse at 88% 0%, var(--workspace-warmth), transparent 62%),
     var(--workspace-glass);
+}
+.invoice-register .invoice-create {
+  margin-block: 12px;
+  min-width: 0;
+}
+.invoice-register .invoice-create summary.btn {
+  display: inline-flex;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.invoice-register .invoice-create summary::-webkit-details-marker {
+  display: none;
 }
 .invoice-register-total {
   display: grid;
@@ -3740,4 +3909,72 @@ html[data-mobile-mode="1"] .workspace-preferences > summary > span {
 .job-visit-photo-upload,
 .job-next-action-card:has(.job-visit-photo-controls) .job-next-action-buttons {
   margin-block-start: 10px;
+}
+
+/* Personal accents live only on the signed-in workspace, never public pages or prints. */
+@media screen {
+  [data-workspace-appearance][data-workspace-accent="orange"] {
+    --personal-accent: #fb974c;
+    --personal-accent-light: #ffc89f;
+    --personal-accent-hover: #eb8135;
+    --personal-accent-link: #974515;
+  }
+  [data-workspace-appearance][data-workspace-accent="red"] {
+    --personal-accent: #f98480;
+    --personal-accent-light: #ffc4c1;
+    --personal-accent-hover: #ef706c;
+    --personal-accent-link: #a82c31;
+  }
+  [data-workspace-appearance][data-workspace-accent="ocean"] {
+    --personal-accent: #7dc6f4;
+    --personal-accent-light: #b4e1ff;
+    --personal-accent-hover: #5bb5ed;
+    --personal-accent-link: #075985;
+  }
+  [data-workspace-appearance][data-workspace-accent="forest"] {
+    --personal-accent: #83d5aa;
+    --personal-accent-light: #b0e8cd;
+    --personal-accent-hover: #61c497;
+    --personal-accent-link: #145c42;
+  }
+  [data-workspace-appearance][data-workspace-accent="iris"] {
+    --personal-accent: #c6a6f2;
+    --personal-accent-light: #dec9fc;
+    --personal-accent-hover: #b38ce8;
+    --personal-accent-link: #62369d;
+  }
+  :root [data-workspace-appearance][data-workspace-accent]:not([data-workspace-accent="gold"]) {
+    --gold: var(--personal-accent);
+    --gold-light: var(--personal-accent-light);
+    --gold-dark: var(--personal-accent-hover);
+    --gold-border: color-mix(in srgb, var(--personal-accent) 48%, transparent);
+    --gold-dim: color-mix(in srgb, var(--personal-accent) 14%, transparent);
+    --brand-gold: var(--gold);
+    --brand-gold-2: var(--gold-light);
+    --brand-gold-hover: var(--gold-dark);
+    --message-outbound-bg: var(--gold-dim);
+    --workspace-warmth: color-mix(in srgb, var(--personal-accent) 13%, transparent);
+    --table-link: var(--personal-accent-link);
+    --hq-accent: var(--personal-accent);
+  }
+  :root[data-theme="dark"] [data-workspace-appearance][data-workspace-accent]:not([data-workspace-accent="gold"]) {
+    --table-link: var(--personal-accent-light);
+  }
+  .portal-shell[data-workspace-accent]:not([data-workspace-accent="gold"]) .btn.primary {
+    background: var(--personal-accent);
+    border-color: var(--personal-accent);
+    color: var(--workspace-on-accent, #111111);
+  }
+  .portal-shell[data-workspace-accent]:not([data-workspace-accent="gold"]) .portal-sidebar .app-nav-link.active {
+    background: linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--personal-accent) 18%, transparent),
+      color-mix(in srgb, var(--personal-accent) 6%, transparent)
+    );
+    border-color: var(--gold-border);
+    color: var(--personal-accent-light);
+  }
+}
+.workspace-preferences .workspace-preferences-panel :is(.theme-toggle-btn, .locale-toggle-btn) {
+  min-height: 44px;
 }

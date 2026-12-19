@@ -1,0 +1,108 @@
+/* One named palette across the signed-in canvas and accents. Ocean is unchanged. */
+@media screen {
+  /* Accent fills use dark ink in both themes; link colors are for unfilled surfaces. */
+  .portal-shell[data-workspace-appearance] {
+    --workspace-on-accent: #111111;
+  }
+  [data-workspace-accent="gold"], [data-accent-swatch="gold"] {
+    --selected-accent: #f2aa2d;
+    --selected-accent-light: #ffd17f;
+    --selected-accent-dark: #dd8d18;
+    --selected-accent-ink: #88480a;
+  }
+  [data-workspace-accent="orange"], [data-accent-swatch="orange"] {
+    --selected-accent: #f88d43;
+    --selected-accent-light: #ffbd8f;
+    --selected-accent-dark: #df6e22;
+    --selected-accent-ink: #934012;
+  }
+  [data-workspace-accent="red"], [data-accent-swatch="red"] {
+    --selected-accent: #f77d76;
+    --selected-accent-light: #ffc3bd;
+    --selected-accent-dark: #ed6761;
+    --selected-accent-ink: #a12b33;
+  }
+  [data-workspace-accent="forest"], [data-accent-swatch="forest"] {
+    --selected-accent: #65c797;
+    --selected-accent-light: #a8e5c6;
+    --selected-accent-dark: #4fb27f;
+    --selected-accent-ink: #165940;
+  }
+  [data-workspace-accent="iris"], [data-accent-swatch="iris"] {
+    --selected-accent: #bb97ee;
+    --selected-accent-light: #ddc6fc;
+    --selected-accent-dark: #a67cde;
+    --selected-accent-ink: #62399a;
+  }
+
+  :root [data-workspace-appearance]:is(
+    [data-workspace-accent="gold"], [data-workspace-accent="orange"], [data-workspace-accent="red"],
+    [data-workspace-accent="forest"], [data-workspace-accent="iris"]
+  ) {
+    --personal-accent: var(--selected-accent);
+    --personal-accent-light: var(--selected-accent-light);
+    --personal-accent-hover: var(--selected-accent-dark);
+    --personal-accent-link: var(--selected-accent-ink);
+    --gold: var(--selected-accent);
+    --gold-light: var(--selected-accent-light);
+    --gold-dark: var(--selected-accent-dark);
+    --gold-dim: color-mix(in srgb, var(--selected-accent) 19%, transparent);
+    --gold-border: color-mix(in srgb, var(--selected-accent) 44%, transparent);
+    --brand-gold: var(--gold);
+    --brand-gold-2: var(--gold-light);
+    --brand-gold-hover: var(--gold-dark);
+    --message-outbound-bg: var(--gold-dim);
+    --workspace-glow: color-mix(in srgb, var(--selected-accent) 18%, transparent);
+    --workspace-warmth: color-mix(in srgb, var(--selected-accent) 13%, transparent);
+    --table-link: var(--selected-accent-ink);
+    --polish-focus: var(--selected-accent-ink);
+    --polish-canvas: color-mix(in srgb, #f4f5f7 91%, var(--selected-accent));
+    --hq-accent: var(--selected-accent);
+  }
+
+  :root[data-theme="dark"] [data-workspace-appearance]:is(
+    [data-workspace-accent="gold"], [data-workspace-accent="orange"], [data-workspace-accent="red"],
+    [data-workspace-accent="forest"], [data-workspace-accent="iris"]
+  ) {
+    --table-link: var(--selected-accent-light);
+    --polish-focus: var(--selected-accent-light);
+    --polish-canvas: color-mix(in srgb, #121316 94%, var(--selected-accent));
+  }
+
+  .portal-shell[data-workspace-appearance][data-workspace-accent="gold"]
+    :is(.btn.primary, .mobile-action-btn.primary):not(.danger, [aria-current], [aria-pressed], [role="tab"], [aria-disabled="true"], :disabled) {
+    background-color: var(--selected-accent);
+    color: var(--workspace-on-accent);
+  }
+
+  .portal-shell[data-workspace-appearance][data-workspace-accent="gold"] .portal-sidebar .app-nav-link.active {
+    background: linear-gradient(110deg, var(--gold-dim), transparent);
+    color: var(--gold-light);
+    border-color: var(--gold-border);
+  }
+}
+
+@media screen and (max-width: 980px) {
+  /* Row actions are filled primary controls, not tinted inline links. */
+  .portal-shell[data-workspace-appearance] .lead-queue-card .lead-queue-actions .btn.primary {
+    background: var(--brand-gold);
+    color: var(--workspace-on-accent);
+    padding-inline: 10px;
+    border-radius: 8px;
+    box-shadow: inset 0 1px 0 #ffffff75;
+  }
+
+  .portal-shell[data-workspace-appearance] .lead-queue-card .lead-queue-actions .btn.primary:active {
+    background: var(--brand-gold-hover);
+    color: var(--workspace-on-accent);
+  }
+}
+
+@media screen {
+  .portal-shell[data-workspace-appearance][data-workspace-accent="ocean"] .today-action-rail > .today-action-scan {
+    --scan-ink: #fff;
+    --scan-rim: #527ac7;
+    --scan-fill: radial-gradient(ellipse 67% 78% at 22% -20%, #b2d8ff36, transparent 95%),
+      linear-gradient(168deg, #06152f 8%, #163675 42%, #2457b4 100%);
+  }
+}

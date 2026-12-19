@@ -7,6 +7,7 @@ import {
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
 import { archiveEstimate, getEstimateForOrg, saveEstimate } from "@/lib/estimates-store";
+import { estimateInvoicePaymentState } from "@/lib/estimate-invoice-payment";
 import { serializeEstimateDetail } from "@/lib/estimates";
 import { capturePortalError } from "@/lib/telemetry";
 
@@ -55,25 +56,43 @@ async function getScopedEstimateOrThrow(estimateId: string) {
   return estimate;
 }
 
-export async function GET(_: Request, props: RouteContext) {
+export async function GET(req: Request, props: RouteContext) {
   const params = await props.params;
   try {
     const actor = await requireAppApiActor();
     const scoped = await getScopedEstimateOrThrow(params.estimateId);
     assertOrgReadAccess(actor, scoped.orgId);
-
-    const estimate = await getEstimateForOrg({
-      orgId: scoped.orgId,
-      estimateId: scoped.id,
-    });
-
-    if (!estimate) {
-      throw new AppApiError("Estimate not found.", 404);
+    const requestedOrgId = new URL(req.url).searchParams.get("orgId");
+    if (requestedOrgId && requestedOrgId !== scoped.orgId) {
+      throw new AppApiError("Estimate not found in this workspace.", 404);
     }
+
+    const canReadPayments = actor.internalUser || ["OWNER", "ADMIN"].includes(actor.calendarAccessRole);
+    const [estimate, linkedInvoices] = await Promise.all([
+      getEstimateForOrg({ orgId: scoped.orgId, estimateId: scoped.id }),
+      canReadPayments ? prisma.invoice.findMany({
+        where: { orgId: scoped.orgId, sourceEstimateId: scoped.id },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, invoiceNumber: true, total: true, amountPaid: true, balanceDue: true },
+      }) : null,
+    ]);
+    if (!estimate) throw new AppApiError("Estimate not found.", 404);
+
+    const invoicePayments = linkedInvoices?.map((invoice) => ({
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      balanceDue: invoice.balanceDue.toNumber(),
+      state: estimateInvoicePaymentState({
+        total: invoice.total.toNumber(),
+        amountPaid: invoice.amountPaid.toNumber(),
+        balanceDue: invoice.balanceDue.toNumber(),
+      }),
+    }));
 
     return NextResponse.json({
       ok: true,
       estimate: serializeEstimateDetail(estimate),
+      invoicePayments,
     });
   } catch (error) {
     await capturePortalError(error, {

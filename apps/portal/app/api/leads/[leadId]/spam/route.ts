@@ -1,3 +1,4 @@
+import { isSpamBlockRequestConfirmed } from "@/lib/spam-block-confirmation";
 import { NextResponse } from "next/server";
 import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
 import { findBlockedCallerByPhone } from "@/lib/blocked-callers";
@@ -17,7 +18,7 @@ type RouteContext = {
   params: Promise<{ leadId: string }>;
 };
 
-export async function POST(_req: Request, props: RouteContext) {
+export async function POST(req: Request, props: RouteContext) {
   const params = await props.params;
   try {
     const actor = await requireAppApiActor();
@@ -42,6 +43,10 @@ export async function POST(_req: Request, props: RouteContext) {
         orgId: lead.orgId,
         leadId: lead.id,
       });
+    }
+
+    if (!isSpamBlockRequestConfirmed(await req.json().catch(() => null))) {
+      throw new AppApiError("Confirm that you want to block this caller.", 400);
     }
 
     const now = new Date();
