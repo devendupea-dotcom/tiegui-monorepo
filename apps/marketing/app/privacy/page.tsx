@@ -17,8 +17,11 @@ export default function PrivacyPage() {
       <main className="tg-main">
         <Section>
           <div className="legal-page">
-            <p className="tg-eyebrow">Last updated April 28, 2026</p>
+            <p className="tg-eyebrow">Last updated September 24, 2026</p>
             <h1 className="tg-display">Privacy Policy</h1>
+            <h2>Website AI demonstration</h2>
+            <p>The live website demo sends your messages and recent chat to Cloudflare Workers AI to generate replies. Use fictional details, not personal, financial or health information. This is not a booking service or clinical advice.</p>
+            <p>We do not save demo conversations in our application database. They remain in the open page until reset or navigation. If you choose Continue in the planner, your messages are copied into an editable draft in this browser tab for up to 24 hours. They are not submitted to Deven until you review and send the planner brief. We temporarily process your IP address to enforce limits, storing only daily salted hashes and request counts. Scheduled cleanup removes entries older than two days. Cloudflare processes requests under its privacy and service policies.</p>
             <p className="tg-lead">
               TieGui Solutions collects only the information needed to provide websites, CRM, scheduling,
               messaging, and automation services for our customers.
@@ -47,6 +50,17 @@ export default function PrivacyPage() {
                 route leads, send requested communications, support customer accounts, secure the service,
                 troubleshoot delivery, meet legal and carrier requirements, and improve our systems.
               </p>
+            </section>
+
+            <section>
+              <h2>Project Planner</h2>
+              <p>The planner assembles recommendations using industry-specific rules in your browser.
+                Your planning answers are not sent to an AI provider. Please leave out passwords
+                and private customer information.</p>
+              <p>Business answers are saved in this browser tab for up to 24 hours. Use Start fresh
+                to clear them. Your plan stays in your browser unless you choose to submit it.
+                When you send your reviewed brief, we save that brief and your contact details
+                in TieGui’s inquiry system so we can respond about your project.</p>
             </section>
 
             <section>

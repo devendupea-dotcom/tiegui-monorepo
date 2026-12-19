@@ -106,3 +106,26 @@ test('planner rules and signed handoff',async t=>{
  });
  } finally { globalThis.fetch=originalFetch;for(const k of Object.keys(process.env))if(!(k in originalEnv))delete process.env[k];Object.assign(process.env,originalEnv); }
 });
+
+const chat = await import(compile(readFileSync(new URL("../lib/chat-handoff.ts", import.meta.url), "utf8")));
+
+test("website chat passes only the visitor's text into an editable planner draft", () => {
+  const payload = chat.makeChatHandoff([
+    { role: "user", content: "I run an auto shop." },
+    { role: "assistant", content: "A generated reply" },
+    { role: "user", content: "Our budget is $3,000." },
+  ]);
+  payload.business.company = "Unrelated field";
+  assert.deepEqual(chat.readChatHandoff(JSON.stringify(payload)), {
+    challenge: "I run an auto shop.\n\nOur budget is $3,000.",
+    industry: "Auto services",
+  });
+});
+
+test("planner discards invalid, expired and oversized chat drafts", () => {
+  const draft = chat.makeChatHandoff([{ role: "user", content: "A".repeat(1800) }]);
+  assert.equal(draft.business.challenge.length, 1500);
+  assert.equal(chat.readChatHandoff("invalid"), null);
+  assert.equal(chat.readChatHandoff(JSON.stringify({ ...draft, savedAt: Date.now() - 86400001 })), null);
+  assert.equal(chat.readChatHandoff(JSON.stringify({ ...draft, business: { challenge: "A".repeat(1501) } })), null);
+});

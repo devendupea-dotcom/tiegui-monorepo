@@ -1,0 +1,606 @@
+/* Niche editions of the TieGui studio. No content depends on motion or hover. */
+.auto-shops {
+  --niche-paper: #e8e6dc;
+  --niche-ink: #16241e;
+  --niche-accent: #d6bb7b;
+  --niche-line: #d6bb7b40;
+  --niche-surface: #102019;
+}
+.auto-shops .pf-container {
+  width: min(90%, 1280px);
+}
+.auto-shops .hs-hero {
+  background: #0a1711;
+  background-image: none;
+  overflow: visible;
+}
+.auto-shops .hs-topline {
+  padding: 24px 0;
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  line-height: 1.6;
+  border-color: var(--niche-line);
+  color: #bec9c2;
+}
+.auto-shops .hs-hero-grid {
+  display: grid;
+  grid-template-columns: 1.18fr 0.82fr;
+  align-items: end;
+  gap: 8%;
+  padding: 68px 0 52px;
+}
+.auto-shops .hs-hero h1 {
+  font-size: clamp(56px, 6.7vw, 96px);
+  line-height: 1.01;
+  font-weight: 500;
+  letter-spacing: -0.06em;
+  margin: 20px 0 0;
+  text-wrap: balance;
+}
+.auto-shops .hs-hero h1 em {
+  color: var(--niche-accent);
+}
+.auto-shops .pf-eyebrow {
+  font-size: 11px;
+  line-height: 1.7;
+  letter-spacing: 0.12em;
+  color: var(--niche-accent);
+}
+.auto-shops .niche-intro {
+  padding-bottom: 6px;
+}
+.auto-shops .niche-intro > p {
+  font-size: 18px;
+  line-height: 1.75;
+  color: #c8d1cb;
+  max-width: 42ch;
+}
+.auto-shops p {
+  text-wrap: pretty;
+}
+.auto-shops h2,
+.auto-shops .pf-section-head h2 {
+  font-size: clamp(36px, 4.6vw, 64px);
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.auto-shops .hs-actions {
+  gap: 18px 24px;
+  margin: 28px 0 0;
+}
+.auto-shops .pf-button {
+  min-height: 50px;
+  padding: 17px 22px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: var(--niche-accent);
+  color: #152119;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.auto-shops .pf-text-link {
+  font-size: 14px;
+  line-height: 1.7;
+  color: #f0f2e9;
+}
+.auto-shops .hs-signature {
+  margin-top: 28px;
+  border-color: var(--niche-line);
+  padding-left: 18px;
+}
+.auto-shops .hs-signature p {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #b9c5bd;
+}
+.auto-proof {
+  min-width: 0;
+  position: relative;
+}
+.auto-proof > .pf-eyebrow {
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.auto-proof > .pf-eyebrow::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--niche-line);
+}
+.auto-proof > a {
+  display: block;
+  background: var(--niche-surface);
+  border: 1px solid #d6bb7b50;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 24px 80px #0003;
+}
+.niche-framebar {
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid #d6bb7b30;
+  color: #c3cec6;
+  font-size: 11px;
+  line-height: 1.6;
+  letter-spacing: 0.025em;
+}
+.niche-framebar i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--niche-accent);
+  box-shadow:
+    10px 0 0 #d6bb7b55,
+    20px 0 0 #d6bb7b22;
+  margin-right: 18px;
+  flex: none;
+}
+.niche-framebar b {
+  margin-left: auto;
+  font-size: 16px;
+  font-weight: 400;
+}
+.auto-proof img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0;
+}
+.auto-caption {
+  padding: 24px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-top: 1px solid #d6bb7b30;
+}
+.auto-caption strong {
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+.auto-caption span {
+  font-size: 14px;
+  color: var(--niche-accent);
+}
+.auto-proof > p:last-child {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #aebeb3;
+  margin-top: 16px;
+}
+.auto-shops .hs-bottomline {
+  animation: none;
+  margin-top: 40px;
+  padding: 24px 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  font-size: 10px;
+  line-height: 1.7;
+  letter-spacing: 0.12em;
+  border-color: var(--niche-line);
+  color: #b6c5bb;
+}
+.auto-shops .pf-section {
+  padding: 96px 0;
+}
+.auto-shops .pf-section-head {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  align-items: end;
+  gap: 10%;
+  margin-bottom: 52px;
+}
+.auto-shops .pf-section-head > p {
+  font-size: 17px;
+  line-height: 1.8;
+  color: #bfccc3;
+  max-width: 44ch;
+}
+.auto-shops .pf-section-head h2 {
+  margin-top: 18px;
+}
+.auto-grid {
+  display: block;
+  counter-reset: niche-step;
+}
+.auto-grid article {
+  display: grid;
+  grid-template-columns: 160px 1fr 1.3fr;
+  gap: 32px;
+  align-items: start;
+  padding: 34px 0;
+  border-top: 1px solid var(--niche-line);
+}
+.auto-grid article:last-child {
+  border-bottom: 1px solid var(--niche-line);
+}
+.auto-grid article > span {
+  font-size: 10px;
+  line-height: 1.7;
+  letter-spacing: 0.09em;
+  color: var(--niche-accent);
+  padding-top: 5px;
+}
+.auto-grid h3 {
+  font-size: clamp(21px, 2vw, 27px);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  margin: 0;
+  max-width: 20ch;
+  font-weight: 500;
+}
+.auto-grid p,
+.auto-two p {
+  font-size: 16px;
+  line-height: 1.8;
+  color: #c0cdc5;
+  max-width: 62ch;
+}
+.auto-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10%;
+}
+.auto-two h2 {
+  margin-top: 18px;
+}
+.auto-two p + p {
+  margin-top: 20px;
+}
+.auto-two .auto-lead {
+  font-size: clamp(21px, 2vw, 27px);
+  line-height: 1.45;
+  letter-spacing: -0.025em;
+  color: #f3f5ee;
+}
+.auto-two .auto-note {
+  font-size: 13px;
+  line-height: 1.85;
+}
+.auto-two .pf-text-link {
+  display: inline-block;
+  margin-top: 26px;
+}
+.auto-two .hs-actions .pf-text-link {
+  margin: 0;
+}
+.auto-shops .niche-case {
+  background: var(--niche-paper);
+  color: var(--niche-ink);
+}
+.niche-case .auto-two {
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: 12%;
+}
+.niche-case .pf-eyebrow {
+  color: #59634d;
+}
+.niche-case h2 em {
+  color: #53664d;
+}
+.niche-case .auto-two p {
+  color: #45544b;
+}
+.niche-case .auto-two .auto-lead {
+  color: var(--niche-ink);
+}
+.niche-case .auto-two .pf-text-link {
+  color: var(--niche-ink);
+  border-color: #16241e55;
+}
+.auto-shops .niche-systems {
+  background: #0b1510;
+}
+.auto-shops .niche-systems h2 {
+  font-size: clamp(34px, 3.8vw, 52px);
+}
+.auto-shops .niche-close {
+  background: #14271c;
+  border-top: 1px solid var(--niche-line);
+  padding: 110px 0;
+}
+.auto-shops .niche-close h2 {
+  font-size: clamp(46px, 5.1vw, 72px);
+}
+.auto-shops .niche-close .auto-two {
+  align-items: center;
+}
+.auto-shops a:focus-visible {
+  outline: 3px solid var(--niche-accent);
+  outline-offset: 6px;
+}
+.auto-shops .niche-case a:focus-visible {
+  outline-color: var(--niche-ink);
+}
+.auto-shops .hs-hero-copy,
+.auto-shops .hs-bottomline {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+/* Three materials, one studio identity. */
+.niche-auto {
+  --niche-paper: #e2e6e4;
+  --niche-ink: #18252a;
+  --niche-surface: #142024;
+}
+.niche-auto .hs-hero {
+  background: #0e191c;
+}
+.niche-auto .auto-proof > a {
+  border-radius: 3px;
+}
+.niche-auto .niche-case h2 em {
+  color: #425e67;
+}
+.niche-landscape {
+  --niche-paper: #e4e7d8;
+  --niche-accent: #d9c898;
+  --niche-surface: #14261b;
+}
+.niche-landscape .hs-hero {
+  background: #0b1d13;
+}
+.niche-landscape .auto-proof > a {
+  border-radius: 18px 18px 4px 4px;
+}
+.niche-practice {
+  --niche-paper: #eee5d9;
+  --niche-ink: #362c29;
+  --niche-accent: #dfc4a5;
+  --niche-surface: #2a2923;
+}
+.niche-practice .hs-hero {
+  background: #1a1d18;
+}
+.niche-practice .hs-hero h1 {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(56px, 6.7vw, 96px);
+  letter-spacing: -0.055em;
+}
+.niche-practice .auto-proof > a {
+  border-radius: 18px;
+}
+.niche-practice .niche-case h2 em {
+  color: #785d4f;
+}
+.niche-practice .niche-case .pf-eyebrow {
+  color: #756256;
+}
+.niche-practice .niche-case .auto-two p {
+  color: #66584e;
+}
+.niche-practice .niche-close {
+  background: #24271e;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auto-shops .hs-hero-copy {
+    animation: niche-enter 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .auto-shops .niche-intro {
+    animation: niche-enter 650ms 70ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .auto-shops .auto-proof {
+    animation: niche-enter 700ms 120ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .auto-shops .pf-button,
+  .auto-proof > a,
+  .auto-caption span {
+    transition:
+      transform 220ms ease,
+      box-shadow 220ms ease,
+      border-color 220ms ease;
+  }
+  .auto-proof > a:focus-visible {
+    transform: translateY(-3px);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .auto-proof > a:hover {
+      transform: translateY(-3px);
+      border-color: var(--niche-accent);
+      box-shadow: 0 30px 80px #0005;
+    }
+    .auto-proof > a:hover .auto-caption span {
+      transform: translate(3px, -2px);
+    }
+    .auto-shops .pf-button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px #0004;
+    }
+  }
+}
+@keyframes niche-enter {
+  from {
+    opacity: 0.72;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (max-width: 1000px) {
+  .auto-shops .hs-hero-grid {
+    gap: 5%;
+    grid-template-columns: 1.1fr 0.9fr;
+    padding-top: 52px;
+  }
+  .auto-shops .hs-hero h1,
+  .niche-practice .hs-hero h1 {
+    font-size: clamp(48px, 6.5vw, 68px);
+  }
+  .auto-shops .niche-intro > p {
+    font-size: 16px;
+  }
+  .auto-grid article {
+    grid-template-columns: 120px 1fr 1.2fr;
+    gap: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .auto-shops .pf-container {
+    width: 89%;
+  }
+  .auto-shops .hs-topline {
+    font-size: 9px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 20px 0;
+  }
+  .auto-shops .hs-topline span:last-child {
+    display: none;
+  }
+  .auto-shops .hs-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 40px 0;
+  }
+  .auto-shops .hs-hero h1,
+  .niche-practice .hs-hero h1 {
+    font-size: clamp(40px, 11.3vw, 70px);
+    line-height: 1.05;
+    margin: 16px 0 0;
+    letter-spacing: -0.05em;
+  }
+  .auto-shops .niche-intro {
+    padding: 0;
+  }
+  .auto-shops .niche-intro > p {
+    font-size: 16px;
+    line-height: 1.75;
+    max-width: 48ch;
+  }
+  .auto-shops .hs-actions {
+    margin-top: 24px;
+    gap: 20px;
+  }
+  .auto-shops .hs-signature {
+    margin-top: 24px;
+  }
+  .auto-shops .pf-button {
+    font-size: 14px;
+    padding: 16px 20px;
+  }
+  .auto-proof > .pf-eyebrow {
+    font-size: 10px;
+    gap: 12px;
+  }
+  .niche-framebar {
+    padding: 11px 13px;
+    font-size: 9px;
+    gap: 8px;
+  }
+  .niche-framebar i {
+    width: 4px;
+    height: 4px;
+    box-shadow:
+      7px 0 0 #d6bb7b55,
+      14px 0 0 #d6bb7b22;
+    margin-right: 15px;
+  }
+  .niche-framebar span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .auto-caption {
+    padding: 18px;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .auto-caption strong {
+    font-size: 19px;
+  }
+  .auto-caption span {
+    font-size: 13px;
+  }
+  .auto-proof > p:last-child {
+    font-size: 11px;
+    margin-top: 12px;
+  }
+  .auto-shops .hs-bottomline {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    font-size: 9px;
+    gap: 12px 20px;
+    margin-top: 28px;
+    padding: 20px 0;
+  }
+  .auto-shops .pf-section {
+    padding: 60px 0;
+  }
+  .auto-shops h2,
+  .auto-shops .pf-section-head h2 {
+    font-size: clamp(32px, 8.8vw, 44px);
+    line-height: 1.1;
+  }
+  .auto-shops .pf-section-head {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    margin-bottom: 34px;
+  }
+  .auto-shops .pf-section-head > p {
+    font-size: 16px;
+    line-height: 1.8;
+  }
+  .auto-grid article {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 28px 0;
+  }
+  .auto-grid article > span {
+    padding: 0;
+  }
+  .auto-grid h3 {
+    font-size: 23px;
+    max-width: none;
+  }
+  .auto-grid p,
+  .auto-two p {
+    font-size: 16px;
+  }
+  .auto-two,
+  .niche-case .auto-two {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .auto-two h2 {
+    margin-top: 14px;
+  }
+  .auto-two .auto-lead {
+    font-size: 22px;
+  }
+  .auto-two .auto-note {
+    font-size: 13px;
+  }
+  .auto-shops .niche-systems h2 {
+    font-size: 32px;
+  }
+  .auto-shops .niche-close {
+    padding: 70px 0;
+  }
+  .auto-shops .niche-close h2 {
+    font-size: 42px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auto-shops *,
+  .auto-shops *::before,
+  .auto-shops *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

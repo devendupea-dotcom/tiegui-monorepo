@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buildQuestions, buildPlan, readPlannerInput, makeBrief, type Business, type Answer, type Questions, type Plan } from "../../lib/planner";
+import { CHAT_HANDOFF_KEY, readChatHandoff } from "../../lib/chat-handoff";
 import { industries as demoIndustries } from "../ai-demo/scenarios";
 const empty: Business = { company: "", industry: "", challenge: "", website: "", tools: "", volume: "", budget: "", timing: "" };
 const industries = ["Landscaping & trades", "Auto services", "Real estate", "Therapy & coaching", "Professional services", "Retail & hospitality", "Something else"];
@@ -11,6 +12,7 @@ export default function Planner({ enabled }: { enabled: boolean }) {
   const [servicePath, setServicePath] = useState<ServicePath>("website");
   const [decision, setDecision] = useState("");
   const [business, setBusiness] = useState<Business>(empty);
+  const [pendingChat, setPendingChat] = useState<Partial<Business> | null>(null);
   const [demoChoice, setDemoChoice] = useState<{ industry: string; challenge: string; label: string } | null>(null);
   const [questions, setQuestions] = useState<Questions | null>(null);
   const [answers, setAnswers] = useState<Answer[]>([]);
@@ -34,18 +36,33 @@ export default function Planner({ enabled }: { enabled: boolean }) {
   const submissionId = useRef("");
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
+    let previous: Business = empty;
     try {
       const saved = sessionStorage.getItem("tiegui-planner-v1");
       if (saved) {
         const x = JSON.parse(saved);
         if (x.business && Object.keys(empty).every(k => typeof x.business[k] === "string") && x.savedAt > Date.now() - 86400000) {
-          setBusiness(x.business);
+          previous = x.business;
+          setBusiness(previous);
         }
       }
     } catch { /* Storage may be disabled. */ }
     const params = new URLSearchParams(window.location.search);
     const path = params.get("path");
     if (path === "website" || path === "content" || path === "systems") setServicePath(path);
+    if (path === "website" && params.get("from") === "chat") {
+      try {
+        const chat = readChatHandoff(sessionStorage.getItem(CHAT_HANDOFF_KEY));
+        sessionStorage.removeItem(CHAT_HANDOFF_KEY);
+        if (chat?.challenge) {
+          if (Object.keys(empty).some(key => previous[key as keyof Business].trim())) {
+            setPendingChat(chat);
+          } else {
+            setBusiness({ ...empty, ...chat });
+          }
+        }
+      } catch { /* A draft is optional when the browser blocks storage. */ }
+    }
     const selectedIndustry = demoIndustries.find(item => item.id === params.get("demo"));
     const selectedScenario = selectedIndustry?.scenarios.find(item => item.id === params.get("scenario"));
     if (selectedIndustry && selectedScenario) {
@@ -67,6 +84,7 @@ export default function Planner({ enabled }: { enabled: boolean }) {
   function update(key: keyof Business, value: string) { setBusiness(b => ({ ...b, [key]: value })); }
   function reset() {
     if (!window.confirm("Clear your answers and generated plan?")) return;
+    setPendingChat(null);
     setDecision(""); setBusiness(empty); setQuestions(null); setAnswers([]); setPlan(null); setBrief(""); setStep(0); setError(""); setSent(false); setShowBrief(false); setContact({ name: "", email: "", phone: "" }); setConsent(false);
     try { sessionStorage.removeItem("tiegui-planner-v1"); } catch { /* Optional storage. */ }
   }
@@ -106,6 +124,17 @@ export default function Planner({ enabled }: { enabled: boolean }) {
   return <div className="planner pf-container">
     <header className="planner-heading"><p className="pf-eyebrow"><span className="planner-live-dot" /> THE TIEGUI PROJECT PLANNER</p><h1>Your business.<br/><em>Let’s map what’s next.</em></h1><p>Tell us what needs to work better. Get a website direction, a practical workflow, and a plan you can actually discuss.</p><div className="planner-benefits"><span>No contact details to start</span><span>Built around your answers</span><span>Yours to keep</span></div></header>
     <aside className="planner-demo-link" hidden={servicePath !== "systems"}><div><span className="pf-eyebrow">SEE THE POSSIBILITIES</span><h2>What could AI do for your business?</h2><p>Try a customer inquiry, a project update, or a listing draft. See the input, the result, and where you stay in control.</p></div><a className="pf-button pf-button--dark" href="/ai-demo">Explore the interactive examples ↗</a></aside>
+    {pendingChat && step === 0 && (
+      <div className="planner-example-context">
+        <strong>You already have a draft in this tab.</strong>
+        <p>Keep your answers or start a new draft with your chat notes.</p>
+        <button type="button" className="planner-secondary" onClick={() => setPendingChat(null)}>Keep my draft</button>
+        <button type="button" className="planner-secondary" onClick={() => {
+          setBusiness({ ...empty, ...pendingChat });
+          setPendingChat(null);
+        }}>Use my chat notes</button>
+      </div>
+    )}
     {demoChoice && step === 0 && <div className="planner-example-context"><strong>Your example: {demoChoice.label}</strong><p>Use this workflow as a starting point for your project. Your existing answers are kept unless you choose to replace the goal.</p><button type="button" className="planner-secondary" onClick={()=>{setBusiness(current=>({...current,industry:demoChoice.industry,challenge:demoChoice.challenge}));setDemoChoice(null);}}>Use this example as my goal</button></div>}
     {!enabled && <div className="planner-unavailable" role="status"><strong>The live planner is temporarily unavailable.</strong><p>You can still explore what we build or talk through your project directly with Deven.</p><a className="pf-text-link" href="/contact">Start a conversation ↗</a></div>}
     <nav className="planner-progress" aria-label="Planning progress">{stages.map((title, i) => <div key={title} aria-current={i === step ? "step" : undefined} className={i <= step ? "is-current" : ""}><span>{i < step ? "✓" : `0${i + 1}`}</span><b>{title}</b></div>)}</nav>

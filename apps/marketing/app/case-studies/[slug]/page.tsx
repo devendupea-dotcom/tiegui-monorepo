@@ -11,17 +11,15 @@ import Card from "../../_components/ui/Card";
 import Section from "../../_components/ui/Section";
 
 type CaseStudyPageProps = {
-  params: {
-    slug: string;
-  };
+  params: Promise<{ slug: string }>;
 };
 
 export function generateStaticParams() {
   return CASE_STUDIES.map((study) => ({ slug: study.slug }));
 }
 
-export function generateMetadata({ params }: CaseStudyPageProps): Metadata {
-  const study = getCaseStudyBySlug(params.slug);
+export async function generateMetadata({ params }: CaseStudyPageProps): Promise<Metadata> {
+  const study = getCaseStudyBySlug((await params).slug);
 
   if (!study) {
     return {
@@ -51,8 +49,8 @@ export function generateMetadata({ params }: CaseStudyPageProps): Metadata {
   };
 }
 
-export default function CaseStudyPage({ params }: CaseStudyPageProps) {
-  const study = getCaseStudyBySlug(params.slug);
+export default async function CaseStudyPage({ params }: CaseStudyPageProps) {
+  const study = getCaseStudyBySlug((await params).slug);
 
   if (!study) {
     notFound();

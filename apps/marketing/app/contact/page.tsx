@@ -6,6 +6,7 @@ import SiteHeader from "../_components/SiteHeader";
 import ButtonLink from "../_components/ui/ButtonLink";
 import Card from "../_components/ui/Card";
 import Section from "../_components/ui/Section";
+import "../portfolio.css";
 
 const { contact } = siteCopy;
 
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
 
 export default function ContactPage() {
   return (
-    <div className="tg-site">
+    <div className="tg-site pf-site pf-contact">
       <SiteHeader />
 
       <main className="tg-main">

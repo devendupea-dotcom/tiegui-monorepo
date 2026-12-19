@@ -73,7 +73,14 @@ export async function POST(request: NextRequest) {
         { status: r.status === 429 ? 429 : 502, headers },
       );
     }
-    return NextResponse.json(await r.json(), { status: r.status, headers });
+    const data = await r.json();
+    if (typeof data?.reply !== "string" || !data.reply.trim()) {
+      return NextResponse.json(
+        { error: "Assistant unavailable. Please try later." },
+        { status: 502, headers },
+      );
+    }
+    return NextResponse.json({ reply: data.reply.slice(0, 1200) }, { headers });
   } catch (error) {
     if (error instanceof BodyTooLarge)
       return NextResponse.json(
