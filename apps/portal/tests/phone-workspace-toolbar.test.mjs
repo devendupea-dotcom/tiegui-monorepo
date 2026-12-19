@@ -39,7 +39,26 @@ test("appearance choices and Add Lead workspace guard are unchanged", () => {
   const add = read("app/quick-add-lead-button.tsx");
   assert.match(prefs, /<ThemeToggle accountId=\{accountId\}/);
   assert.match(prefs, /<AccentPicker key=\{accountId\} accountId=\{accountId\}/);
-  assert.match(prefs, /<LocaleToggle \/>/);
+  assert.doesNotMatch(prefs, /LocaleToggle|data-initials|daily-avatar/);
   assert.match(add, /if \(!canOpen\) \{\s*return null/);
   assert.match(add, /onClick=\{\(event\) => openModal\(event.currentTarget\)\}/);
+});
+
+test("the portal and HQ put a one-tap language switch beside the preferences gear", () => {
+  for (const file of ["app/layout.tsx", "hq/layout.tsx"]) {
+    const header = read(file);
+    assert.match(header, /<LocaleToggle quickSwitch \/>\}?\s*<WorkspacePreferences accountId=\{user.id\} \/>/);
+    assert.doesNotMatch(header, /initials=|daily-avatar/);
+  }
+  const prefs = read("app/workspace-preferences.tsx");
+  assert.match(prefs, /className="workspace-preferences-trigger"[\s\S]*aria-label=\{title\}[\s\S]*<svg/);
+  const css = read("daily-workspace.css");
+  // More in the bottom dock uses the same button class as the embedded top menu.
+  assert.doesNotMatch(css, /[.]daily-header:has\([.]mobile-portal-menu-btn\) [.]daily-language-switch span/);
+  const language = read("app/locale-toggle.tsx");
+  assert.match(language, /className="daily-language-switch"/);
+  assert.match(language, /locale === "en" \? "es" : "en"/);
+  assert.match(language, /onClick=\{\(\) => applyLocale\(target\)\}/);
+  assert.match(language, /target === "es" \? "Español" : "English"/);
+  assert.match(language, /if \(!setLocalePersistence\(nextLocale\)\)/);
 });

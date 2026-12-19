@@ -6,6 +6,7 @@ import { checkRequiredTables } from "@/lib/internal-health";
 import { getRequestI18nContext } from "@/lib/i18n";
 import { requireInternalUser } from "@/lib/session";
 import HqNav from "./hq-nav";
+import LocaleToggle from "../app/locale-toggle";
 import WorkspacePreferences from "../app/workspace-preferences";
 import styles from "./hq.module.css";
 import PortalActionFeedback from "../_components/portal-action-feedback";
@@ -64,6 +65,7 @@ export default async function HqLayout({
           <div className={styles.bar}>
             <div className={styles.brand}><TieGuiBrand compact /><span>HQ</span></div>
             <div className={styles.actions}>
+              <LocaleToggle quickSwitch />
               <WorkspacePreferences accountId={user.id} />
               <a className={styles.action} href="/api/auth/signout?callbackUrl=%2Flogin">Sign out</a>
             </div>

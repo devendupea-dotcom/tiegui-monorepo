@@ -7,6 +7,7 @@ import {
 } from "@/lib/endeavor-portal";
 import { prisma } from "@/lib/prisma";
 import LoginForm from "./login-form";
+import { homeScreenMetadata } from "../home-screen-metadata";
 
 type LoginPageProps = { searchParams: Promise<{ workspace?: string }> };
 
@@ -15,7 +16,7 @@ export async function generateMetadata({
 }: LoginPageProps): Promise<Metadata> {
   return (await searchParams).workspace === "endeavor" && endeavorPortalOrgId()
     ? { title: { absolute: "Staff sign-in | Endeavor Homes NW" } }
-    : {};
+    : homeScreenMetadata;
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {

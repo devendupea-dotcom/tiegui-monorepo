@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import {
   PORTAL_LOCALE_COOKIE,
   PORTAL_LOCALE_STORAGE_KEY,
@@ -20,10 +20,11 @@ function setLocalePersistence(locale: PortalLocale): boolean {
   return cookieSaved;
 }
 
-export default function LocaleToggle({ fullNames = false }: { fullNames?: boolean }) {
+export default function LocaleToggle({ fullNames = false, quickSwitch = false }: { fullNames?: boolean; quickSwitch?: boolean }) {
   const router = useRouter();
   const locale = useLocale() as PortalLocale;
   const t = useTranslations("localeToggle");
+  const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,7 +33,7 @@ export default function LocaleToggle({ fullNames = false }: { fullNames?: boolea
   }, [locale]);
 
   function applyLocale(nextLocale: PortalLocale) {
-    if (nextLocale === locale) {
+    if (pending || nextLocale === locale) {
       return;
     }
     if (!setLocalePersistence(nextLocale)) {
@@ -40,32 +41,50 @@ export default function LocaleToggle({ fullNames = false }: { fullNames?: boolea
       return;
     }
     setNotice(null);
-    router.refresh();
+    startTransition(() => router.refresh());
   }
+
+  const target = locale === "en" ? "es" : "en";
+  const label = target === "es" ? "Cambiar a Español" : "Switch to English";
 
   return (
     <div className="workspace-locale-control">
-    <div className="locale-toggle" role="group" aria-label={t("groupLabel")}>
-      <button
-        type="button"
-        className={`locale-toggle-btn ${locale === "en" ? "active" : ""}`}
-        aria-pressed={locale === "en"}
-        lang={fullNames ? "en" : undefined}
-        onClick={() => applyLocale("en")}
-      >
-        {fullNames ? "English" : t("englishShort")}
-      </button>
-      <button
-        type="button"
-        className={`locale-toggle-btn ${locale === "es" ? "active" : ""}`}
-        aria-pressed={locale === "es"}
-        lang={fullNames ? "es" : undefined}
-        onClick={() => applyLocale("es")}
-      >
-        {fullNames ? "Español" : t("spanishShort")}
-      </button>
-    </div>
-    {notice ? <p className="workspace-locale-notice" role="status">{notice}</p> : null}
+      {quickSwitch ? (
+        <button
+          type="button"
+          className="daily-language-switch"
+          aria-label={label}
+          title={label}
+          lang={target}
+          aria-busy={pending}
+          onClick={() => applyLocale(target)}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5" />
+            <ellipse cx="12" cy="12" rx="4" ry="9.5" />
+            <path d="M2.5 12h19" />
+          </svg>
+          <span>{target === "es" ? "Español" : "English"}</span>
+        </button>
+      ) : (
+        <div className="locale-toggle" role="group" aria-label={t("groupLabel")}>
+          {(["en", "es"] as const).map((language) => (
+            <button
+              key={language}
+              type="button"
+              className={`locale-toggle-btn ${locale === language ? "active" : ""}`}
+              aria-pressed={locale === language}
+              lang={fullNames ? language : undefined}
+              onClick={() => applyLocale(language)}
+            >
+              {fullNames
+                ? (language === "en" ? "English" : "Español")
+                : t(language === "en" ? "englishShort" : "spanishShort")}
+            </button>
+          ))}
+        </div>
+      )}
+      {notice && <p className="workspace-locale-notice" role="status">{notice}</p>}
     </div>
   );
 }

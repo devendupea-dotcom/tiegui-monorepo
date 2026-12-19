@@ -4,10 +4,9 @@ import { useId, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
 import ThemeToggle from "./theme-toggle";
-import LocaleToggle from "./locale-toggle";
 import AccentPicker from "./accent-picker";
 
-export default function WorkspacePreferences({ accountId, initials }: { accountId?: string; initials?: string }) {
+export default function WorkspacePreferences({ accountId }: { accountId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -31,19 +30,18 @@ export default function WorkspacePreferences({ accountId, initials }: { accountI
         type="button"
         className="workspace-preferences-trigger"
         aria-label={title}
+        title={title}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={`${id}-dialog`}
         onClick={openPreferences}
       >
-        {initials ? <span className="daily-avatar" data-initials={initials} aria-hidden="true" /> : <>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-          <path d="M4 7h5m4 0h7M4 17h9m4 0h3" />
-          <circle cx="11" cy="7" r="2" />
-          <circle cx="15" cy="17" r="2" />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m9.5 4 .5-2h4l.5 2 2.1 1.2 2-.6 2 3.5-1.5 1.5v4.8l1.5 1.5-2 3.5-2-.6-2.1 1.2-.5 2h-4l-.5-2-2.1-1.2-2 .6-2-3.5 1.5-1.5V9.6L3.4 8.1l2-3.5 2 .6Z" />
+          <circle cx="12" cy="12" r="3.5" />
         </svg>
         <span>{title}</span>
-        </>}
       </button>
       <dialog
         ref={dialog}
@@ -76,8 +74,6 @@ export default function WorkspacePreferences({ accountId, initials }: { accountI
           <p>{spanish ? "Apariencia" : "Appearance"}</p>
           <ThemeToggle accountId={accountId} />
           {accountId && <AccentPicker key={accountId} accountId={accountId} />}
-          <p>{spanish ? "Idioma" : "Language"}</p>
-          <LocaleToggle />
         </div>
       </dialog>
     </div>

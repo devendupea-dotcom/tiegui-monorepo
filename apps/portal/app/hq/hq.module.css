@@ -92,6 +92,7 @@
 @media (max-width: 680px) {
   .split { grid-template-columns: 1fr; }
   .header { padding: 12px; }
+  .nav { grid-template-columns: repeat(4, auto); }
   .nav a { padding-inline: 3px; }
 }
 @media (prefers-reduced-motion: reduce) {

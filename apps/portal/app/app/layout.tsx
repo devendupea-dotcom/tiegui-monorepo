@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homeScreenMetadata } from "../home-screen-metadata";
 import WorkspaceBrandLink from "./_components/workspace-brand-link";
 import { endeavorPortalOrgId, getEndeavorPortalBrand, getEndeavorPreviewBrand } from "@/lib/endeavor-portal";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
@@ -26,6 +27,7 @@ import PortalActionFeedback from "../_components/portal-action-feedback";
 import WorkspaceScrollFade from "../_components/workspace-scroll-fade";
 
 export const dynamic = "force-dynamic";
+export const metadata = homeScreenMetadata;
 
 export default async function ClientPortalLayout({
   children,
@@ -130,7 +132,6 @@ export default async function ClientPortalLayout({
   const workspaceLabel = locale.startsWith("es")
     ? "Tu espacio"
     : "Your workspace";
-  const initials = (user.name?.trim() || displayName).split(/\s+/).slice(0, 2).map((part: string) => part[0]).join("").toUpperCase();
   const workspaceNames = workspaceRoles.length > 1
     ? await prisma.organization.findMany({
         where: { id: { in: workspaceRoles.map(({ orgId }) => orgId) } },
@@ -172,7 +173,6 @@ export default async function ClientPortalLayout({
           />
 
           <section className="portal-profile">
-            {!endeavorBrand && <span className="daily-avatar" aria-hidden="true">{initials}</span>}
             <p className="portal-profile-label">
               {t("portalLayout.signedInAs")}
             </p>
@@ -235,7 +235,8 @@ export default async function ClientPortalLayout({
                   portalVertical={portalVertical}
                   calendarAccessRole={calendarAccessRole}
                 />}
-                <WorkspacePreferences accountId={user.id} initials={endeavorBrand ? undefined : initials} />
+                {!endeavorBrand && <LocaleToggle quickSwitch />}
+                <WorkspacePreferences accountId={user.id} />
                 <QuickAddLeadButton
                   dailyMenu={!endeavorBrand}
                   workspaceRoles={workspaceRoles}
