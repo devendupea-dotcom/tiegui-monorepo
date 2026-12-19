@@ -48,6 +48,7 @@ export default async function HqWebsiteLeadSourcesPage(
         orgName={organization.name}
         initialSources={sources}
         initialReceipts={recentReceipts}
+        sampleCapturedAt={new Date().toISOString()}
       />
     </>
   );

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { formatDateTimeForDisplay } from "@/lib/calendar/dates";
+import { formatInTimeZone } from "date-fns-tz";
+import { DEFAULT_CALENDAR_TIMEZONE, parseUtcDateTime } from "@/lib/calendar/dates";
 
 type ThreadMessage = {
   id: string;
@@ -32,12 +33,9 @@ type LeadMessageThreadProps = {
 };
 
 function formatMessageTimestamp(value: string): string {
-  return formatDateTimeForDisplay(value, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  // A fixed pattern avoids browser-specific punctuation during hydration.
+  const date = parseUtcDateTime(value);
+  return date ? formatInTimeZone(date, DEFAULT_CALENDAR_TIMEZONE, "MMM d, h:mm a") : "-";
 }
 
 function createClientMutationId(): string {

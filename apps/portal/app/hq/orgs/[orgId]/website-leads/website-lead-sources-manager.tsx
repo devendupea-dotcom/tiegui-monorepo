@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState, useSyncExternalStore } from "react";
 import type {
   WebsiteLeadReceiptDto,
   WebsiteLeadSourceDto,
@@ -34,12 +34,19 @@ type EditState = {
   allowedOrigin: string;
 };
 
-function formatDate(value: string | null) {
-  if (!value) return "-";
-  return new Date(value).toLocaleString();
+const subscribeToNothing = () => () => {};
+
+function LocalDateTime({ value }: { value: string | null }) {
+  // Hydrate the original ISO text before applying the device's locale and time zone.
+  const label = useSyncExternalStore(
+    subscribeToNothing,
+    () => value ? new Date(value).toLocaleString() : "-",
+    () => value ?? "-",
+  );
+  return value ? <time dateTime={value}>{label}</time> : "-";
 }
 
-function samplePayload() {
+function samplePayload(sampleCapturedAt: string) {
   return JSON.stringify(
     {
       name: "Cesar Homeowner",
@@ -54,7 +61,7 @@ function samplePayload() {
       smsOptIn: true,
       smsConsentText:
         "By checking this box, I agree to receive customer service and appointment text messages from Velocity Landscapes at the phone number provided. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. Mobile information will not be shared with third parties for marketing or promotional purposes.",
-      smsConsentCapturedAt: new Date().toISOString(),
+      smsConsentCapturedAt: sampleCapturedAt,
       smsConsentPageUrl: "https://velocitylandscapes.com/contact",
       attribution: {
         utm_source: "google",
@@ -115,11 +122,13 @@ export default function WebsiteLeadSourcesManager({
   orgName,
   initialSources,
   initialReceipts,
+  sampleCapturedAt,
 }: {
   orgId: string;
   orgName: string;
   initialSources: WebsiteLeadSourceDto[];
   initialReceipts: WebsiteLeadReceiptDto[];
+  sampleCapturedAt: string;
 }) {
   const [sources, setSources] = useState(initialSources);
   const [receipts, setReceipts] = useState(initialReceipts);
@@ -374,7 +383,7 @@ export default function WebsiteLeadSourcesManager({
                   </span>
                 </td>
                 <td>{source.allowedOrigin || "Server-to-server"}</td>
-                <td>{formatDate(source.lastUsedAt)}</td>
+                <td><LocalDateTime value={source.lastUsedAt} /></td>
                 <td>{source.submissionCount}</td>
                 <td>
                   <div className="quick-links">
@@ -486,7 +495,7 @@ X-TieGui-Idempotency-Key: <stable unique key per submission>`}</pre>
           </div>
           <div>
             <h4>Sample payload</h4>
-            <pre style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>{samplePayload()}</pre>
+            <pre style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>{samplePayload(sampleCapturedAt)}</pre>
           </div>
           <div>
             <h4>Server-side TypeScript helper</h4>
@@ -514,7 +523,7 @@ X-TieGui-Idempotency-Key: <stable unique key per submission>`}</pre>
           <tbody>
             {receipts.length ? receipts.map((receipt) => (
               <tr key={receipt.id}>
-                <td>{formatDate(receipt.createdAt)}</td>
+                <td><LocalDateTime value={receipt.createdAt} /></td>
                 <td><code>{receipt.sourceId}</code></td>
                 <td><code>{receipt.idempotencyKey}</code></td>
                 <td>{receipt.createdLeadId ? <code>{receipt.createdLeadId}</code> : "-"}</td>
