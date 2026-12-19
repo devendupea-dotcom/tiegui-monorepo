@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView, type WebViewNavigation, type WebViewProps } from "react-native-webview";
+import { openMapLink, resolveMapLink } from "../map-link";
 import { isPortalUrl, portalBaseUrl, portalPageUrl } from "../portal-url";
 import * as ImagePicker from "expo-image-picker";
 
@@ -40,27 +41,6 @@ function isNativeIntentUrl(url: string): boolean {
   return /^(tel:|sms:|mailto:)/i.test(url);
 }
 
-function isMapsUrl(url: string): boolean {
-  if (/^(maps:|geo:)/i.test(url)) {
-    return true;
-  }
-
-  try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.toLowerCase();
-    const path = parsed.pathname.toLowerCase();
-    if (host === "maps.apple.com" || host === "maps.google.com" || host === "maps.app.goo.gl") {
-      return true;
-    }
-    if ((host === "google.com" || host.endsWith(".google.com")) && path.startsWith("/maps")) {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 function isTieGuiUrl(url: string): boolean {
   return isPortalUrl(url, portalOrigin);
 }
@@ -71,82 +51,6 @@ async function openExternal(url: string): Promise<void> {
   } catch {
     console.warn("Unable to open external link.");
   }
-}
-
-function getMapsQuery(url: URL): string | null {
-  const candidates = ["q", "query", "destination", "daddr", "address"];
-  for (const key of candidates) {
-    const value = url.searchParams.get(key);
-    if (value && value.trim()) {
-      return value.trim();
-    }
-  }
-
-  if (url.pathname.includes("/place/")) {
-    const placeSegment = url.pathname.split("/place/")[1]?.split("/")[0];
-    if (placeSegment) {
-      try {
-        return decodeURIComponent(placeSegment).trim();
-      } catch {
-        return null;
-      }
-    }
-  }
-
-  return null;
-}
-
-async function openMaps(targetUrl: string): Promise<void> {
-  if (/^(maps:|geo:)/i.test(targetUrl)) {
-    await openExternal(targetUrl);
-    return;
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(targetUrl);
-  } catch {
-    await openExternal(targetUrl);
-    return;
-  }
-
-  const query = getMapsQuery(parsed);
-  const latLng = parsed.searchParams.get("ll");
-
-  if (Platform.OS === "android") {
-    const geoUrl =
-      query && query.length > 0
-        ? `geo:0,0?q=${encodeURIComponent(query)}`
-        : latLng
-          ? `geo:${latLng}`
-          : "geo:0,0";
-    if (await Linking.canOpenURL(geoUrl)) {
-      await openExternal(geoUrl);
-      return;
-    }
-    await openExternal(targetUrl);
-    return;
-  }
-
-  if (query) {
-    const googleUrl = `comgooglemaps://?q=${encodeURIComponent(query)}`;
-    if (await Linking.canOpenURL(googleUrl)) {
-      await openExternal(googleUrl);
-      return;
-    }
-  }
-
-  const appleUrl = query
-    ? `maps://?q=${encodeURIComponent(query)}`
-    : latLng
-      ? `maps://?ll=${encodeURIComponent(latLng)}`
-      : "maps://";
-  if (await Linking.canOpenURL(appleUrl)) {
-    await openExternal(appleUrl);
-    return;
-  }
-
-  await openExternal(targetUrl);
 }
 
 function buildPortalUrl(path: string): string {
@@ -308,8 +212,11 @@ function PortalPage({ url }: { url: string }) {
       return false;
     }
 
-    if (isMapsUrl(targetUrl)) {
-      void openMaps(targetUrl);
+    const mapLink = resolveMapLink(targetUrl, Platform.OS);
+    if (mapLink) {
+      void openMapLink(mapLink, Linking).then((opened) => {
+        if (!opened) Alert.alert("Unable to open directions", "Check that a maps app or browser is available.");
+      });
       return false;
     }
 
