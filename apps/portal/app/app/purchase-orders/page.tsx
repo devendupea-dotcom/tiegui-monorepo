@@ -29,9 +29,9 @@ export default async function PurchaseOrdersPage(
 
   return (
     <PurchaseOrdersManager
+      key={scope.orgId}
       orgId={scope.orgId}
       orgName={scope.orgName}
-      internalUser={viewer.internalUser}
       canManage={canManage}
       initialJobId={initialJobId || null}
     />

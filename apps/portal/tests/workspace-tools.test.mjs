@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildWorkspaceHref,
+  withOrgQuery,
   isWorkspaceNavActive,
   workspaceNavigationContext,
   matchesWorkspaceTool,
@@ -108,4 +109,15 @@ test("Today and Leads aliases point to the right active navigation without steal
   assert.equal(isWorkspaceNavActive("/app/jobs", "/app/jobs/records/demo-job"), false);
   assert.equal(isWorkspaceNavActive("/app/jobs/records", "/app/jobs/records/demo-job"), true);
   assert.equal(isWorkspaceNavActive("/app/jobs/records", "/app/jobs"), false);
+});
+
+test("client and internal links preserve the selected organization through filters and redirects", () => {
+  for (const internal of [false, true]) {
+    const target = withOrgQuery("/app/settings?orgId=stale&teamPage=2#settings-team-management", "Maple & Co", internal);
+    const url = new URL(target, "https://example.test");
+    assert.deepEqual(url.searchParams.getAll("orgId"), ["Maple & Co"]);
+    assert.equal(url.searchParams.get("teamPage"), "2");
+    assert.equal(url.hash, "#settings-team-management");
+    assert.equal(withOrgQuery("/app/analytics/ads", "maple", internal), "/app/analytics/ads?orgId=maple");
+  }
 });

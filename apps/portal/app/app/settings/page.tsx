@@ -2796,7 +2796,7 @@ export default async function ClientSettingsPage(
         >
           <strong>{t("settings.teamMembersTitle")}</strong>
           <form action="/app/settings#settings-team-management" method="get" className="lead-search-row">
-            {scope.internalUser ? <input type="hidden" name="orgId" value={scope.orgId} /> : null}
+            <input type="hidden" name="orgId" value={scope.orgId} />
             <input type="search" name="teamSearch" defaultValue={teamSearch} maxLength={100}
               aria-label={isSpanish ? "Buscar por nombre o correo" : "Find a teammate by name or email"}
               placeholder={isSpanish ? "Nombre o correo" : "Name or email"} />
@@ -2961,10 +2961,7 @@ export default async function ClientSettingsPage(
       />
 
       {canViewCommunicationDiagnostics ? (
-        <CommunicationDiagnosticsCard
-          orgId={organization.id}
-          internalUser={scope.internalUser}
-        />
+        <CommunicationDiagnosticsCard key={organization.id} orgId={organization.id} />
       ) : null}
     </>
   );

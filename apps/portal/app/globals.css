@@ -4202,6 +4202,7 @@ button:focus-visible {
 }
 
 .portal-profile-email {
+  text-wrap: balance;
   color: rgba(244, 244, 245, 0.68);
   font-size: 0.9rem;
   letter-spacing: 0;
@@ -4220,7 +4221,7 @@ button:focus-visible {
   text-decoration: underline;
 }
 
-.portal-profile .btn.btn-logout {
+.portal-sidebar .portal-profile .btn.btn-logout {
   margin-top: 8px;
   width: 100%;
   justify-content: center;
@@ -4229,7 +4230,7 @@ button:focus-visible {
   color: color-mix(in srgb, var(--brand-gold-2) 74%, #fff 26%);
 }
 
-.portal-profile .btn.btn-logout:hover {
+.portal-sidebar .portal-profile .btn.btn-logout:hover {
   background: color-mix(in srgb, var(--sidebar-card) 78%, var(--brand-gold) 22%);
   color: #ffffff;
   border-color: color-mix(in srgb, var(--brand-gold) 66%, var(--border-dark));

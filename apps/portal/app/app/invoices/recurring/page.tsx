@@ -23,8 +23,8 @@ import {
   getParam,
   requireAppOrgActor,
   resolveAppScope,
-  withOrgQuery,
 } from "../../_lib/portal-scope";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { requireAppPageViewer } from "../../_lib/portal-viewer";
 
 export const dynamic = "force-dynamic";
@@ -72,11 +72,10 @@ async function requireRecurringBillingActor(formData: FormData) {
   }
 
   const actor = await requireAppOrgActor("/app/invoices/recurring", orgId);
-  const returnPath = withOrgQuery(
-    "/app/invoices/recurring",
+  const returnPath = buildWorkspaceHref("/app/invoices/recurring", {
     orgId,
-    actor.internalUser,
-  );
+    mobile: formData.get("mobile") === "1",
+  });
 
   if (
     !canManageBilling({
@@ -164,10 +163,6 @@ async function createRecurringPlanAction(formData: FormData) {
       planId: plan.id,
       baseUrl: await getServerActionBaseUrl(),
     });
-
-    revalidatePath("/app/invoices");
-    revalidatePath("/app/invoices/recurring");
-    redirect(appendQuery(scoped.returnPath, "saved", "created"));
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Could not create the recurring plan.";
@@ -180,6 +175,10 @@ async function createRecurringPlanAction(formData: FormData) {
     revalidatePath("/app/invoices/recurring");
     redirect(appendQuery(scoped.returnPath, "error", "checkout-failed"));
   }
+
+  revalidatePath("/app/invoices");
+  revalidatePath("/app/invoices/recurring");
+  redirect(appendQuery(scoped.returnPath, "saved", "created"));
 }
 
 async function regenerateCheckoutAction(formData: FormData) {
@@ -201,11 +200,12 @@ async function regenerateCheckoutAction(formData: FormData) {
       planId,
       baseUrl: await getServerActionBaseUrl(),
     });
-    revalidatePath("/app/invoices/recurring");
-    redirect(appendQuery(scoped.returnPath, "saved", "checkout"));
   } catch {
     redirect(appendQuery(scoped.returnPath, "error", "checkout-failed"));
   }
+
+  revalidatePath("/app/invoices/recurring");
+  redirect(appendQuery(scoped.returnPath, "saved", "checkout"));
 }
 
 async function cancelRecurringPlanAction(formData: FormData) {
@@ -222,11 +222,12 @@ async function cancelRecurringPlanAction(formData: FormData) {
       orgId: scoped.orgId,
       planId,
     });
-    revalidatePath("/app/invoices/recurring");
-    redirect(appendQuery(scoped.returnPath, "saved", "canceled"));
   } catch {
     redirect(appendQuery(scoped.returnPath, "error", "cancel-failed"));
   }
+
+  revalidatePath("/app/invoices/recurring");
+  redirect(appendQuery(scoped.returnPath, "saved", "canceled"));
 }
 
 export default async function RecurringBillingPage(
@@ -299,16 +300,9 @@ export default async function RecurringBillingPage(
   const stripeReady = stripeConnection?.status === "ACTIVE";
   const createReady =
     Boolean(canManage && recurringRuntimeReady && stripeReady && customers.length > 0);
-  const integrationsPath = withOrgQuery(
-    "/app/settings/integrations",
-    scope.orgId,
-    scope.internalUser,
-  );
-  const invoicesPath = withOrgQuery(
-    "/app/invoices",
-    scope.orgId,
-    scope.internalUser,
-  );
+  const context = { orgId: scope.orgId, mobile: getParam(searchParams?.mobile) === "1" };
+  const integrationsPath = buildWorkspaceHref("/app/settings/integrations", context);
+  const invoicesPath = buildWorkspaceHref("/app/invoices", context);
 
   const savedMessage =
     saved === "created"
@@ -403,7 +397,7 @@ export default async function RecurringBillingPage(
                 Convert a lead into a customer first, then come back here to set up a plan.
               </p>
               <div className="portal-empty-actions">
-                <Link className="btn primary" href={withOrgQuery("/app/jobs", scope.orgId, scope.internalUser)}>
+                <Link className="btn primary" href={buildWorkspaceHref("/app/jobs", context)}>
                   Open Leads
                 </Link>
               </div>
@@ -411,6 +405,7 @@ export default async function RecurringBillingPage(
           ) : (
             <form action={createRecurringPlanAction} className="auth-form" style={{ marginTop: 12 }}>
               <input type="hidden" name="orgId" value={scope.orgId} />
+              {context.mobile && <input type="hidden" name="mobile" value="1" />}
 
               <label>
                 Customer
@@ -605,6 +600,7 @@ export default async function RecurringBillingPage(
                     {canRefreshCheckout ? (
                       <form action={regenerateCheckoutAction}>
                         <input type="hidden" name="orgId" value={scope.orgId} />
+                        {context.mobile && <input type="hidden" name="mobile" value="1" />}
                         <input type="hidden" name="planId" value={plan.id} />
                         <button className="btn secondary" type="submit">
                           {plan.checkoutUrl && plan.status === "PENDING_ACTIVATION"
@@ -616,6 +612,7 @@ export default async function RecurringBillingPage(
                     {canCancel ? (
                       <form action={cancelRecurringPlanAction}>
                         <input type="hidden" name="orgId" value={scope.orgId} />
+                        {context.mobile && <input type="hidden" name="mobile" value="1" />}
                         <input type="hidden" name="planId" value={plan.id} />
                         <button className="btn secondary" type="submit">
                           Cancel plan

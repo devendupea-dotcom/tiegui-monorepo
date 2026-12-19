@@ -25,9 +25,9 @@ export default async function DispatchPage(
 
   return (
     <DispatchManager
+      key={scope.orgId}
       orgId={scope.orgId}
       orgName={scope.orgName}
-      internalUser={viewer.internalUser}
       canManage={canManage}
       initialDate={requestedDate}
       initialJobId={requestedJobId}

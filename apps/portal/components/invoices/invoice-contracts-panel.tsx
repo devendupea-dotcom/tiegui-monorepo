@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import SendInvoiceModal from "./send-invoice-modal";
 import { useEffect, useRef, useState } from "react";
 import type {
@@ -10,14 +11,14 @@ export default function InvoiceContractsPanel({
   invoiceId,
   orgId,
   canManage,
-  internalUser,
+  mobile,
   invoiceVersion,
   delivery,
 }: {
   invoiceId: string;
   orgId: string;
   canManage: boolean;
-  internalUser: boolean;
+  mobile: boolean;
   invoiceVersion?: string;
   delivery?: Pick<
     React.ComponentProps<typeof SendInvoiceModal>,
@@ -41,7 +42,7 @@ export default function InvoiceContractsPanel({
     [links, setLinks] = useState<Record<string, string>>({});
   const lock = useRef(false);
   const endpoint = `/api/invoices/${encodeURIComponent(invoiceId)}/contracts`;
-  const libraryHref = `/app/settings/contracts${internalUser ? `?orgId=${encodeURIComponent(orgId)}` : ""}`;
+  const libraryHref = buildWorkspaceHref("/app/settings/contracts", { orgId, mobile });
   const staleUnsigned = contracts.some(
     (contract) => contract.stale && !contract.signedAt,
   );

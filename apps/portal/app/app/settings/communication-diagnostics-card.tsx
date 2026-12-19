@@ -288,7 +288,6 @@ function formatFieldList(fields: CommunicationRepairField[]) {
 
 export default function CommunicationDiagnosticsCard(input: {
   orgId: string;
-  internalUser: boolean;
 }) {
   const locale = useLocale();
   const copy = getDiagnosticsCopy(locale);
@@ -307,9 +306,7 @@ export default function CommunicationDiagnosticsCard(input: {
     setLoading(true);
     setError(null);
 
-    const query = input.internalUser
-      ? `?orgId=${encodeURIComponent(input.orgId)}`
-      : "";
+    const query = `?orgId=${encodeURIComponent(input.orgId)}`;
     const response = await fetch(
       `/api/admin/communication-diagnostics${query}`,
       {
@@ -328,7 +325,7 @@ export default function CommunicationDiagnosticsCard(input: {
     }
 
     setSummary(payload.summary);
-  }, [copy.loadError, input.internalUser, input.orgId]);
+  }, [copy.loadError, input.orgId]);
 
   useEffect(() => {
     let cancelled = false;

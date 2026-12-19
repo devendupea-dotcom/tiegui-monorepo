@@ -29,9 +29,10 @@ export default async function BusinessExpensesPage(
 
   return (
     <BusinessExpensesManager
+      key={scope.orgId}
       orgId={scope.orgId}
       orgName={scope.orgName}
-      internalUser={viewer.internalUser}
+      mobile={getParam(searchParams?.mobile) === "1"}
       canManage={canManage}
       initialJobId={initialJobId || null}
     />

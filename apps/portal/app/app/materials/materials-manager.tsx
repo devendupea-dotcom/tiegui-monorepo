@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { MATERIALS_REGISTER_PAGE_SIZE, MATERIALS_REGISTER_SEARCH_LIMIT, type materialPageSummary } from "@/lib/materials-register-page";
+import { MATERIALS_REGISTER_SEARCH_LIMIT, type materialPageSummary } from "@/lib/materials-register-page";
 import { useLocale } from "next-intl";
+import { workspaceBody, workspaceQuery } from "@/lib/workspace-request";
 import {
   calculateMaterialSellPrice,
   materialUnitSuggestions,
@@ -12,7 +13,6 @@ import {
 type MaterialsManagerProps = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
   canManage: boolean;
 };
 
@@ -263,7 +263,6 @@ function getMaterialsManagerCopy(locale: string) {
 export default function MaterialsManager({
   orgId,
   orgName,
-  internalUser,
   canManage,
 }: MaterialsManagerProps) {
   const locale = useLocale();
@@ -297,22 +296,14 @@ export default function MaterialsManager({
     : { previous: "Previous", next: "Next", label: "Material pages", noResults: "No matching materials.", tip: "Try a different search or filter." };
 
   const buildQuery = useCallback(() => {
-    const params = new URLSearchParams({ page: String(requestedPage) });
-    if (internalUser) {
-      params.set("orgId", orgId);
-    }
-    if (deferredSearch.trim()) {
-      params.set("q", deferredSearch.trim());
-    }
-    if (categoryFilter) {
-      params.set("category", categoryFilter);
-    }
-    if (activeFilter !== "all") {
-      params.set("active", activeFilter);
-    }
-    const query = params.toString();
-    return query ? `?${query}` : "";
-  }, [activeFilter, categoryFilter, deferredSearch, internalUser, orgId, requestedPage]);
+    const query = workspaceQuery(orgId, {
+      page: String(requestedPage),
+      ...(deferredSearch.trim() ? { q: deferredSearch.trim() } : {}),
+      ...(categoryFilter ? { category: categoryFilter } : {}),
+      ...(activeFilter !== "all" ? { active: activeFilter } : {}),
+    });
+    return `?${query}`;
+  }, [activeFilter, categoryFilter, deferredSearch, orgId, requestedPage]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -413,17 +404,12 @@ export default function MaterialsManager({
     setNotice(null);
 
     try {
-      const body = {
-        ...(internalUser ? { orgId } : {}),
-        ...form,
-      };
-
       const response = await fetch(editingId ? `/api/materials/${editingId}` : "/api/materials", {
         method: editingId ? "PUT" : "POST",
         headers: {
           "content-type": "application/json",
         },
-        body: JSON.stringify(body),
+        body: workspaceBody(orgId, form),
       });
       const payload = (await response.json().catch(() => null)) as MaterialMutationResponse;
       if (!response.ok || !payload?.ok || !payload.material) {

@@ -128,7 +128,9 @@ export default function WorkspaceToolSearch(props: Props) {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={`${id}-dialog`}
-        onClick={() => {
+        onClick={(event) => {
+          // Give the native dialog a return target even for taps in WebKit.
+          event.currentTarget.focus({ preventScroll: true });
           setQuery("");
           setActive(0);
           setOpen(true);

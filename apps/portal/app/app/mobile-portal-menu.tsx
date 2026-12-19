@@ -84,7 +84,11 @@ export default function MobilePortalMenu({
           className="mobile-portal-menu-btn"
           aria-label={t("openNavigation")}
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={(event) => {
+            // WebKit doesn't focus a tapped button before the dialog opens.
+            event.currentTarget.focus({ preventScroll: true });
+            setOpen(true);
+          }}
         >
           <span />
           <span />

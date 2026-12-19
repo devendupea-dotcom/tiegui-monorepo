@@ -47,6 +47,10 @@ export function buildWorkspaceHref(
   return `${target.pathname}${target.search}${target.hash}`;
 }
 
+// Older callers pass the viewer type. Every viewer can have a non-default workspace.
+export function withOrgQuery(path: string, orgId: string, _internalUser?: boolean): string {
+  return buildWorkspaceHref(path, { orgId, mobile: false });
+}
 
 /** Keep workspace scope and forced phone layout without carrying transient action parameters. */
 export function workspaceNavigationContext(

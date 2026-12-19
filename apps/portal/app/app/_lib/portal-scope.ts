@@ -1,5 +1,6 @@
 import type { PortalVertical } from "@prisma/client";
 import { redirect } from "next/navigation";
+import { withOrgQuery } from "@/lib/workspace-tools";
 import { prisma } from "@/lib/prisma";
 import {
   AppApiError,
@@ -24,16 +25,7 @@ export function getParam(value: string | string[] | undefined): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-export function withOrgQuery(path: string, orgId: string, internalUser: boolean): string {
-  if (!internalUser) {
-    return path;
-  }
-  const hashIndex = path.indexOf("#");
-  const basePath = hashIndex >= 0 ? path.slice(0, hashIndex) : path;
-  const hash = hashIndex >= 0 ? path.slice(hashIndex) : "";
-  const joiner = basePath.includes("?") ? "&" : "?";
-  return `${basePath}${joiner}orgId=${encodeURIComponent(orgId)}${hash}`;
-}
+export { withOrgQuery };
 
 export function isOpenJobStatus(status: string): boolean {
   return status !== "NOT_INTERESTED" && status !== "DNC";

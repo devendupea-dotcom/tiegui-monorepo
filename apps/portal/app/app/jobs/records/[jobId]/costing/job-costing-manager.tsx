@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
+import { workspaceQuery } from "@/lib/workspace-request";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -21,7 +23,6 @@ import type { MaterialListItem } from "@/lib/materials";
 type JobCostingManagerProps = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
   canManage: boolean;
   initialJobId: string | null;
 };
@@ -44,41 +45,8 @@ type MaterialsResponse = {
   error?: string;
 } | null;
 
-function buildJobPath(input: {
-  orgId: string;
-  internalUser: boolean;
-  mobileMode: boolean;
-  jobId: string | null;
-}) {
-  const params = new URLSearchParams();
-  if (input.internalUser) {
-    params.set("orgId", input.orgId);
-  }
-  if (input.mobileMode) {
-    params.set("mobile", "1");
-  }
-  const query = params.toString();
-  const base = input.jobId
-    ? `/app/jobs/records/${input.jobId}/costing`
-    : "/app/jobs/records/costing";
-  return query ? `${base}?${query}` : base;
-}
-
-function buildLinkPath(input: {
-  orgId: string;
-  internalUser: boolean;
-  mobileMode: boolean;
-  href: string;
-}) {
-  const params = new URLSearchParams();
-  if (input.internalUser) {
-    params.set("orgId", input.orgId);
-  }
-  if (input.mobileMode) {
-    params.set("mobile", "1");
-  }
-  const query = params.toString();
-  return query ? `${input.href}?${query}` : input.href;
+function buildLinkPath(input: { orgId: string; mobileMode: boolean; href: string }) {
+  return buildWorkspaceHref(input.href, { orgId: input.orgId, mobile: input.mobileMode });
 }
 
 function hydrateMaterialRow(row: JobCostingMaterialRow): JobCostingMaterialRow {
@@ -112,7 +80,6 @@ function hydrateLaborRow(row: JobCostingLaborRow): JobCostingLaborRow {
 export default function JobCostingManager({
   orgId,
   orgName,
-  internalUser,
   canManage,
   initialJobId,
 }: JobCostingManagerProps) {
@@ -151,7 +118,6 @@ export default function JobCostingManager({
   const selectedOperationalJobHref = selectedJobId
     ? buildLinkPath({
         orgId,
-        internalUser,
         mobileMode,
         href: `/app/jobs/records/${selectedJobId}`,
       })
@@ -165,18 +131,11 @@ export default function JobCostingManager({
       setError(null);
 
       try {
-        const params = new URLSearchParams();
-        if (internalUser) {
-          params.set("orgId", orgId);
-        }
-        if (deferredSearch.trim()) {
-          params.set("q", deferredSearch.trim());
-        }
-        if (statusFilter) {
-          params.set("status", statusFilter);
-        }
-
-        const response = await fetch(`/api/jobs/costing?${params.toString()}`, {
+        const query = workspaceQuery(orgId, {
+          ...(deferredSearch.trim() ? { q: deferredSearch.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+        });
+        const response = await fetch(`/api/jobs/costing?${query}`, {
           method: "GET",
           cache: "no-store",
         });
@@ -210,7 +169,7 @@ export default function JobCostingManager({
     return () => {
       cancelled = true;
     };
-  }, [deferredSearch, internalUser, orgId, refreshToken, statusFilter]);
+  }, [deferredSearch, orgId, refreshToken, statusFilter]);
 
   useEffect(() => {
     if (!selectedJobId) {
@@ -276,12 +235,8 @@ export default function JobCostingManager({
     async function loadMaterials() {
       setLoadingMaterials(true);
       try {
-        const params = new URLSearchParams();
-        params.set("active", "true");
-        if (internalUser) {
-          params.set("orgId", orgId);
-        }
-        const response = await fetch(`/api/materials?${params.toString()}`, {
+        const query = workspaceQuery(orgId, { active: "true" });
+        const response = await fetch(`/api/materials?${query}`, {
           method: "GET",
           cache: "no-store",
         });
@@ -312,32 +267,14 @@ export default function JobCostingManager({
     return () => {
       cancelled = true;
     };
-  }, [internalUser, orgId, selectedJobId]);
+  }, [orgId, selectedJobId]);
 
   useEffect(() => {
-    if (!selectedJobId) {
-      router.replace(
-        buildJobPath({
-          orgId,
-          internalUser,
-          mobileMode,
-          jobId: null,
-        }),
-        { scroll: false },
-      );
-      return;
-    }
-
-    router.replace(
-      buildJobPath({
-        orgId,
-        internalUser,
-        mobileMode,
-        jobId: selectedJobId,
-      }),
-      { scroll: false },
-    );
-  }, [selectedJobId, orgId, internalUser, mobileMode, router]);
+    const href = selectedJobId
+      ? `/app/jobs/records/${encodeURIComponent(selectedJobId)}/costing`
+      : "/app/jobs/records/costing";
+    router.replace(buildLinkPath({ href, orgId, mobileMode }), { scroll: false });
+  }, [selectedJobId, orgId, mobileMode, router]);
 
   const localSummary = useMemo(
     () =>
@@ -749,7 +686,6 @@ export default function JobCostingManager({
                 className="btn secondary"
                 href={buildLinkPath({
                   orgId,
-                  internalUser,
                   mobileMode,
                   href: "/app/jobs/records",
                 })}
@@ -993,7 +929,6 @@ export default function JobCostingManager({
                       className="btn secondary"
                       href={buildLinkPath({
                         orgId,
-                        internalUser,
                         mobileMode,
                         href: `/app/jobs/records`,
                       })}
@@ -1010,7 +945,6 @@ export default function JobCostingManager({
                             className="table-link"
                             href={buildLinkPath({
                               orgId,
-                              internalUser,
                               mobileMode,
                               href: `/app/estimates/${selectedJob.sourceEstimate.id}`,
                             })}
@@ -1051,7 +985,6 @@ export default function JobCostingManager({
                                   className="table-link"
                                   href={buildLinkPath({
                                     orgId,
-                                    internalUser,
                                     mobileMode,
                                     href: `/app/invoices/${invoice.id}`,
                                   })}

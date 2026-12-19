@@ -9,6 +9,7 @@ import {
   type DispatchLeadLookupItem,
   type DispatchStatusValue,
 } from "@/lib/dispatch";
+import { workspaceQuery } from "@/lib/workspace-request";
 import styles from "./dispatch-new-job.module.css";
 
 export type DispatchJobFormState = {
@@ -31,7 +32,6 @@ export type DispatchJobFormState = {
 
 type DispatchJobFormProps = {
   orgId: string;
-  internalUser: boolean;
   form: DispatchJobFormState;
   crews: {
     id: string;
@@ -217,16 +217,6 @@ export function createDispatchJobFormState(date: string): DispatchJobFormState {
   };
 }
 
-function createLookupQuery(query: string, orgId: string, internalUser: boolean): string {
-  const params = new URLSearchParams({
-    q: query,
-  });
-  if (internalUser) {
-    params.set("orgId", orgId);
-  }
-  return params.toString();
-}
-
 function SelectedRecordChip(input: {
   label: string;
   clearLabel: string;
@@ -245,7 +235,6 @@ function SelectedRecordChip(input: {
 
 export default function DispatchJobForm({
   orgId,
-  internalUser,
   form,
   crews,
   disabled = false,
@@ -294,7 +283,7 @@ export default function DispatchJobForm({
       setCustomerLookupLoading(true);
       setCustomerLookupError(null);
       try {
-        const response = await fetch(`/api/dispatch/lookups?${createLookupQuery(customerQuery, orgId, internalUser)}`, {
+        const response = await fetch(`/api/dispatch/lookups?${workspaceQuery(orgId, { q: customerQuery })}`, {
           method: "GET",
           cache: "no-store",
         });
@@ -319,7 +308,7 @@ export default function DispatchJobForm({
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [copy.customerSearchError, copy.typeAtLeastTwo, customerQuery, internalUser, orgId]);
+  }, [copy.customerSearchError, copy.typeAtLeastTwo, customerQuery, orgId]);
 
   useEffect(() => {
     if (!leadQuery.trim()) {
@@ -338,7 +327,7 @@ export default function DispatchJobForm({
       setLeadLookupLoading(true);
       setLeadLookupError(null);
       try {
-        const response = await fetch(`/api/dispatch/lookups?${createLookupQuery(leadQuery, orgId, internalUser)}`, {
+        const response = await fetch(`/api/dispatch/lookups?${workspaceQuery(orgId, { q: leadQuery })}`, {
           method: "GET",
           cache: "no-store",
         });
@@ -363,7 +352,7 @@ export default function DispatchJobForm({
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [copy.leadSearchError, copy.typeAtLeastTwo, internalUser, leadQuery, orgId]);
+  }, [copy.leadSearchError, copy.typeAtLeastTwo, leadQuery, orgId]);
 
   const recordPickers = (
     <div className="dispatch-form-grid dispatch-form-grid--records">

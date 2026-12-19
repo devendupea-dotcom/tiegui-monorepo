@@ -7,7 +7,7 @@ import {
   requireAppApiActor,
   resolveActorOrgId,
 } from "@/lib/app-api-permissions";
-import { listMarketingSpend } from "@/lib/portal-analytics";
+import { listMarketingSpend, spendMonthForWrite } from "@/lib/portal-analytics";
 import { capturePortalError } from "@/lib/telemetry";
 
 export const runtime = "nodejs";
@@ -24,11 +24,11 @@ type MarketingSpendPayload = {
   notes?: string | null;
 };
 
-function parseMonthStart(value: unknown): Date {
+function parseMonthKey(value: unknown): string {
   if (typeof value === "string" && /^\d{4}-\d{2}$/.test(value.trim())) {
     const parsed = new Date(`${value.trim()}-01T00:00:00.000Z`);
     if (!Number.isNaN(parsed.getTime())) {
-      return parsed;
+      return value.trim();
     }
   }
   throw new AppApiError("month must be in YYYY-MM format.", 400);
@@ -66,7 +66,7 @@ function parseNotes(value: unknown): string | null {
   return trimmed;
 }
 
-async function assertSpendWriteAccess(actor: Awaited<ReturnType<typeof requireAppApiActor>>) {
+function assertSpendWriteAccess(actor: Awaited<ReturnType<typeof requireAppApiActor>>) {
   if (actor.internalUser || canManageAnyOrgJobs(actor)) {
     return;
   }
@@ -110,7 +110,6 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const actor = await requireAppApiActor();
-    await assertSpendWriteAccess(actor);
 
     const payload = (await req.json().catch(() => null)) as MarketingSpendPayload | null;
     if (!payload) {
@@ -121,11 +120,13 @@ export async function POST(req: Request) {
       actor,
       requestedOrgId: payload.orgId,
     });
-    const monthStart = parseMonthStart(payload.month);
+    assertSpendWriteAccess(actor);
+    const month = parseMonthKey(payload.month);
     const channel = parseChannel(payload.channel);
     const spendCents = parseSpendCents(payload.spendCents);
     const notes = parseNotes(payload.notes);
 
+    const monthStart = await spendMonthForWrite(orgId, month, channel);
     const entry = await prisma.marketingSpend.upsert({
       where: {
         orgId_monthStart_channel: {
@@ -173,7 +174,6 @@ export async function POST(req: Request) {
 export async function PUT(req: Request) {
   try {
     const actor = await requireAppApiActor();
-    await assertSpendWriteAccess(actor);
 
     const payload = (await req.json().catch(() => null)) as MarketingSpendPayload | null;
     if (!payload?.id || typeof payload.id !== "string") {
@@ -185,6 +185,7 @@ export async function PUT(req: Request) {
       select: {
         id: true,
         orgId: true,
+        channel: true,
       },
     });
     if (!existing) {
@@ -195,8 +196,11 @@ export async function PUT(req: Request) {
       actor,
       requestedOrgId: existing.orgId,
     });
-    const monthStart = payload.month ? parseMonthStart(payload.month) : undefined;
+    assertSpendWriteAccess(actor);
     const channel = payload.channel ? parseChannel(payload.channel) : undefined;
+    const monthStart = payload.month
+      ? await spendMonthForWrite(orgId, parseMonthKey(payload.month), channel ?? existing.channel)
+      : undefined;
     const spendCents = payload.spendCents !== undefined ? parseSpendCents(payload.spendCents) : undefined;
     const notes = payload.notes !== undefined ? parseNotes(payload.notes) : undefined;
 
@@ -236,7 +240,6 @@ export async function PUT(req: Request) {
 export async function DELETE(req: Request) {
   try {
     const actor = await requireAppApiActor();
-    await assertSpendWriteAccess(actor);
 
     const url = new URL(req.url);
     const id = url.searchParams.get("id")?.trim();
@@ -256,6 +259,7 @@ export async function DELETE(req: Request) {
       actor,
       requestedOrgId: existing.orgId,
     });
+    assertSpendWriteAccess(actor);
 
     await prisma.marketingSpend.delete({
       where: { id },

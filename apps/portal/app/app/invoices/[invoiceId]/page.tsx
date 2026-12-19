@@ -960,6 +960,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
     paymentTerms: invoice.org.invoicePaymentInstructions,
   };
 
+  const canEditInvoice = viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY";
   const canManageAgreements =
     viewer.internalUser ||
     viewer.calendarAccessRole === "OWNER" ||
@@ -989,8 +990,10 @@ export default async function InvoiceDetailPage(props: RouteParams) {
             <a className="btn primary" href="#invoice-agreements">
               Review &amp; send
             </a>
-          ) : (
+          ) : canEditInvoice ? (
             <SendInvoiceModal {...delivery} />
+          ) : (
+            <span className="badge">Read only</span>
           )}
           <a
             className="fieldboard-link"
@@ -1069,7 +1072,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
               <a className="btn secondary" href={pdfDownloadPath}>
                 Download PDF
               </a>
-              {activeCheckoutSession ? (
+              {canEditInvoice && (activeCheckoutSession ? (
                 <a
                   className="btn secondary"
                   href={activeCheckoutSession.checkoutUrl}
@@ -1091,13 +1094,13 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                     Generate Pay Link
                   </button>
                 </form>
-              )}
+              ))}
               {invoice.collectionAttempts.length > 0 ? (
                 <Link className="btn secondary" href={collectionsActivityPath}>
                   Collections Activity
                 </Link>
               ) : null}
-              {reminderReady ? (
+              {canEditInvoice && reminderReady ? (
                 <SendInvoiceModal
                   businessName={
                     invoice.org.legalName?.trim() || invoice.org.name
@@ -1114,7 +1117,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                   sendHref={`/api/invoices/${invoice.id}/send`}
                 />
               ) : null}
-              <form action={markInvoicePaidAction}>
+              {canEditInvoice && <form action={markInvoicePaidAction}>
                 <input type="hidden" name="invoiceId" value={invoice.id} />
                 <input type="hidden" name="orgId" value={scope.orgId} />
                 <input type="hidden" name="returnPath" value={invoicePath} />
@@ -1130,7 +1133,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
                 >
                   Mark Paid Manually
                 </button>
-              </form>
+              </form>}
             </div>
           </details>
         </div>
@@ -1155,7 +1158,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
           invoiceVersion={invoice.updatedAt.toISOString()}
           invoiceId={invoice.id}
           orgId={invoice.orgId}
-          internalUser={scope.internalUser}
+          mobile={context.mobile}
           canManage={canManageAgreements}
         />
       ) : null}
@@ -1192,8 +1195,8 @@ export default async function InvoiceDetailPage(props: RouteParams) {
         </div>
       </section>
 
-      <section className="grid two-col">
-        <article
+      <section className={canEditInvoice ? "grid two-col" : "grid"}>
+        {canEditInvoice && <article
           className="card"
           id="invoice-details"
           style={{ scrollMarginTop: 24 }}
@@ -1289,7 +1292,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
               Could not save invoice update ({error}).
             </p>
           ) : null}
-        </article>
+        </article>}
 
         <article className="card">
           <h2>Summary</h2>
@@ -1349,7 +1352,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
         </article>
       </section>
 
-      <section className="card invoice-card">
+      {canEditInvoice && <section className="card invoice-card">
         <h2>Line Items</h2>
         {invoice.lineItems.length === 0 ? (
           <p className="muted">No line items yet.</p>
@@ -1453,10 +1456,10 @@ export default async function InvoiceDetailPage(props: RouteParams) {
         {saved === "line-delete" ? (
           <p className="form-status">Line item removed.</p>
         ) : null}
-      </section>
+      </section>}
 
       <section className="grid two-col">
-        <article className="card">
+        {canEditInvoice && <article className="card">
           <h2>Online Payment Link</h2>
           <p className="muted" style={{ marginTop: 6 }}>
             Optional Stripe-hosted checkout for customers who want to pay by
@@ -1606,9 +1609,9 @@ export default async function InvoiceDetailPage(props: RouteParams) {
               Could not refresh the hosted payment link.
             </p>
           ) : null}
-        </article>
+        </article>}
 
-        <article id="record-payment" className="card" style={{ scrollMarginTop: 96 }}>
+        {canEditInvoice && <article id="record-payment" className="card" style={{ scrollMarginTop: 96 }}>
           <h2>Record Manual Payment</h2>
           <p className="muted" style={{ marginTop: 6 }}>
             The fastest live path for contractors: record cash, check, card
@@ -1668,7 +1671,7 @@ export default async function InvoiceDetailPage(props: RouteParams) {
           {saved === "payment" ? (
             <p className="form-status">Manual payment recorded.</p>
           ) : null}
-        </article>
+        </article>}
 
         <article
           className="card"

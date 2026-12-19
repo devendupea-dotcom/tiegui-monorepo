@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import {
   JOB_ADDRESS_MAX,
   JOB_CUSTOMER_NAME_MAX,
@@ -35,7 +35,8 @@ export default function NewJobDialog({
   const [error, setError] = useState<string | null>(null);
   const label = homebuilder ? "New build project" : "New job";
 
-  function open() {
+  function open(event: MouseEvent<HTMLButtonElement>) {
+    event.currentTarget.focus({ preventScroll: true });
     form.current?.reset();
     setError(null);
     dialog.current?.showModal();

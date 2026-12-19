@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
+import { workspaceBody, workspaceQuery } from "@/lib/workspace-request";
 import { formatJobReferenceLabel, type JobListItem } from "@/lib/job-records";
 import type { MaterialListItem } from "@/lib/materials";
 import {
@@ -23,7 +24,6 @@ import {
 type PurchaseOrdersManagerProps = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
   canManage: boolean;
   initialJobId: string | null;
 };
@@ -367,35 +367,24 @@ function applyDetailToForm(order: PurchaseOrderDetail): PurchaseOrderFormState {
 }
 
 function buildScopedQuery(input: {
-  internalUser: boolean;
   orgId: string;
   search: string;
   status: string;
   jobId: string;
   page?: number;
 }): string {
-  const params = new URLSearchParams();
-  if (input.internalUser) {
-    params.set("orgId", input.orgId);
-  }
-  if (input.search.trim()) {
-    params.set("q", input.search.trim());
-  }
-  if (input.status) {
-    params.set("status", input.status);
-  }
-  if (input.jobId) {
-    params.set("jobId", input.jobId);
-  }
-  if (input.page) params.set("page", String(input.page));
-  const query = params.toString();
-  return query ? `?${query}` : "";
+  const query = workspaceQuery(input.orgId, {
+    ...(input.search.trim() ? { q: input.search.trim() } : {}),
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.jobId ? { jobId: input.jobId } : {}),
+    ...(input.page ? { page: String(input.page) } : {}),
+  });
+  return `?${query}`;
 }
 
 export default function PurchaseOrdersManager({
   orgId,
   orgName,
-  internalUser,
   canManage,
   initialJobId,
 }: PurchaseOrdersManagerProps) {
@@ -446,9 +435,7 @@ export default function PurchaseOrdersManager({
     ? form.jobId || ""
     : jobFilter || form.jobId || "";
   const selectedOperationalJobHref = currentOperationalJobId
-    ? internalUser
-      ? `/app/jobs/records/${currentOperationalJobId}?orgId=${orgId}`
-      : `/app/jobs/records/${currentOperationalJobId}`
+    ? `/app/jobs/records/${currentOperationalJobId}?${workspaceQuery(orgId)}`
     : null;
 
   const closeWorkspace = useCallback(() => {
@@ -480,25 +467,23 @@ export default function PurchaseOrdersManager({
       setLoadingReferences(true);
 
       try {
-        const params = new URLSearchParams();
-        if (internalUser) {
-          params.set("orgId", orgId);
-        }
-
-        const materialParams = new URLSearchParams(params);
-        materialParams.set("active", "true");
-        params.set("page", "1");
-        materialParams.set("page", "1");
-        if (deferredJobSearch) params.set("q", deferredJobSearch);
-        if (deferredMaterialSearch) materialParams.set("q", deferredMaterialSearch);
+        const jobQuery = workspaceQuery(orgId, {
+          page: "1",
+          ...(deferredJobSearch ? { q: deferredJobSearch } : {}),
+        });
+        const materialQuery = workspaceQuery(orgId, {
+          active: "true",
+          page: "1",
+          ...(deferredMaterialSearch ? { q: deferredMaterialSearch } : {}),
+        });
 
         const [jobsResponse, materialsResponse] = await Promise.all([
-          fetch(`/api/jobs?${params.toString()}`, {
+          fetch(`/api/jobs?${jobQuery}`, {
             method: "GET",
             cache: "no-store",
             signal: controller.signal,
           }),
-          fetch(`/api/materials?${materialParams.toString()}`, {
+          fetch(`/api/materials?${materialQuery}`, {
             method: "GET",
             cache: "no-store",
             signal: controller.signal,
@@ -556,7 +541,6 @@ export default function PurchaseOrdersManager({
     copy.errors.loadReferences,
     deferredJobSearch,
     deferredMaterialSearch,
-    internalUser,
     orgId,
   ]);
 
@@ -569,7 +553,6 @@ export default function PurchaseOrdersManager({
       try {
         const response = await fetch(
           `/api/purchase-orders${buildScopedQuery({
-            internalUser,
             orgId,
             search: deferredSearch,
             status: statusFilter,
@@ -622,7 +605,6 @@ export default function PurchaseOrdersManager({
   }, [
     copy.errors.loadOrders,
     deferredSearch,
-    internalUser,
     jobFilter,
     orgId,
     page,
@@ -781,7 +763,6 @@ export default function PurchaseOrdersManager({
 
     try {
       const body = {
-        ...(internalUser && !selectedPurchaseOrderId ? { orgId } : {}),
         jobId: form.jobId || null,
         vendorName: form.vendorName,
         vendorEmail: form.vendorEmail,
@@ -810,7 +791,7 @@ export default function PurchaseOrdersManager({
           headers: {
             "content-type": "application/json",
           },
-          body: JSON.stringify(body),
+          body: selectedPurchaseOrderId ? JSON.stringify(body) : workspaceBody(orgId, body),
         },
       );
 
@@ -874,6 +855,7 @@ export default function PurchaseOrdersManager({
   }
 
   async function prepareEmailDraft() {
+    if (!canManage) return;
     if (!selectedPurchaseOrderId) {
       setError(copy.errors.saveBeforeEmail);
       return;
@@ -936,15 +918,17 @@ export default function PurchaseOrdersManager({
                 {copy.openOperationalJob}
               </button>
             ) : null}
-            <button
-              className={
-                selectedOperationalJobHref ? "btn secondary" : "btn primary"
-              }
-              type="button"
-              onClick={beginCreate}
-            >
-              {copy.newPurchaseOrder}
-            </button>
+            {canManage ? (
+              <button
+                className={
+                  selectedOperationalJobHref ? "btn secondary" : "btn primary"
+                }
+                type="button"
+                onClick={beginCreate}
+              >
+                {copy.newPurchaseOrder}
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -1448,7 +1432,7 @@ export default function PurchaseOrdersManager({
                 className="btn secondary"
                 type="button"
                 onClick={() => void prepareEmailDraft()}
-                disabled={saving || !selectedPurchaseOrderId}
+                disabled={saving || !selectedPurchaseOrderId || !canManage}
               >
                 {copy.actions.sendEmail}
               </button>

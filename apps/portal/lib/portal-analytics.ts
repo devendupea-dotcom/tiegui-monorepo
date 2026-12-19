@@ -1,6 +1,7 @@
 import "server-only";
 
-import { addDays, addMonths, startOfMonth, startOfWeek } from "date-fns";
+import { startOfWeek } from "date-fns";
+import { adsMonth } from "./ads-month";
 import type {
   CalendarAccessRole,
   MarketingChannel,
@@ -255,22 +256,24 @@ function normalizeRange(range: string | null | undefined): AnalyticsRange {
   return "month";
 }
 
-function parseMonthStart(month: string | null | undefined): Date {
-  const trimmed = typeof month === "string" ? month.trim() : "";
-  if (/^\d{4}-\d{2}$/.test(trimmed)) {
-    const monthStartKey = `${trimmed}-01`;
-    if (parseIsoDateOnly(monthStartKey)) {
-      return getUtcRangeForDate({
-        date: monthStartKey,
-        timeZone: DEFAULT_CALENDAR_TIMEZONE,
-      }).startUtc;
-    }
-  }
-  return startOfTimeZoneMonth(new Date(), DEFAULT_CALENDAR_TIMEZONE);
+// Reuse a previous local-midnight entry if it exists. Client and API edits
+// address the same row, even when the host uses another time zone.
+export async function spendMonthForWrite(orgId: string, key: string, channel: MarketingChannel) {
+  const month = adsMonth(key);
+  const existing = await prisma.marketingSpend.findFirst({
+    where: { orgId, channel, monthStart: { in: month.spendKeys } },
+    orderBy: [{ updatedAt: "desc" }, { monthStart: "asc" }],
+    select: { monthStart: true },
+  });
+  return existing?.monthStart ?? month.storageKey;
 }
 
-function formatMonthKey(value: Date): string {
-  return localDateFromUtc(value, DEFAULT_CALENDAR_TIMEZONE).slice(0, 7);
+function monthlySpendRows(orgId: string, spendKeys: Date[]) {
+  return prisma.marketingSpend.findMany({
+    where: { orgId, monthStart: { in: spendKeys } },
+    orderBy: [{ channel: "asc" }, { updatedAt: "desc" }, { monthStart: "asc" }],
+    distinct: ["channel"],
+  });
 }
 
 function formatMonthLabel(value: Date): string {
@@ -1313,9 +1316,7 @@ export async function getPortalAdsMetrics(input: {
   viewer: AnalyticsViewer;
   month?: string | null;
 }): Promise<PortalAdsMetrics> {
-  const monthStart = parseMonthStart(input.month);
-  const nextMonthStart = addMonths(monthStart, 1);
-  const monthKey = formatMonthKey(monthStart);
+  const { start: monthStart, end: nextMonthStart, key: monthKey, spendKeys } = adsMonth(input.month);
   const financialAccess = canViewFinancialAnalytics(input.viewer);
   if (!financialAccess) {
     throw new Error("FORBIDDEN_FINANCIAL_ANALYTICS");
@@ -1329,13 +1330,7 @@ export async function getPortalAdsMetrics(input: {
     leadRows,
     paymentRows,
   ] = await Promise.all([
-    prisma.marketingSpend.findMany({
-      where: {
-        orgId: input.viewer.orgId,
-        monthStart,
-      },
-      orderBy: [{ channel: "asc" }],
-    }),
+    monthlySpendRows(input.viewer.orgId, spendKeys),
     prisma.lead.groupBy({
       by: ["sourceChannel"],
       where: {
@@ -1502,18 +1497,12 @@ export async function listMarketingSpend(input: {
   orgId: string;
   month?: string | null;
 }): Promise<MarketingSpendRecord[]> {
-  const monthStart = parseMonthStart(input.month);
-  const rows = await prisma.marketingSpend.findMany({
-    where: {
-      orgId: input.orgId,
-      monthStart,
-    },
-    orderBy: [{ channel: "asc" }],
-  });
+  const month = adsMonth(input.month);
+  const rows = await monthlySpendRows(input.orgId, month.spendKeys);
 
   return rows.map((row) => ({
     id: row.id,
-    month: formatMonthKey(row.monthStart),
+    month: month.key,
     channel: row.channel,
     spendCents: row.spendCents,
     notes: row.notes,

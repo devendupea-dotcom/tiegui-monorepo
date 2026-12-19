@@ -1508,11 +1508,10 @@ export default async function InvoicesPage(props: {
         <div className="quick-links" style={{ marginTop: 12 }}>
           <Link
             className="btn secondary"
-            href={withOrgQuery(
-              "/app/invoices/recurring",
-              scope.orgId,
-              includeOrgQuery,
-            )}
+            href={buildWorkspaceHref("/app/invoices/recurring", {
+              orgId: scope.orgId,
+              mobile,
+            })}
           >
             Recurring Billing
           </Link>

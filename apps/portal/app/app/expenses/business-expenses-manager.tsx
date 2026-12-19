@@ -3,6 +3,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { formatJobReferenceLabel, type JobListItem } from "@/lib/job-records";
 import {
   businessExpenseCategorySuggestions,
@@ -46,7 +47,7 @@ const emptyExpenseSummary: ExpenseSummary = {
 type BusinessExpensesManagerProps = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
+  mobile: boolean;
   canManage: boolean;
   initialJobId: string | null;
 };
@@ -131,17 +132,13 @@ function applyExpenseToForm(
 }
 
 function buildScopedQuery(input: {
-  internalUser: boolean;
   orgId: string;
   search: string;
   category: string;
   jobId: string;
   page: number;
 }): string {
-  const params = new URLSearchParams({ page: String(input.page) });
-  if (input.internalUser) {
-    params.set("orgId", input.orgId);
-  }
+  const params = new URLSearchParams({ orgId: input.orgId, page: String(input.page) });
   if (input.search.trim()) {
     params.set("q", input.search.trim());
   }
@@ -345,7 +342,7 @@ function getBusinessExpensesCopy(locale: string) {
 export default function BusinessExpensesManager({
   orgId,
   orgName,
-  internalUser,
+  mobile,
   canManage,
   initialJobId,
 }: BusinessExpensesManagerProps) {
@@ -390,9 +387,7 @@ export default function BusinessExpensesManager({
     ? form.jobId || ""
     : jobFilter || form.jobId || "";
   const selectedOperationalJobHref = currentOperationalJobId
-    ? internalUser
-      ? `/app/jobs/records/${currentOperationalJobId}?orgId=${orgId}`
-      : `/app/jobs/records/${currentOperationalJobId}`
+    ? buildWorkspaceHref(`/app/jobs/records/${encodeURIComponent(currentOperationalJobId)}`, { orgId, mobile })
     : null;
 
   useEffect(() => {
@@ -401,10 +396,7 @@ export default function BusinessExpensesManager({
     async function loadReferences() {
       setLoadingReferences(true);
       try {
-        const params = new URLSearchParams();
-        if (internalUser) {
-          params.set("orgId", orgId);
-        }
+        const params = new URLSearchParams({ orgId });
 
         const [jobsResponse, purchaseOrdersResponse] = await Promise.all([
           fetch(`/api/jobs?${params.toString()}`, {
@@ -472,7 +464,6 @@ export default function BusinessExpensesManager({
     copy.errors.loadJobs,
     copy.errors.loadPurchaseOrders,
     copy.errors.loadReferences,
-    internalUser,
     orgId,
     refreshToken,
   ]);
@@ -486,7 +477,6 @@ export default function BusinessExpensesManager({
       try {
         const response = await fetch(
           `/api/business-expenses${buildScopedQuery({
-            internalUser,
             orgId,
             search: deferredSearch,
             category: categoryFilter,
@@ -544,7 +534,6 @@ export default function BusinessExpensesManager({
     categoryFilter,
     copy.errors.loadExpenses,
     deferredSearch,
-    internalUser,
     jobFilter,
     orgId,
     refreshToken,
@@ -684,7 +673,7 @@ export default function BusinessExpensesManager({
 
     try {
       const body = {
-        ...(internalUser && !selectedExpenseId ? { orgId } : {}),
+        ...(!selectedExpenseId ? { orgId } : {}),
         jobId: form.jobId || null,
         purchaseOrderId: form.purchaseOrderId || null,
         expenseDate: form.expenseDate,
@@ -909,6 +898,7 @@ export default function BusinessExpensesManager({
                 selectedOperationalJobHref ? "btn secondary" : "btn primary"
               }
               type="button"
+              disabled={!canManage}
               onClick={beginCreate}
             >
               {copy.newExpense}

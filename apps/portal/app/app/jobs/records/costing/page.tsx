@@ -28,9 +28,9 @@ export default async function JobCostingOverviewPage(
 
   return (
     <JobCostingManager
+      key={scope.orgId}
       orgId={scope.orgId}
       orgName={scope.orgName}
-      internalUser={viewer.internalUser}
       canManage={canManage}
       initialJobId={null}
     />

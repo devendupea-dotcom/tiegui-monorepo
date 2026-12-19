@@ -32,12 +32,12 @@ export default async function ClientCalendarPage(
             <strong>{t("calendar.emptyTitle")}</strong>
             <p className="muted">{t("calendar.emptyBody")}</p>
             <div className="portal-empty-actions">
-              <a className="btn primary" href={scope.internalUser ? `/app?quickAdd=1&orgId=${encodeURIComponent(scope.orgId)}` : "/app?quickAdd=1"}>
+              <a className="btn primary" href={`/app?quickAdd=1&orgId=${encodeURIComponent(scope.orgId)}`}>
                 {t("buttons.addLead")}
               </a>
               <a
                 className="btn secondary"
-                href={scope.internalUser ? `/app/onboarding?step=1&orgId=${encodeURIComponent(scope.orgId)}` : "/app/onboarding?step=1"}
+                href={`/app/onboarding?step=1&orgId=${encodeURIComponent(scope.orgId)}`}
               >
                 {t("buttons.setWorkingHours")}
               </a>

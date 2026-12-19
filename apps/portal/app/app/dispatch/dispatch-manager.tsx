@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MouseEvent,
 } from "react";
 import { useLocale } from "next-intl";
 import { formatDateTimeForDisplay } from "@/lib/calendar/dates";
@@ -31,12 +32,12 @@ import DispatchJobForm, {
   createDispatchJobFormState,
   type DispatchJobFormState,
 } from "./dispatch-job-form";
+import { workspaceBody, workspaceQuery } from "@/lib/workspace-request";
 import styles from "./dispatch-new-job.module.css";
 
 type DispatchManagerProps = {
   orgId: string;
   orgName: string;
-  internalUser: boolean;
   canManage: boolean;
   initialDate: string;
   initialJobId: string | null;
@@ -506,28 +507,6 @@ function getDispatchManagerCopy(locale: string): DispatchManagerCopy {
   };
 }
 
-function withOrgQuery(
-  path: string,
-  orgId: string,
-  internalUser: boolean,
-): string {
-  if (!internalUser) return path;
-  const joiner = path.includes("?") ? "&" : "?";
-  return `${path}${joiner}orgId=${encodeURIComponent(orgId)}`;
-}
-
-function createQuery(
-  params: Record<string, string>,
-  orgId: string,
-  internalUser: boolean,
-): string {
-  const query = new URLSearchParams(params);
-  if (internalUser) {
-    query.set("orgId", orgId);
-  }
-  return query.toString();
-}
-
 function getTodayDateKey(): string {
   return getDispatchTodayDateKey();
 }
@@ -761,7 +740,6 @@ function formatLocalizedDispatchWindow(
 export default function DispatchManager({
   orgId,
   orgName,
-  internalUser,
   canManage,
   initialDate,
   initialJobId,
@@ -778,6 +756,7 @@ export default function DispatchManager({
   const [refreshToken, setRefreshToken] = useState(0);
 
   const newJobDialog = useRef<HTMLDialogElement>(null);
+  const newJobTrigger = useRef<HTMLButtonElement>(null);
   const newJobHeading = useRef<HTMLHeadingElement>(null);
   const newJobTitleId = useId();
   const creatingJob = useRef(false);
@@ -868,11 +847,10 @@ export default function DispatchManager({
       setError(null);
 
       try {
-        const query = createQuery(
-          { date: selectedDate, today: getTodayDateKey() },
-          orgId,
-          internalUser,
-        );
+        const query = workspaceQuery(orgId, {
+          date: selectedDate,
+          today: getTodayDateKey(),
+        });
         const response = await fetch(`/api/dispatch?${query}`, {
           method: "GET",
           cache: "no-store",
@@ -911,7 +889,6 @@ export default function DispatchManager({
     };
   }, [
     copy.errors.loadDispatch,
-    internalUser,
     orgId,
     refreshToken,
     selectedDate,
@@ -976,7 +953,7 @@ export default function DispatchManager({
 
     try {
       const response = await fetch(
-        `/api/dispatch/crews?${createQuery({}, orgId, internalUser)}`,
+        `/api/dispatch/crews?${workspaceQuery(orgId)}`,
         {
           method: "GET",
           cache: "no-store",
@@ -1008,7 +985,7 @@ export default function DispatchManager({
     } finally {
       setLoadingCrews(false);
     }
-  }, [copy.errors.loadCrews, internalUser, orgId]);
+  }, [copy.errors.loadCrews, orgId]);
 
   const loadNotificationSettings = useCallback(async () => {
     setLoadingNotificationSettings(true);
@@ -1016,7 +993,7 @@ export default function DispatchManager({
 
     try {
       const response = await fetch(
-        `/api/dispatch/settings?${createQuery({}, orgId, internalUser)}`,
+        `/api/dispatch/settings?${workspaceQuery(orgId)}`,
         {
           method: "GET",
           cache: "no-store",
@@ -1039,7 +1016,7 @@ export default function DispatchManager({
     } finally {
       setLoadingNotificationSettings(false);
     }
-  }, [copy.errors.loadSettings, internalUser, orgId]);
+  }, [copy.errors.loadSettings, orgId]);
 
   useEffect(() => {
     if (!showCrewManager || !canManage) return;
@@ -1086,9 +1063,10 @@ export default function DispatchManager({
     };
   }, [showNewJob]);
 
-  function openNewJob() {
+  function openNewJob(event: MouseEvent<HTMLButtonElement>) {
     const dialog = newJobDialog.current;
     if (!dialog || dialog.open) return;
+    newJobTrigger.current = event.currentTarget;
     setNewJobForm(createDispatchJobFormState(selectedDate));
     setCreateError(null);
     setShowNewJob(true);
@@ -1099,6 +1077,9 @@ export default function DispatchManager({
   function closeNewJob() {
     newJobDialog.current?.close();
     setShowNewJob(false);
+    // WebKit does not always focus a button on tap, so dialog.close() can restore the wrong element.
+    newJobTrigger.current?.focus({ preventScroll: true });
+    newJobTrigger.current = null;
   }
 
   async function handleCreateJob(event: FormEvent<HTMLFormElement>) {
@@ -1115,8 +1096,7 @@ export default function DispatchManager({
         headers: {
           "content-type": "application/json",
         },
-        body: JSON.stringify({
-          ...(internalUser ? { orgId } : {}),
+        body: workspaceBody(orgId, {
           todayDate: getTodayDateKey(),
           ...toPayload(newJobForm),
         }),
@@ -1196,8 +1176,7 @@ export default function DispatchManager({
         headers: {
           "content-type": "application/json",
         },
-        body: JSON.stringify({
-          ...(internalUser ? { orgId } : {}),
+        body: workspaceBody(orgId, {
           crewId,
           name: draft.name,
           active: draft.active,
@@ -1246,8 +1225,7 @@ export default function DispatchManager({
         headers: {
           "content-type": "application/json",
         },
-        body: JSON.stringify({
-          ...(internalUser ? { orgId } : {}),
+        body: workspaceBody(orgId, {
           smsEnabled: notificationSettings.smsEnabled,
           notifyScheduled: notificationSettings.notifyScheduled,
           notifyOnTheWay: notificationSettings.notifyOnTheWay,
@@ -1418,8 +1396,7 @@ export default function DispatchManager({
         headers: {
           "content-type": "application/json",
         },
-        body: JSON.stringify({
-          ...(internalUser ? { orgId } : {}),
+        body: workspaceBody(orgId, {
           date: selectedDate,
           todayDate: getTodayDateKey(),
           columns: nextColumns.map((column) => ({
@@ -1896,7 +1873,6 @@ export default function DispatchManager({
         {showNewJob ? (
           <DispatchJobForm
             orgId={orgId}
-            internalUser={internalUser}
             form={newJobForm}
             crews={activeCrews}
             onChange={(patch) =>
@@ -2200,11 +2176,7 @@ export default function DispatchManager({
                 {selectedJob ? (
                   <Link
                     className="btn secondary"
-                    href={withOrgQuery(
-                      `/app/jobs/records/${selectedJob.id}`,
-                      orgId,
-                      internalUser,
-                    )}
+                    href={`/app/jobs/records/${selectedJob.id}?${workspaceQuery(orgId)}`}
                   >
                     {copy.openJobWorkspace}
                   </Link>
@@ -2293,11 +2265,7 @@ export default function DispatchManager({
                       {selectedJob.linkedEstimate ? (
                         <Link
                           className="btn secondary"
-                          href={withOrgQuery(
-                            `/app/estimates/${selectedJob.linkedEstimate.id}`,
-                            orgId,
-                            internalUser,
-                          )}
+                          href={`/app/estimates/${selectedJob.linkedEstimate.id}?${workspaceQuery(orgId)}`}
                         >
                           {copy.openEstimate}
                         </Link>
@@ -2423,7 +2391,6 @@ export default function DispatchManager({
 
                       <DispatchJobForm
                         orgId={orgId}
-                        internalUser={internalUser}
                         form={detailForm}
                         crews={(snapshot?.crews || []).filter(
                           (crew) =>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { addMonths, startOfMonth, subMonths } from "date-fns";
+import { adsMonth } from "@/lib/ads-month";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { MarketingChannel } from "@prisma/client";
@@ -10,33 +10,13 @@ import {
   requireAppApiActor,
   resolveActorOrgId,
 } from "@/lib/app-api-permissions";
-import { getPortalAdsMetrics } from "@/lib/portal-analytics";
+import { getPortalAdsMetrics, spendMonthForWrite } from "@/lib/portal-analytics";
 import { getParam, resolveAppScope, withOrgQuery } from "../../_lib/portal-scope";
 import { requireAppPageViewer } from "../../_lib/portal-viewer";
 
 export const dynamic = "force-dynamic";
 
 const EDITABLE_CHANNELS: MarketingChannel[] = ["GOOGLE_ADS", "META_ADS", "OTHER"];
-
-function parseMonthStart(value: string | null | undefined): Date {
-  const trimmed = typeof value === "string" ? value.trim() : "";
-  if (/^\d{4}-\d{2}$/.test(trimmed)) {
-    const parsed = new Date(`${trimmed}-01T00:00:00.000Z`);
-    if (!Number.isNaN(parsed.getTime())) {
-      return startOfMonth(parsed);
-    }
-  }
-  return startOfMonth(new Date());
-}
-
-function formatMonthValue(value: Date): string {
-  return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-
-function formatMonthHref(input: { monthStart: Date; delta: -1 | 1; orgId: string; internalUser: boolean }) {
-  const nextMonth = input.delta === -1 ? subMonths(input.monthStart, 1) : addMonths(input.monthStart, 1);
-  return withOrgQuery(`/app/analytics/ads?month=${encodeURIComponent(formatMonthValue(nextMonth))}`, input.orgId, input.internalUser);
-}
 
 function parseSpendDollars(value: string): number | null {
   const normalized = value.trim().replace(/[$,\s]/g, "");
@@ -85,16 +65,15 @@ async function saveMarketingSpendAction(formData: FormData) {
   "use server";
 
   const actor = await requireAppApiActor();
-  if (!actor.internalUser && !canManageAnyOrgJobs(actor)) {
-    redirect("/app/calendar");
-  }
-
   const orgId = await resolveActorOrgId({
     actor,
     requestedOrgId: String(formData.get("orgId") || "").trim(),
   });
-  const monthStart = parseMonthStart(String(formData.get("month") || ""));
-  const month = formatMonthValue(monthStart);
+  if (!actor.internalUser && !canManageAnyOrgJobs(actor)) {
+    redirect(withOrgQuery("/app/calendar", orgId));
+  }
+
+  const month = adsMonth(String(formData.get("month") || "")).key;
   const channel = String(formData.get("channel") || "").trim().toUpperCase() as MarketingChannel;
 
   if (!EDITABLE_CHANNELS.includes(channel)) {
@@ -106,19 +85,7 @@ async function saveMarketingSpendAction(formData: FormData) {
     redirect(withOrgQuery(`/app/analytics/ads?month=${encodeURIComponent(month)}&error=invalid-spend`, orgId, actor.internalUser));
   }
 
-  const existing = await prisma.marketingSpend.findUnique({
-    where: {
-      orgId_monthStart_channel: {
-        orgId,
-        monthStart,
-        channel,
-      },
-    },
-    select: {
-      notes: true,
-    },
-  });
-
+  const monthStart = await spendMonthForWrite(orgId, month, channel);
   await prisma.marketingSpend.upsert({
     where: {
       orgId_monthStart_channel: {
@@ -132,7 +99,6 @@ async function saveMarketingSpendAction(formData: FormData) {
       monthStart,
       channel,
       spendCents: spendCents ?? 0,
-      notes: existing?.notes ?? null,
       createdByUserId: actor.id,
     },
     update: {
@@ -170,10 +136,10 @@ export default async function AdsAnalyticsPage(
       redirect(withOrgQuery("/app/calendar", scope.orgId, scope.internalUser));
     }
 
-    const monthStart = parseMonthStart(monthParam);
+    const month = adsMonth(monthParam);
     const ads = await getPortalAdsMetrics({
       viewer,
-      month: formatMonthValue(monthStart),
+      month: month.key,
     });
 
     const statusMessage = formatStatusMessage(saved, error);
@@ -188,7 +154,7 @@ export default async function AdsAnalyticsPage(
           </div>
           <div className="analytics-month-tools">
             <form className="analytics-month-form" method="get">
-              {scope.internalUser ? <input type="hidden" name="orgId" value={scope.orgId} /> : null}
+              <input type="hidden" name="orgId" value={scope.orgId} />
               <label>
                 Month
                 <input type="month" name="month" defaultValue={ads.month} />
@@ -200,14 +166,14 @@ export default async function AdsAnalyticsPage(
             <div className="analytics-month-nav">
               <Link
                 className="btn secondary"
-                href={formatMonthHref({ monthStart, delta: -1, orgId: scope.orgId, internalUser: scope.internalUser })}
+                href={withOrgQuery(`/app/analytics/ads?month=${month.previous}`, scope.orgId)}
                 scroll={false}
               >
                 Previous month
               </Link>
               <Link
                 className="btn secondary"
-                href={formatMonthHref({ monthStart, delta: 1, orgId: scope.orgId, internalUser: scope.internalUser })}
+                href={withOrgQuery(`/app/analytics/ads?month=${month.next}`, scope.orgId)}
                 scroll={false}
               >
                 Next month

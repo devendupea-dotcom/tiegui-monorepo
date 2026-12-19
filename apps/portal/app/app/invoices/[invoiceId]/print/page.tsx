@@ -8,7 +8,8 @@ import {
 } from "@/lib/invoices";
 import { resolveOrganizationLogoUrlBestEffort } from "@/lib/organization-logo";
 import { normalizeInvoiceTemplate } from "@/lib/invoice-template";
-import { getParam, resolveAppScope, withOrgQuery } from "../../../_lib/portal-scope";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
+import { getParam, resolveAppScope } from "../../../_lib/portal-scope";
 import { requireAppPageViewer } from "../../../_lib/portal-viewer";
 import InvoicePreview from "../../../_components/invoice-preview";
 import InvoicePrintToolbar from "./invoice-print-toolbar";
@@ -181,7 +182,10 @@ export default async function InvoicePrintPage(props: RouteParams) {
     sourceJob: invoice.sourceJob,
   });
 
-  const backHref = withOrgQuery(`/app/invoices/${invoice.id}`, scope.orgId, scope.internalUser);
+  const backHref = buildWorkspaceHref(`/app/invoices/${encodeURIComponent(invoice.id)}`, {
+    orgId: scope.orgId,
+    mobile: getParam(searchParams?.mobile) === "1",
+  });
   const taxLabel = taxPercentLabel(invoice.taxRate.toString());
 
   return (
