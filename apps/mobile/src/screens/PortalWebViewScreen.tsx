@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView, type WebViewNavigation, type WebViewProps } from "react-native-webview";
+import { isPortalUrl, portalBaseUrl, portalPageUrl } from "../portal-url";
 import * as ImagePicker from "expo-image-picker";
 
 export type PortalWebViewRouteParams = {
@@ -9,8 +10,7 @@ export type PortalWebViewRouteParams = {
   title: string;
 };
 
-const APP_DOMAIN = "tieguisolutions.com";
-const DEFAULT_PORTAL_BASE_URL = "https://app.tieguisolutions.com";
+const portalOrigin = portalBaseUrl(process.env.EXPO_PUBLIC_PORTAL_BASE_URL, __DEV__);
 const BRIDGE_SOURCE = "tiegui-native-photo-bridge";
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 
@@ -35,11 +35,6 @@ type PendingBridgeRequest = {
   reject: (reason?: unknown) => void;
   timeoutId: ReturnType<typeof setTimeout>;
 };
-
-function getPortalBaseUrl(): string {
-  const fromAppConfig = process.env.EXPO_PUBLIC_PORTAL_BASE_URL;
-  return (fromAppConfig || DEFAULT_PORTAL_BASE_URL).replace(/\/+$/, "");
-}
 
 function isNativeIntentUrl(url: string): boolean {
   return /^(tel:|sms:|mailto:)/i.test(url);
@@ -67,22 +62,14 @@ function isMapsUrl(url: string): boolean {
 }
 
 function isTieGuiUrl(url: string): boolean {
-  if (!/^https?:/i.test(url)) {
-    return true;
-  }
-  try {
-    const hostname = new URL(url).hostname.toLowerCase();
-    return hostname === APP_DOMAIN || hostname.endsWith(`.${APP_DOMAIN}`);
-  } catch {
-    return false;
-  }
+  return isPortalUrl(url, portalOrigin);
 }
 
 async function openExternal(url: string): Promise<void> {
   try {
     await Linking.openURL(url);
-  } catch (error) {
-    console.warn("Unable to open external URL", { url, error });
+  } catch {
+    console.warn("Unable to open external link.");
   }
 }
 
@@ -98,7 +85,11 @@ function getMapsQuery(url: URL): string | null {
   if (url.pathname.includes("/place/")) {
     const placeSegment = url.pathname.split("/place/")[1]?.split("/")[0];
     if (placeSegment) {
-      return decodeURIComponent(placeSegment).trim();
+      try {
+        return decodeURIComponent(placeSegment).trim();
+      } catch {
+        return null;
+      }
     }
   }
 
@@ -159,14 +150,11 @@ async function openMaps(targetUrl: string): Promise<void> {
 }
 
 function buildPortalUrl(path: string): string {
-  if (/^https?:/i.test(path)) {
-    return path;
-  }
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${getPortalBaseUrl()}${normalizedPath}`;
+  return portalPageUrl(path, portalOrigin);
 }
 
 function parseJobIdFromPortalUrl(url: string): string | null {
+  if (!isTieGuiUrl(url)) return null;
   try {
     const parsed = new URL(url);
     const segments = parsed.pathname.split("/").filter(Boolean).map((segment) => decodeURIComponent(segment));
@@ -207,6 +195,7 @@ function buildBridgeScript(action: NativeBridgeAction, payload: Record<string, u
 
   return `
     (function () {
+      if (window.location.origin !== ${JSON.stringify(portalOrigin)}) return;
       const action = ${actionJson};
       const payload = ${payloadJson};
       const requestId = ${requestIdJson};
@@ -273,8 +262,12 @@ function buildBridgeScript(action: NativeBridgeAction, payload: Record<string, u
 export default function PortalWebViewScreen({ route }: ScreenProps) {
   const params = route.params;
   const path = params?.path || "/app/today?mobile=1";
-  const url = useMemo(() => buildPortalUrl(path), [path]);
-  const webViewRef = useRef<WebView>(null);
+  const url = buildPortalUrl(path);
+  return <PortalPage key={url} url={url} />;
+}
+
+function PortalPage({ url }: { url: string }) {
+  const webViewRef = useRef<WebView<WebViewProps>>(null);
   const pendingBridgeRequestsRef = useRef<Map<string, PendingBridgeRequest>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -284,10 +277,6 @@ export default function PortalWebViewScreen({ route }: ScreenProps) {
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
   const activeJobId = useMemo(() => parseJobIdFromPortalUrl(currentUrl), [currentUrl]);
-
-  useEffect(() => {
-    setCurrentUrl(url);
-  }, [url]);
 
   useEffect(() => {
     if (!uploadNotice) {
@@ -311,9 +300,8 @@ export default function PortalWebViewScreen({ route }: ScreenProps) {
   );
 
   const handleExternalNavigation = useCallback((targetUrl: string): boolean => {
-    if (!targetUrl) {
-      return true;
-    }
+    if (!targetUrl) return false;
+    if (!/^(https?:|tel:|sms:|mailto:|maps:|geo:)/i.test(targetUrl)) return false;
 
     if (isNativeIntentUrl(targetUrl)) {
       void openExternal(targetUrl);
@@ -369,6 +357,7 @@ export default function PortalWebViewScreen({ route }: ScreenProps) {
   }, []);
 
   const handleWebViewMessage = useCallback<NonNullable<WebViewProps["onMessage"]>>((event) => {
+    if (!isTieGuiUrl(event.nativeEvent.url)) return;
     const raw = event.nativeEvent.data;
     if (!raw) return;
 
@@ -446,12 +435,12 @@ export default function PortalWebViewScreen({ route }: ScreenProps) {
         const pickerResult =
           source === "camera"
             ? await ImagePicker.launchCameraAsync({
-                mediaTypes: ImagePicker.MediaTypeOptions.Images,
+                mediaTypes: ["images"],
                 quality: 0.85,
                 allowsEditing: false,
               })
             : await ImagePicker.launchImageLibraryAsync({
-                mediaTypes: ImagePicker.MediaTypeOptions.Images,
+                mediaTypes: ["images"],
                 quality: 0.85,
                 allowsEditing: false,
                 selectionLimit: 1,
@@ -493,7 +482,7 @@ export default function PortalWebViewScreen({ route }: ScreenProps) {
           photoId: string;
         };
 
-        if (!signPayload?.uploadUrl || !signPayload?.photoId) {
+        if (!signPayload?.uploadUrl || !signPayload?.photoId || new URL(signPayload.uploadUrl).protocol !== "https:") {
           throw new Error("Upload signing failed.");
         }
 
@@ -550,12 +539,14 @@ export default function PortalWebViewScreen({ route }: ScreenProps) {
             </Pressable>
           </View>
         ) : (
-          <WebView
+          <WebView<WebViewProps>
             key={`${url}-${refreshNonce}`}
             ref={webViewRef}
             source={{ uri: url }}
             sharedCookiesEnabled
-            thirdPartyCookiesEnabled
+            thirdPartyCookiesEnabled={false}
+            allowFileAccess={false}
+            mixedContentMode="never"
             domStorageEnabled
             javaScriptEnabled
             pullToRefreshEnabled
@@ -629,7 +620,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#0b111d",
   },
   loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
@@ -674,7 +665,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   photoOverlayContainer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: "flex-end",
     alignItems: "flex-end",
     paddingRight: 14,

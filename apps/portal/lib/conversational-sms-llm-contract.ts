@@ -1,6 +1,7 @@
 import type { ConversationTimeframe } from "@prisma/client";
 
 export type ConversationalSmsLlmDecision = {
+  businessQuestion?: "SERVICES" | "SERVICE_AREA" | "HOURS" | "OTHER" | null;
   confidence: number;
   workSummary: string | null;
   addressText: string | null;
@@ -81,6 +82,10 @@ export function normalizeConversationalSmsLlmDecision(value: unknown): Conversat
   }
 
   return {
+    ...(record.businessQuestion === "SERVICES" || record.businessQuestion === "SERVICE_AREA" ||
+      record.businessQuestion === "HOURS" || record.businessQuestion === "OTHER"
+      ? { businessQuestion: record.businessQuestion }
+      : {}),
     confidence: normalizeConfidence(record.confidence),
     workSummary: normalizeNullableShortText(record.workSummary),
     addressText: normalizeNullableShortText(record.addressText),

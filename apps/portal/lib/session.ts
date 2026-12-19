@@ -26,6 +26,9 @@ export async function requireSessionUser(nextPath: string): Promise<AppSessionUs
   if (!session?.user) {
     redirect(`/login?next=${encodeURIComponent(nextPath)}`);
   }
+  if (session.user.mustChangePassword) {
+    redirect(`/set-password?next=${encodeURIComponent(nextPath)}`);
+  }
   return session.user;
 }
 

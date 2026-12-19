@@ -216,15 +216,11 @@ export async function POST(req: Request) {
     });
 
     const payload = (await response.json().catch(() => null)) as
-      | { text?: unknown; error?: { message?: unknown } }
+      | { text?: unknown }
       | null;
 
     if (!response.ok) {
-      const message =
-        typeof payload?.error?.message === "string"
-          ? payload.error.message
-          : `Transcription failed (${response.status}).`;
-      throw new AppApiError(message, 502);
+      throw new AppApiError("Transcription service is unavailable. Please try again.", 502);
     }
 
     const text = typeof payload?.text === "string" ? payload.text.trim() : "";
@@ -238,7 +234,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Transcription failed.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Transcription failed." }, { status: 500 });
   }
 }

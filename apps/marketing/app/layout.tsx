@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
-import { Inter, Playfair_Display } from "next/font/google";
+import { Manrope, Space_Grotesk } from "next/font/google";
 import { siteCopy } from "../content/siteCopy";
 import AnalyticsScripts from "./_components/AnalyticsScripts";
 import "./globals.css";
 
-const serif = Playfair_Display({
+const display = Space_Grotesk({
   subsets: ["latin"],
-  variable: "--font-serif",
+  variable: "--font-display",
   display: "swap",
 });
 
-const sans = Inter({
+const sans = Manrope({
   subsets: ["latin"],
   variable: "--font-sans",
   display: "swap",
@@ -33,9 +33,9 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "/logo/tiegui-logo-dark.png",
-        width: 1200,
-        height: 630,
+        url: "/brand/tiegui-logo.png",
+        width: 1536,
+        height: 1024,
         alt: siteCopy.brand.name,
       },
     ],
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: siteCopy.seo.defaultTitle,
     description: siteCopy.seo.openGraphDescription,
-    images: ["/logo/tiegui-logo-dark.png"],
+    images: ["/brand/tiegui-logo.png"],
   },
 };
 
@@ -55,7 +55,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${serif.variable} ${sans.variable}`}>
+      <body className={`${display.variable} ${sans.variable}`}>
         <AnalyticsScripts />
         {children}
       </body>

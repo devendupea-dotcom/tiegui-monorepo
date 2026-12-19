@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { SessionProvider, signIn, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { isPasswordWithinPolicy, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
+import { isPasswordWithinPolicy, MIN_PASSWORD_LENGTH, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
 import { sanitizeRedirectPath, sanitizeSameOriginRedirectUrl } from "@/lib/safe-redirect";
 
 type SessionUserWithPasswordGate = {
@@ -105,9 +105,10 @@ function SetPasswordScreen() {
             New password
             <input
               type="password"
+              autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="7 characters minimum"
+              placeholder={`${MIN_PASSWORD_LENGTH} characters minimum`}
               required
               disabled={sessionStatus !== "authenticated" || submitting}
             />
@@ -116,6 +117,7 @@ function SetPasswordScreen() {
             Confirm password
             <input
               type="password"
+              autoComplete="new-password"
               value={confirm}
               onChange={(event) => setConfirm(event.target.value)}
               placeholder="Repeat your password"

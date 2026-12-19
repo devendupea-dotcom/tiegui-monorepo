@@ -69,7 +69,6 @@ export async function POST(req: Request) {
       providerStatus,
     });
 
-    const message = error instanceof Error ? error.message : "Failed to reconcile outbound SMS status.";
-    return new Response(message, { status: 500 });
+    return new Response("Failed to reconcile outbound SMS status.", { status: 500 });
   }
 }

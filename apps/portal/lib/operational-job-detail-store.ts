@@ -46,6 +46,9 @@ const operationalJobDetailInclude = {
       createdAt: true,
       updatedAt: true,
       jobId: true,
+      assignedTo: { select: { name: true } },
+      assignedToUserId: true,
+      workerAssignments: { select: { workerUserId: true } },
     },
     orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
     take: 12,
@@ -120,6 +123,7 @@ export type OperationalJobLinkedEstimate = {
 
 export type OperationalJobPageData = {
   job: OperationalJobDetailRecord;
+  paymentInvoice: OperationalJobDetailRecord["sourceInvoices"][number] | null;
   linkedEstimates: OperationalJobLinkedEstimate[];
   bookingProjection: JobBookingProjection<
     OperationalJobDetailRecord["calendarEvents"][number]
@@ -187,7 +191,7 @@ export async function getOperationalJobPageData(input: {
     timeZone: config?.calendarTimezone || null,
   });
 
-  const [timeline, dispatchCommunicationState] = await Promise.all([
+  const [timeline, dispatchCommunicationState, outstandingInvoice] = await Promise.all([
     getOperationalJobTimeline({
       job: {
         id: job.id,
@@ -204,10 +208,26 @@ export async function getOperationalJobPageData(input: {
       orgId: input.orgId,
       jobId: job.id,
     }),
+    job.sourceInvoices.length
+      ? prisma.invoice.findFirst({
+          where: {
+            orgId: input.orgId,
+            sourceJobId: job.id,
+            status: { in: ["SENT", "PARTIAL", "OVERDUE"] },
+            balanceDue: { gt: 0 },
+          },
+          select: operationalJobInvoiceSelect,
+          orderBy: [{ dueDate: "asc" }, { issueDate: "desc" }, { id: "asc" }],
+        })
+      : null,
   ]);
 
   return {
     job,
+    paymentInvoice: outstandingInvoice
+      ?? job.sourceInvoices.find(({ status }) => status !== "DRAFT")
+      ?? job.sourceInvoices[0]
+      ?? null,
     linkedEstimates,
     bookingProjection,
     timeline,

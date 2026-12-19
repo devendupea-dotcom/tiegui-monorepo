@@ -412,7 +412,7 @@ async function handleGhostBusterCron(req: Request) {
         },
       },
     });
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Scheduled job failed." }, { status: 500 });
   }
 }
 

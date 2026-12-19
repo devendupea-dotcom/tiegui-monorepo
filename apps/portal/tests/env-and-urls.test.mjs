@@ -37,11 +37,12 @@ test("normalizeEnvValue trims blanks and wrapping quotes", () => {
   assert.equal(normalizeEnvValue(" 'quoted' "), "quoted");
 });
 
-test("getBaseUrlFromRequest prefers preview deployment host headers", () => {
+test("getBaseUrlFromRequest uses the configured preview deployment and ignores host headers", () => {
   withEnv(
     {
       NEXTAUTH_URL: "https://app.tieguisolutions.com",
       VERCEL_ENV: "preview",
+      VERCEL_URL: "verified-preview.example.vercel.app",
     },
     () => {
       const req = new Request("https://ignored.example.com/api/test", {
@@ -51,7 +52,7 @@ test("getBaseUrlFromRequest prefers preview deployment host headers", () => {
         },
       });
 
-      assert.equal(getBaseUrlFromRequest(req), "https://preview-branch.example.vercel.app");
+      assert.equal(getBaseUrlFromRequest(req), "https://verified-preview.example.vercel.app");
     },
   );
 });

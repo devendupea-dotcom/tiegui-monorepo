@@ -85,8 +85,7 @@ export async function GET(_: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load estimate.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load estimate." }, { status: 500 });
   }
 }
 
@@ -119,8 +118,7 @@ export async function PATCH(req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to update estimate.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update estimate." }, { status: 500 });
   }
 }
 
@@ -151,7 +149,6 @@ export async function DELETE(_: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to archive estimate.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to archive estimate." }, { status: 500 });
   }
 }

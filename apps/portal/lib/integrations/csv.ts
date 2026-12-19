@@ -3,7 +3,11 @@ function escapeCsvValue(value: unknown): string {
     return "";
   }
 
-  const raw = String(value);
+  // Spreadsheet programs may evaluate even quoted cells as formulas.
+  const text = String(value);
+  const raw = typeof value === "string" && (/^[\s\uFEFF]*[=+@-]/u.test(text) || /^[\t\r\n]/.test(text))
+    ? `'${text}`
+    : text;
   if (raw.includes('"') || raw.includes(",") || raw.includes("\n") || raw.includes("\r")) {
     return `"${raw.replace(/"/g, '""')}"`;
   }

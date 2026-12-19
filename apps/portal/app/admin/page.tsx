@@ -1,4 +1,7 @@
 import { getServerSession } from "next-auth";
+import { cookies } from "next/headers";
+import { isVaultUnlocked, VAULT_COOKIE } from "@/lib/admin-vault";
+import { normalizeEnvValue } from "@/lib/env";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +15,11 @@ export default async function AdminPage() {
   const role = session?.user?.role;
   if (!session?.user?.email || role !== "INTERNAL") {
     redirect("/login?next=/admin");
+  }
+
+  const token = (await cookies()).get(VAULT_COOKIE)?.value;
+  if (!(await isVaultUnlocked(token, normalizeEnvValue(process.env.ADMIN_VAULT_KEY), session.user.id, session.user.loginId))) {
+    redirect("/admin/unlock");
   }
 
   const [users, organizations] = await Promise.all([

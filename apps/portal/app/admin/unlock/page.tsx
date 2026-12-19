@@ -3,8 +3,7 @@ import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { normalizeEnvValue } from "@/lib/env";
 import { cookies } from "next/headers";
-import { decode } from "next-auth/jwt";
-import { prisma } from "@/lib/prisma";
+import { isVaultUnlocked, VAULT_COOKIE } from "@/lib/admin-vault";
 import UnlockForm from "./unlock-form";
 
 export const dynamic = "force-dynamic";
@@ -13,13 +12,7 @@ export default async function AdminUnlockPage() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.email) redirect("/login?next=/admin/unlock");
 
-  const email = session.user.email.trim().toLowerCase();
-  const user = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true, role: true },
-  });
-
-  if (!user || user.role !== "INTERNAL") redirect("/app");
+  if (session.user.role !== "INTERNAL") redirect("/app");
 
   const vaultKey = normalizeEnvValue(process.env.ADMIN_VAULT_KEY);
   if (!vaultKey) {
@@ -35,9 +28,8 @@ export default async function AdminUnlockPage() {
     );
   }
 
-  const vaultToken = (await cookies()).get("tg_admin_vault")?.value;
-  const decoded = await decode({ token: vaultToken, secret: vaultKey, salt: "admin-vault" });
-  if (decoded?.sub === user.id && decoded.unlocked === true) {
+  const vaultToken = (await cookies()).get(VAULT_COOKIE)?.value;
+  if (await isVaultUnlocked(vaultToken, vaultKey, session.user.id, session.user.loginId)) {
     redirect("/admin");
   }
 

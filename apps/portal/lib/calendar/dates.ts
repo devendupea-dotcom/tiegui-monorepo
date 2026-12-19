@@ -152,6 +152,20 @@ export function formatDateForDisplay(
   value: DisplayDateValue,
   input: DisplayDateFormatInput = {},
 ): string {
+  // A calendar date has no time zone. Parsing it as a UTC instant and then
+  // formatting in the workspace zone can incorrectly display the previous day.
+  const dateKey = typeof value === "string" ? value.trim() : "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+    const date = new Date(`${dateKey}T00:00:00.000Z`);
+    if (!isValid(date) || date.toISOString().slice(0, 10) !== dateKey) {
+      return input.fallback ?? "-";
+    }
+    return formatDateTimeForDisplay(
+      date,
+      { month: "short", day: "numeric", year: "numeric" },
+      { ...input, timeZone: "UTC" },
+    );
+  }
   return formatDateTimeForDisplay(
     value,
     {
@@ -249,18 +263,15 @@ export function getVisibleRange(input: {
   const monthStart = startOfMonth(input.date);
   const monthEnd = endOfMonth(input.date);
   const rangeStart = startOfWeek(monthStart, { weekStartsOn: input.weekStartsOn });
-  const rangeEnd = addDays(endOfWeek(monthEnd, { weekStartsOn: input.weekStartsOn }), 1);
+  const rangeEnd = addDays(startOfWeek(monthEnd, { weekStartsOn: input.weekStartsOn }), 7);
   return { rangeStart, rangeEnd };
 }
 
 export function getMonthGridDays(input: { date: Date; weekStartsOn: 0 | 1 }): Date[] {
-  const monthStart = startOfMonth(input.date);
-  const monthEnd = endOfMonth(input.date);
-  const gridStart = startOfWeek(monthStart, { weekStartsOn: input.weekStartsOn });
-  const gridEndExclusive = addDays(endOfWeek(monthEnd, { weekStartsOn: input.weekStartsOn }), 1);
+  const { rangeStart, rangeEnd } = getVisibleRange({ ...input, view: "month" });
   const days: Date[] = [];
-  let cursor = gridStart;
-  while (cursor < gridEndExclusive) {
+  let cursor = rangeStart;
+  while (cursor < rangeEnd) {
     days.push(cursor);
     cursor = addDays(cursor, 1);
   }

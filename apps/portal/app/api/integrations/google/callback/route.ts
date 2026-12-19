@@ -83,8 +83,8 @@ export async function GET(req: Request) {
         url.origin,
       ),
     );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "google-callback-failed";
+  } catch {
+    const message = "google-callback-failed";
     return NextResponse.redirect(
       new URL(
         `/app/settings/integrations?orgId=${encodeURIComponent(oauthState.orgId)}&error=${encodeURIComponent(message)}`,

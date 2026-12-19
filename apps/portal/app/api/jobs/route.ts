@@ -80,8 +80,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load jobs.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load jobs." }, { status: 500 });
   }
 }
 
@@ -114,7 +113,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to create job.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to create job." }, { status: 500 });
   }
 }

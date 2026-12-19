@@ -393,7 +393,7 @@ function getEstimateManagerCopy(locale: string): EstimateManagerCopy {
         subtitle:
           "Prepara estimados listos para el cliente para {orgName}, sigue la revision y mueve el trabajo aprobado a agenda o facturacion.",
         newEstimate: "Nuevo estimado",
-        listTitle: "Estimados",
+        listTitle: "Estimados guardados",
         listSubtitle:
           "Busca por cliente, numero de estimado o estado para reabrir el estimado correcto rapido.",
         search: "Buscar",
@@ -544,7 +544,7 @@ function getEstimateManagerCopy(locale: string): EstimateManagerCopy {
         send: "Enviar estimado",
         sending: "Enviando...",
         scheduleJob: "Agendar trabajo",
-        scheduleJobDraftInvoice: "Agendar trabajo + factura borrador",
+        scheduleJobDraftInvoice: "Crear trabajo y factura borrador",
         createInvoiceDraft: "Crear factura borrador",
         scheduling: "Agendando...",
         archive: "Archivar estimado",
@@ -685,7 +685,7 @@ function getEstimateManagerCopy(locale: string): EstimateManagerCopy {
       subtitle:
         "Prepare customer-ready estimates for {orgName}, track review, and move approved work into scheduling or invoicing.",
       newEstimate: "New Estimate",
-      listTitle: "Estimates",
+      listTitle: "Saved estimates",
       listSubtitle:
         "Search by customer, estimate number, or review status to reopen the right estimate fast.",
       search: "Search",
@@ -835,7 +835,7 @@ function getEstimateManagerCopy(locale: string): EstimateManagerCopy {
       send: "Send Estimate",
       sending: "Sending...",
       scheduleJob: "Schedule Job",
-      scheduleJobDraftInvoice: "Schedule Job + Draft Invoice",
+      scheduleJobDraftInvoice: "Create Job + Draft Invoice",
       createInvoiceDraft: "Create Draft Invoice",
       scheduling: "Scheduling...",
       archive: "Archive Estimate",
@@ -1267,6 +1267,7 @@ export default function EstimateManager({
     Boolean(initialEstimateId),
   );
   const [saving, setSaving] = useState(false);
+  const creatingEstimateLock = useRef(false);
   const [sending, setSending] = useState(false);
   const [converting, setConverting] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -1282,6 +1283,7 @@ export default function EstimateManager({
   const [refreshToken, setRefreshToken] = useState(0);
   const autoCreated = useRef(false);
   const workspaceSectionRef = useRef<HTMLElement | null>(null);
+  const lineItemsRef = useRef<HTMLElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   const totals = useMemo(
@@ -1431,6 +1433,14 @@ export default function EstimateManager({
   ]);
 
   useEffect(() => {
+    if (focusTarget !== "line-items" || loadingDetail || !selectedEstimateId) return;
+    const frame = window.requestAnimationFrame(() => {
+      lineItemsRef.current?.scrollIntoView({ block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusTarget, loadingDetail, selectedEstimateId]);
+
+  useEffect(() => {
     setShareRecipientName(
       selectedEstimate?.latestShareLink?.recipientName || "",
     );
@@ -1488,11 +1498,13 @@ export default function EstimateManager({
   }, [closeWorkspace, workspaceOpen]);
 
   const handleCreateEstimate = useCallback(async () => {
+    if (creatingEstimateLock.current) return;
     if (!canManage) {
       setError(copy.messages.readOnlyCreate);
       return;
     }
 
+    creatingEstimateLock.current = true;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -1530,6 +1542,7 @@ export default function EstimateManager({
           : copy.messages.failedCreate,
       );
     } finally {
+      creatingEstimateLock.current = false;
       setSaving(false);
     }
   }, [canManage, copy, initialLeadId, internalUser, orgId, updatePath]);
@@ -1838,9 +1851,9 @@ export default function EstimateManager({
     }
   }
 
-  async function handleConvertEstimate(createInvoice: boolean) {
+  async function handleConvertEstimate() {
     if (!selectedEstimateId) return;
-    if (createInvoice && selectedEstimate && selectedEstimate.total <= 0) {
+    if (selectedEstimate && selectedEstimate.total <= 0) {
       setError(copy.messages.positiveTotalBeforeInvoice);
       return;
     }
@@ -1859,7 +1872,7 @@ export default function EstimateManager({
           },
           body: JSON.stringify({
             createJob,
-            createInvoice,
+            createInvoice: true,
             dispatchDate: getDispatchTodayDateKey(),
           }),
         },
@@ -2067,15 +2080,15 @@ export default function EstimateManager({
   );
   const canInvoiceFromLegacyConvertedEstimate = Boolean(
     selectedEstimate?.status === "CONVERTED" &&
-      hasLinkedJob &&
-      !hasLinkedInvoice,
+    hasLinkedJob &&
+    !hasLinkedInvoice,
   );
   const shouldPromptInvoiceForScheduledEstimate = Boolean(
     selectedEstimate &&
-      hasLinkedJob &&
-      !hasLinkedInvoice &&
-      (selectedEstimate.status === "APPROVED" ||
-        canInvoiceFromLegacyConvertedEstimate),
+    hasLinkedJob &&
+    !hasLinkedInvoice &&
+    (selectedEstimate.status === "APPROVED" ||
+      canInvoiceFromLegacyConvertedEstimate),
   );
   const savedCustomerFacingIssues = selectedEstimate
     ? getEstimateCustomerFacingIssuesLocalized({
@@ -2151,44 +2164,47 @@ export default function EstimateManager({
       ? copy.nextStep.finishBasicsTitle
       : shouldPromptInvoiceForScheduledEstimate
         ? copy.nextStep.invoiceApprovedJobTitle
-      : selectedEstimate.status === "APPROVED"
-        ? copy.nextStep.moveApprovedTitle
-        : selectedEstimate.status === "DECLINED"
-          ? copy.nextStep.reviseResendTitle
-          : selectedEstimate.status === "VIEWED"
-            ? copy.nextStep.followUpWarmTitle
-            : selectedEstimate.status === "SENT"
-              ? copy.nextStep.getReviewTitle
-              : copy.nextStep.createCustomerViewTitle;
+        : selectedEstimate.status === "APPROVED"
+          ? copy.nextStep.moveApprovedTitle
+          : selectedEstimate.status === "DECLINED"
+            ? copy.nextStep.reviseResendTitle
+            : selectedEstimate.status === "VIEWED"
+              ? copy.nextStep.followUpWarmTitle
+              : selectedEstimate.status === "SENT"
+                ? copy.nextStep.getReviewTitle
+                : copy.nextStep.createCustomerViewTitle;
   const nextStepDetail = !selectedEstimate
     ? copy.nextStep.createEstimateDetail
     : draftCustomerFacingIssues.length > 0
       ? draftCustomerFacingIssues.join(" ")
       : shouldPromptInvoiceForScheduledEstimate
         ? copy.nextStep.invoiceApprovedJobDetail
-      : selectedEstimate.status === "APPROVED"
-        ? copy.nextStep.moveApprovedDetail
-        : selectedEstimate.status === "DECLINED"
-          ? copy.nextStep.reviseResendDetail
-          : selectedEstimate.status === "VIEWED"
-            ? copy.nextStep.followUpWarmDetail
-            : selectedEstimate.status === "SENT"
-              ? copy.nextStep.getReviewDetail
-              : copy.nextStep.createCustomerViewDetail;
+        : selectedEstimate.status === "APPROVED"
+          ? copy.nextStep.moveApprovedDetail
+          : selectedEstimate.status === "DECLINED"
+            ? copy.nextStep.reviseResendDetail
+            : selectedEstimate.status === "VIEWED"
+              ? copy.nextStep.followUpWarmDetail
+              : selectedEstimate.status === "SENT"
+                ? copy.nextStep.getReviewDetail
+                : copy.nextStep.createCustomerViewDetail;
+  const fromJobScope = focusTarget === "line-items" && Boolean(selectedEstimate?.job);
   const canSend = Boolean(
     selectedEstimate &&
     ["DRAFT", "SENT", "VIEWED", "EXPIRED"].includes(selectedEstimate.status) &&
     savedCustomerFacingIssues.length === 0,
   );
   const canScheduleJob = Boolean(
-    selectedEstimate?.status === "APPROVED" && !hasLinkedJob,
+    canManage && selectedEstimate && !selectedEstimate.archivedAt &&
+    (selectedEstimate.status === "APPROVED" ||
+      (selectedEstimate.status === "CONVERTED" && selectedEstimate.approvedAt)),
   );
   const canConvertToInvoice = Boolean(
     selectedEstimate &&
-      selectedEstimate.total > 0 &&
-      !hasLinkedInvoice &&
-      (selectedEstimate.status === "APPROVED" ||
-        canInvoiceFromLegacyConvertedEstimate),
+    selectedEstimate.total > 0 &&
+    !hasLinkedInvoice &&
+    (selectedEstimate.status === "APPROVED" ||
+      canInvoiceFromLegacyConvertedEstimate),
   );
   const canGenerateShare = Boolean(
     selectedEstimate &&
@@ -2212,17 +2228,59 @@ export default function EstimateManager({
     }
   }, [latestShareUrl]);
 
+  const lineItemActions = (
+    <div className="portal-empty-actions">
+      <select
+        defaultValue=""
+        onChange={(event) => {
+          if (event.currentTarget.value) {
+            addCatalogMaterial(event.currentTarget.value);
+            event.currentTarget.value = "";
+          }
+        }}
+      >
+        <option value="">
+          {copy.scope.addCatalogMaterial}
+        </option>
+        {materials.map((material) => (
+          <option key={material.id} value={material.id}>
+            {material.category} · {material.name}
+          </option>
+        ))}
+      </select>
+      <button
+        className="btn secondary"
+        type="button"
+        onClick={addCustomMaterial}
+      >
+        {copy.scope.addCustom}
+      </button>
+      <button
+        className="btn secondary"
+        type="button"
+        onClick={addLaborLine}
+      >
+        {copy.scope.addLabor}
+      </button>
+    </div>
+  );
+
   return (
     <div className="estimate-module-shell">
-      <section className="card">
+      <section className="field-work-hero">
+        <p className="fieldboard-kicker">
+          {locale.startsWith("es")
+            ? "Alcance y precios de obra"
+            : "Job scope & pricing"}
+        </p>
         <div className="invoice-header-row">
           <div className="stack-cell">
-            <h2>{copy.page.title}</h2>
+            <h1>{copy.page.title}</h1>
             <p className="muted">
               {copy.page.subtitle.replace("{orgName}", orgName)}
             </p>
           </div>
-          <div className="portal-empty-actions">
+          <div className="field-work-actions">
             <button
               className="btn primary"
               type="button"
@@ -2231,33 +2289,43 @@ export default function EstimateManager({
             >
               {copy.page.newEstimate}
             </button>
+            {canManage ? (
+              <Link
+                className="fieldboard-link"
+                href={`/app/field-notes${internalUser ? `?orgId=${encodeURIComponent(orgId)}` : ""}`}
+              >
+                {locale.startsWith("es")
+                  ? "Crear desde una foto"
+                  : "Start from a photo"}
+              </Link>
+            ) : null}
           </div>
         </div>
 
         {notice ? (
-          <p className="form-status" style={{ marginTop: 12 }}>
+          <p className="form-status" role="status" style={{ marginTop: 12 }}>
             {notice}
           </p>
         ) : null}
         {error ? (
-          <p className="form-status" style={{ marginTop: 12 }}>
+          <p className="form-status" role="alert" style={{ marginTop: 12 }}>
             {error}
           </p>
         ) : null}
 
-        <aside className="estimate-mobile-guide">
-          <strong>{copy.mobileGuide.title}</strong>
+        <details className="estimate-mobile-guide">
+          <summary>{copy.mobileGuide.title}</summary>
           <ol>
             <li>{copy.mobileGuide.basics}</li>
             <li>{copy.mobileGuide.scope}</li>
             <li>{copy.mobileGuide.send}</li>
           </ol>
-        </aside>
+        </details>
       </section>
 
       <div className="estimate-module-grid estimate-module-grid--list-only">
         <section
-          className="card"
+          className="card estimate-register"
           id="estimate-workspace"
           ref={workspaceSectionRef}
           style={{ scrollMarginTop: 24 }}
@@ -2269,7 +2337,11 @@ export default function EstimateManager({
             </div>
           </div>
 
-          <form className="filters" style={{ marginTop: 12 }}>
+          <form
+            className="filters estimate-register-filters"
+            style={{ marginTop: 12 }}
+            onSubmit={(event) => event.preventDefault()}
+          >
             <label>
               {copy.page.search}
               <input
@@ -2303,8 +2375,32 @@ export default function EstimateManager({
             </div>
           ) : estimates.length === 0 ? (
             <div className="portal-empty-state estimate-module-empty">
-              <strong>{copy.page.emptyTitle}</strong>
-              <p className="muted">{copy.page.emptyBody}</p>
+              <strong>
+                {search.trim() || statusFilter
+                  ? locale.startsWith("es")
+                    ? "No hay estimados que coincidan."
+                    : "No matching estimates."
+                  : copy.page.emptyTitle}
+              </strong>
+              <p className="muted">
+                {search.trim() || statusFilter
+                  ? locale.startsWith("es")
+                    ? "Prueba otra búsqueda o borra los filtros."
+                    : "Try another search or clear the filters."
+                  : copy.page.emptyBody}
+              </p>
+              {(search.trim() || statusFilter) && (
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("");
+                  }}
+                >
+                  {locale.startsWith("es") ? "Borrar filtros" : "Clear filters"}
+                </button>
+              )}
             </div>
           ) : (
             <div className="estimate-module-list">
@@ -2313,11 +2409,16 @@ export default function EstimateManager({
                   key={estimate.id}
                   className={`estimate-module-list-item ${selectedEstimateId === estimate.id ? "active" : ""}`}
                   type="button"
+                  aria-pressed={selectedEstimateId === estimate.id}
                   onClick={() => selectEstimate(estimate.id)}
                 >
                   <div className="stack-cell">
-                    <strong>{estimate.estimateNumber}</strong>
-                    <span>{estimate.title}</span>
+                    <span className="estimate-register-number">
+                      {estimate.estimateNumber}
+                    </span>
+                    <strong className="estimate-register-title">
+                      {estimate.title}
+                    </strong>
                     <span className="muted">
                       {estimate.customerName ||
                         estimate.lead?.label ||
@@ -2331,7 +2432,7 @@ export default function EstimateManager({
                         statusT,
                       )}
                     </span>
-                    <span className="badge">
+                    <span className="estimate-register-total">
                       {formatEstimateCurrency(estimate.total)}
                     </span>
                   </div>
@@ -2357,26 +2458,33 @@ export default function EstimateManager({
           }}
         >
           <section
-            className="revenue-workspace-modal"
+            className={`revenue-workspace-modal${fromJobScope ? " estimate-job-scope-modal" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="estimate-workspace-modal-title"
           >
             <div className="invoice-header-row revenue-workspace-modal-header">
-              <div className="stack-cell">
-                <h3 id="estimate-workspace-modal-title">
-                  {selectedEstimate
-                    ? copy.workspace.titleWithNumber(
-                        selectedEstimate.estimateNumber,
-                      )
-                    : copy.workspace.title}
-                </h3>
-                <p className="muted">
-                  {selectedEstimate
-                    ? copy.workspace.subtitle
-                    : copy.workspace.emptySubtitle}
-                </p>
-              </div>
+              {fromJobScope && selectedEstimate ? (
+                <div className="stack-cell">
+                  <h3 id="estimate-workspace-modal-title">
+                    {selectedEstimate.status === "DRAFT"
+                      ? (locale.startsWith("es") ? "Borrador del estimado" : "Draft estimate")
+                      : (locale.startsWith("es") ? "Estimado" : "Estimate")}
+                  </h3>
+                  <p className="muted">{selectedEstimate.estimateNumber}</p>
+                </div>
+              ) : (
+                <div className="stack-cell">
+                  <h3 id="estimate-workspace-modal-title">
+                    {selectedEstimate
+                      ? copy.workspace.titleWithNumber(selectedEstimate.estimateNumber)
+                      : copy.workspace.title}
+                  </h3>
+                  <p className="muted">
+                    {selectedEstimate ? copy.workspace.subtitle : copy.workspace.emptySubtitle}
+                  </p>
+                </div>
+              )}
               {selectedEstimate &&
               pathname !== `/app/estimates/${selectedEstimate.id}` ? (
                 <div className="portal-empty-actions">
@@ -2407,7 +2515,9 @@ export default function EstimateManager({
                     type="button"
                     onClick={closeWorkspace}
                   >
-                    {copy.workspace.closeWorkspace}
+                    {fromJobScope
+                      ? (locale.startsWith("es") ? "Cerrar" : "Close")
+                      : copy.workspace.closeWorkspace}
                   </button>
                 </div>
               )}
@@ -2486,6 +2596,14 @@ export default function EstimateManager({
                       </span>
                       <strong>{nextStepTitle}</strong>
                       <span className="muted">{nextStepDetail}</span>
+                      {canScheduleJob ? (
+                        <Link
+                          className="btn primary"
+                          href={`/app/estimates/${encodeURIComponent(selectedEstimate.id)}/schedule?orgId=${encodeURIComponent(orgId)}`}
+                        >
+                          {copy.actions.scheduleJob}
+                        </Link>
+                      ) : null}
                       <div className="estimate-proposal-status-inline">
                         <span className="badge">
                           {formatShareStateLabelLocalized(
@@ -2734,49 +2852,34 @@ export default function EstimateManager({
                   savedLeadId={selectedEstimate.lead?.id || null}
                   pendingLeadId={form.leadId || null}
                   canManage={canManage}
+                  showLineItemsLink={fromJobScope}
                 />
 
-                <section className="estimate-module-section">
+                <section className="estimate-module-section" id="estimate-line-items" ref={lineItemsRef}>
                   <div className="invoice-header-row">
                     <div className="stack-cell">
                       <h4>{copy.scope.title}</h4>
-                      <p className="muted">{copy.scope.body}</p>
+                      {fromJobScope ? null : <p className="muted">{copy.scope.body}</p>}
                     </div>
-                    <div className="portal-empty-actions">
-                      <select
-                        defaultValue=""
-                        onChange={(event) => {
-                          if (event.currentTarget.value) {
-                            addCatalogMaterial(event.currentTarget.value);
-                            event.currentTarget.value = "";
-                          }
-                        }}
-                      >
-                        <option value="">
-                          {copy.scope.addCatalogMaterial}
-                        </option>
-                        {materials.map((material) => (
-                          <option key={material.id} value={material.id}>
-                            {material.category} · {material.name}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        className="btn secondary"
-                        type="button"
-                        onClick={addCustomMaterial}
-                      >
-                        {copy.scope.addCustom}
-                      </button>
-                      <button
-                        className="btn secondary"
-                        type="button"
-                        onClick={addLaborLine}
-                      >
-                        {copy.scope.addLabor}
-                      </button>
-                    </div>
+                    {fromJobScope ? null : lineItemActions}
                   </div>
+
+                  {fromJobScope ? (
+                    <div className="estimate-job-scope-actions estimate-job-scope-tools">
+                      <p className="muted">
+                        {locale.startsWith("es")
+                          ? "Revisa las partidas y agrega tus precios antes de enviar."
+                          : "Review the scope items and add your pricing before sending."}
+                      </p>
+                      <a className="fieldboard-link" href="#estimate-job-photos">
+                        {locale.startsWith("es") ? "Ver fotos del trabajo" : "View job photos"}
+                      </a>
+                      <details className="job-workspace-tools estimate-job-scope-add">
+                        <summary>{locale.startsWith("es") ? "Agregar partidas" : "Add line items"}</summary>
+                        {lineItemActions}
+                      </details>
+                    </div>
+                  ) : null}
 
                   {form.lineItems.length === 0 ? (
                     <div className="portal-empty-state estimate-module-empty">
@@ -2861,6 +2964,7 @@ export default function EstimateManager({
                             <label>
                               {copy.scope.quantity}
                               <input
+                                inputMode="decimal"
                                 value={line.quantity}
                                 onChange={(event) =>
                                   updateLine(line.id, {
@@ -2883,6 +2987,7 @@ export default function EstimateManager({
                             <label>
                               {copy.scope.unitPrice}
                               <input
+                                inputMode="decimal"
                                 value={line.unitPrice}
                                 onChange={(event) =>
                                   updateLine(line.id, {
@@ -2922,6 +3027,15 @@ export default function EstimateManager({
                       ))}
                     </div>
                   )}
+                  {fromJobScope && canManage ? (
+                    <div className="estimate-job-scope-actions">
+                      <button className="btn primary" type="button" disabled={saving} onClick={() => void handleSaveEstimate()}>
+                        {saving ? copy.actions.saving : copy.actions.save}
+                      </button>
+                      {notice ? <p className="form-status" aria-hidden="true">{notice}</p> : null}
+                      {error ? <p className="form-status error" aria-hidden="true">{error}</p> : null}
+                    </div>
+                  ) : null}
                 </section>
 
                 <section className="estimate-module-section">
@@ -3206,20 +3320,10 @@ export default function EstimateManager({
                     <button
                       className="btn secondary"
                       type="button"
-                      disabled={!canManage || !canScheduleJob || converting}
-                      onClick={() => void handleConvertEstimate(false)}
-                    >
-                      {converting
-                        ? copy.actions.scheduling
-                        : copy.actions.scheduleJob}
-                    </button>
-                    <button
-                      className="btn secondary"
-                      type="button"
                       disabled={
                         !canManage || !canConvertToInvoice || converting
                       }
-                      onClick={() => void handleConvertEstimate(true)}
+                      onClick={() => void handleConvertEstimate()}
                     >
                       {converting
                         ? copy.actions.scheduling

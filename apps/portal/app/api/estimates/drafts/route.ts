@@ -66,8 +66,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load estimate drafts.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load estimate drafts." }, { status: 500 });
   }
 }
 
@@ -101,7 +100,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to save estimate draft.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to save estimate draft." }, { status: 500 });
   }
 }

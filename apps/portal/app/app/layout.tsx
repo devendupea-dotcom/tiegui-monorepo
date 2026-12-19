@@ -15,8 +15,8 @@ import LogoutButton from "./logout-button";
 import QuickAddLeadButton from "./quick-add-lead-button";
 import MobileActionBar from "./mobile-action-bar";
 import MobilePortalMenu from "./mobile-portal-menu";
-import ThemeToggle from "./theme-toggle";
-import LocaleToggle from "./locale-toggle";
+import OfflineSyncBootstrap from "../offline-sync-bootstrap";
+import WorkspacePreferences from "./workspace-preferences";
 import MobileModeFlag from "./mobile-mode-flag";
 import PortalActionFeedback from "../_components/portal-action-feedback";
 
@@ -102,6 +102,7 @@ export default async function ClientPortalLayout({
 
   return (
     <NextIntlClientProvider locale={locale} messages={messages}>
+      <OfflineSyncBootstrap userId={user.id ?? ""}>
       <MobileModeFlag />
       <PortalActionFeedback />
       <main className="portal-shell">
@@ -171,8 +172,7 @@ export default async function ClientPortalLayout({
               <span>{quickAddDescription}</span>
             </div>
             <div className="portal-topbar-actions">
-              <ThemeToggle />
-              <LocaleToggle />
+              <WorkspacePreferences userId={user.id ?? user.email ?? ""} />
               <QuickAddLeadButton
                 defaultOrgId={defaultOrgId}
                 internalUser={internalUser}
@@ -196,6 +196,7 @@ export default async function ClientPortalLayout({
           <MobileActionBar />
         </section>
       </main>
+      </OfflineSyncBootstrap>
     </NextIntlClientProvider>
   );
 }

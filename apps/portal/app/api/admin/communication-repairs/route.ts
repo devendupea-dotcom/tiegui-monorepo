@@ -63,10 +63,6 @@ export async function POST(req: Request) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to run communication repairs.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to run communication repairs." }, { status: 500 });
   }
 }

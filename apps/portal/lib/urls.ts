@@ -1,3 +1,4 @@
+import { getAccountOrigin } from "./account-origin";
 import { normalizeEnvValue } from "./env";
 
 function firstHeaderValue(value: string | null): string | null {
@@ -44,15 +45,15 @@ export function getConfiguredBaseUrl(): string | null {
 }
 
 export function getBaseUrlFromRequest(req: Request): string {
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV) {
+    const trusted = getAccountOrigin();
+    if (!trusted) throw new Error("Portal origin is not configured.");
+    return trusted;
+  }
   const configured = getConfiguredBaseUrl();
-  const vercelEnv = normalizeEnvValue(process.env.VERCEL_ENV);
   const forwardedProto = firstHeaderValue(req.headers.get("x-forwarded-proto"));
   const forwardedHost = firstHeaderValue(req.headers.get("x-forwarded-host"));
   const host = forwardedHost || firstHeaderValue(req.headers.get("host"));
-
-  if (host && vercelEnv === "preview") {
-    return `${forwardedProto || "https"}://${host}`;
-  }
 
   if (configured) {
     try {

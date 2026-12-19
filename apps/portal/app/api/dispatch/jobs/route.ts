@@ -67,7 +67,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: schemaMessage }, { status: 503 });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to create dispatch job.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to create dispatch job." }, { status: 500 });
   }
 }

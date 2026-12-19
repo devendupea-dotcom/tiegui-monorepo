@@ -9,6 +9,7 @@ import { formatDateTimeForDisplay } from "@/lib/calendar/dates";
 import { canSendInvoiceReminder } from "@/lib/invoice-collections";
 import { normalizeInvoiceTemplate } from "@/lib/invoice-template";
 import { buildInvoicePdfV2 } from "@/lib/invoice-pdf";
+import { createInvoiceContractDeliveryLinks } from "@/lib/invoice-contract-store";
 import { sendEmail } from "@/lib/mailer";
 import { prisma } from "@/lib/prisma";
 import { ensureInvoiceCheckoutSessionForInvoice } from "@/lib/stripe-invoice-payments";
@@ -446,6 +447,7 @@ export async function recordInvoiceCollectionAttempt(input: {
 }
 
 export async function sendInvoiceDelivery(input: {
+  expectedContractIds?: readonly string[];
   invoiceId: string;
   baseUrl: string;
   customMessage?: string;
@@ -487,6 +489,11 @@ export async function sendInvoiceDelivery(input: {
     );
   }
 
+  const contractLinks = await createInvoiceContractDeliveryLinks(
+    invoice.id,
+    input.baseUrl,
+    input.expectedContractIds,
+  );
   const [terms, logo] = await Promise.all([
     resolveInvoiceTerms(invoice.id),
     resolveInvoicePdfLogo({
@@ -617,6 +624,11 @@ export async function sendInvoiceDelivery(input: {
     introLine,
     "",
     dueLine,
+    ...contractLinks.flatMap((contract) => [
+      "",
+      `${contract.signed ? "View signed contract" : "Review & sign"}: ${contract.title}`,
+      contract.url,
+    ]),
     payLinkUrl ? "" : null,
     payLinkUrl ? `Pay online securely: ${payLinkUrl}` : null,
     customMessage ? "" : null,
@@ -634,6 +646,9 @@ export async function sendInvoiceDelivery(input: {
       <p>Hi ${safeCustomerName},</p>
       <p>${escapeHtml(introLine)}</p>
       <p>${escapeHtml(dueLine)}</p>
+      ${contractLinks.map((contract) =>
+        `<p>${escapeHtml(contract.title)}<br /><a href="${escapeHtml(contract.url)}">${contract.signed ? "View signed record" : "Review &amp; sign contract"}</a></p>`
+      ).join("")}
       ${
         safePayLinkUrl
           ? `<p><a href="${safePayLinkUrl}" style="display:inline-block;padding:12px 18px;background:#111827;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">Pay Invoice Online</a></p><p>Or copy this secure payment link into your browser:<br /><a href="${safePayLinkUrl}">${safePayLinkUrl}</a></p>`
@@ -664,28 +679,26 @@ export async function sendInvoiceDelivery(input: {
     emailSent = true;
 
     const now = new Date();
-    const updated = await prisma.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        ...(sendMode === "invoice" ? { sentAt: now } : {}),
-        ...(sendMode === "invoice" && invoice.status === "DRAFT"
-          ? { status: "SENT" }
-          : {}),
-        ...(sendMode === "reminder"
-          ? {
-              lastReminderSentAt: now,
-              reminderCount: {
-                increment: 1,
-              },
-            }
-          : {}),
-      },
-      select: {
-        lastReminderSentAt: true,
-        reminderCount: true,
-        sentAt: true,
-        status: true,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      if (!isReminder) {
+        // A customer can pay as soon as the email arrives, before delivery is recorded.
+        await tx.invoice.updateMany({
+          where: { id: invoice.id, status: "DRAFT" },
+          data: { status: "SENT" },
+        });
+      }
+      return tx.invoice.update({
+        where: { id: invoice.id },
+        data: isReminder
+          ? { lastReminderSentAt: now, reminderCount: { increment: 1 } }
+          : { sentAt: now },
+        select: {
+          lastReminderSentAt: true,
+          reminderCount: true,
+          sentAt: true,
+          status: true,
+        },
+      });
     });
 
     await trackPortalEvent(

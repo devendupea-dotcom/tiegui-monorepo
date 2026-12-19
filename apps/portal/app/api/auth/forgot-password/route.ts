@@ -4,7 +4,7 @@ import { ensureForgotPasswordAllowed, getClientIpFromHeaders } from "@/lib/auth-
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
 import { createResetToken } from "@/lib/tokens";
 import { sendEmail } from "@/lib/mailer";
-import { getBaseUrlFromRequest } from "@/lib/urls";
+import { getAccountOrigin } from "@/lib/account-origin";
 
 export async function POST(req: Request) {
   // Always return a generic success response (don't reveal whether the email exists).
@@ -17,7 +17,8 @@ export async function POST(req: Request) {
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail) {
+  const baseUrl = getAccountOrigin();
+  if (!baseUrl || !normalizedEmail || normalizedEmail.length > 254 || /[,;\s]/.test(normalizedEmail)) {
     return NextResponse.json({ ok: true });
   }
 
@@ -50,7 +51,6 @@ export async function POST(req: Request) {
     },
   });
 
-  const baseUrl = getBaseUrlFromRequest(req);
   const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
 
   try {
@@ -59,8 +59,8 @@ export async function POST(req: Request) {
       subject: "Reset your portal password",
       text: `Use this link to reset your password:\n\n${resetUrl}\n\nThis link expires in 60 minutes. If you didn’t request this, you can ignore this email.`,
     });
-  } catch (error) {
-    console.error("forgot-password: sendEmail failed", error);
+  } catch {
+    console.error("Password reset email could not be sent.");
   }
 
   return NextResponse.json({ ok: true });

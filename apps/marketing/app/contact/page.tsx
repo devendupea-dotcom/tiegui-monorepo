@@ -10,9 +10,9 @@ import Section from "../_components/ui/Section";
 const { contact } = siteCopy;
 
 export const metadata: Metadata = {
-  title: "Contact",
+  title: "Start a Website or Custom Systems Project",
   description:
-    "Book a strategy call with TieGui Solutions. Share your current systems bottlenecks and get a clear next-step recommendation.",
+    "Talk with Deven about custom web design, business systems, and workflows built around your company’s needs.",
 };
 
 export default function ContactPage() {
@@ -53,12 +53,21 @@ export default function ContactPage() {
               <Card>
                 <h2>{contact.scheduling.label}</h2>
                 <p>{contact.scheduling.note}</p>
-                <ButtonLink href={contact.scheduling.href} label="Open Scheduling Placeholder" variant="secondary" />
+                <ButtonLink href={contact.scheduling.href} label="Use Intake Form" variant="secondary" />
+              </Card>
+
+              <Card>
+                <h2>What we can build</h2>
+                <ul>
+                  <li>A custom website that reflects your company and serves your customers</li>
+                  <li>Business tools for inquiries, estimates, projects, and customer updates</li>
+                  <li>Connected workflows and automation to make everyday tasks easier</li>
+                </ul>
               </Card>
             </div>
 
-            <Card as="div" className="contact-form-card">
-              <h2>Request a strategy call</h2>
+            <Card as="div" className="contact-form-card" id="audit-request">
+              <h2>Tell me about your project</h2>
               <ContactForm />
             </Card>
           </div>

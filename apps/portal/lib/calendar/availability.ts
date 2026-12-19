@@ -1,4 +1,5 @@
 import { addMinutes } from "date-fns";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   clampSlotMinutes,
@@ -88,8 +89,8 @@ function getDayOfWeekForDate(date: string): number {
   return Number.isNaN(parsed.getTime()) ? 0 : parsed.getDay();
 }
 
-export async function getOrgCalendarSettings(orgId: string): Promise<OrgCalendarSettings> {
-  const config = await prisma.orgDashboardConfig.findUnique({
+export async function getOrgCalendarSettings(orgId: string, db: Prisma.TransactionClient = prisma): Promise<OrgCalendarSettings> {
+  const config = await db.orgDashboardConfig.findUnique({
     where: { orgId },
     select: {
       allowOverlaps: true,
@@ -122,8 +123,9 @@ export async function getOrgCalendarSettings(orgId: string): Promise<OrgCalendar
 export async function getWorkerCalendarTimeZone(input: {
   workerUserId: string;
   fallbackTimeZone: string;
+  db?: Prisma.TransactionClient;
 }): Promise<string> {
-  const user = await prisma.user.findUnique({
+  const user = await (input.db ?? prisma).user.findUnique({
     where: { id: input.workerUserId },
     select: { timezone: true },
   });
@@ -180,15 +182,17 @@ export async function findWorkerBlockedIntervals(input: {
   includeTimeOff: boolean;
   excludeEventId?: string | null;
   excludeHoldId?: string | null;
+  db?: Prisma.TransactionClient;
 }): Promise<WorkerBlockedInterval[]> {
   const { startUtc: dayStartUtc, endUtc: dayEndUtc } = getUtcRangeForDate({
     date: input.date,
     timeZone: input.timeZone,
   });
 
+  const db = input.db ?? prisma;
   const [events, holds, timeOff] = await Promise.all([
     input.includeEvents
-      ? prisma.event.findMany({
+      ? db.event.findMany({
           where: {
             orgId: input.orgId,
             busy: true,
@@ -213,7 +217,7 @@ export async function findWorkerBlockedIntervals(input: {
         })
       : Promise.resolve([]),
     input.includeHolds
-      ? prisma.calendarHold.findMany({
+      ? db.calendarHold.findMany({
           where: {
             orgId: input.orgId,
             workerUserId: input.workerUserId,
@@ -231,7 +235,7 @@ export async function findWorkerBlockedIntervals(input: {
         })
       : Promise.resolve([]),
     input.includeTimeOff
-      ? prisma.timeOff.findMany({
+      ? db.timeOff.findMany({
           where: {
             orgId: input.orgId,
             workerUserId: input.workerUserId,
@@ -388,8 +392,9 @@ export async function detectWorkerConflicts(input: {
   excludeEventId?: string | null;
   excludeHoldId?: string | null;
   includeEvents: boolean;
+  db?: Prisma.TransactionClient;
 }): Promise<Array<{ workerUserId: string; source: "EVENT" | "HOLD" | "TIME_OFF"; sourceId: string }>> {
-  const settings = await getOrgCalendarSettings(input.orgId);
+  const settings = await getOrgCalendarSettings(input.orgId, input.db);
   const startDate = new Date(input.startAtUtc);
   const endDate = new Date(input.endAtUtc);
   const seen = new Set<string>();
@@ -399,6 +404,7 @@ export async function detectWorkerConflicts(input: {
     const workerTimeZone = await getWorkerCalendarTimeZone({
       workerUserId,
       fallbackTimeZone: settings.calendarTimezone,
+      db: input.db,
     });
     const startDateKey = localDateFromUtc(startDate, workerTimeZone);
     const endDateKey = localDateFromUtc(endDate, workerTimeZone);
@@ -415,6 +421,7 @@ export async function detectWorkerConflicts(input: {
         includeTimeOff: true,
         excludeEventId: input.excludeEventId || null,
         excludeHoldId: input.excludeHoldId || null,
+        db: input.db,
       });
 
       const range = getUtcRangeForDate({ date: dateKey, timeZone: workerTimeZone });

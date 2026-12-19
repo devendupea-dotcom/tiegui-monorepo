@@ -12,7 +12,7 @@ export default [
     "node_modules.old/**",
   ]),
   {
-    files: ["scripts/**/*.{js,mjs,ts}", "set-password.js"],
+    files: ["scripts/**/*.{js,mjs,ts}"],
     languageOptions: {
       globals: {
         ...globals.node,

@@ -1,3 +1,4 @@
+import { changePassword, InvalidResetLink } from "@/lib/password-reset";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashToken } from "@/lib/tokens";
@@ -15,7 +16,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Invalid request" }, { status: 400 });
   }
 
-  if (!token) {
+  if (!/^[a-f0-9]{64}$/.test(token)) {
     return NextResponse.json({ ok: false, error: "Invalid token or password" }, { status: 400 });
   }
   if (!isValidPassword(password)) {
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
   const tokenHash = hashToken(token);
   const record = await prisma.passwordResetToken.findUnique({
     where: { tokenHash },
-    include: { user: { select: { id: true } } },
+    select: { id: true, userId: true, expiresAt: true, usedAt: true },
   });
 
   const now = new Date();
@@ -35,19 +36,12 @@ export async function POST(req: Request) {
 
   const passwordHash = await hashPassword(password);
 
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: record.userId },
-      data: {
-        passwordHash,
-        mustChangePassword: false,
-      },
-    }),
-    prisma.passwordResetToken.update({
-      where: { id: record.id },
-      data: { usedAt: now },
-    }),
-  ]);
-
+  try {
+    const changed = await prisma.$transaction((tx) => changePassword(tx, record.userId, passwordHash, record.id));
+    if (!changed) throw new InvalidResetLink();
+  } catch (error) {
+    if (!(error instanceof InvalidResetLink)) throw error;
+    return NextResponse.json({ ok: false, error: "This reset link is invalid or expired." }, { status: 400 });
+  }
   return NextResponse.json({ ok: true });
 }

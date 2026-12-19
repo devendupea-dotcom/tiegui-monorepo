@@ -11,7 +11,7 @@ function isSafeInternalPath(value: string): boolean {
 
   try {
     const parsed = new URL(trimmed, SAFE_REDIRECT_BASE);
-    return parsed.origin === SAFE_REDIRECT_BASE;
+    return parsed.origin === SAFE_REDIRECT_BASE && !parsed.pathname.startsWith("//");
   } catch {
     return false;
   }

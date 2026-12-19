@@ -67,7 +67,7 @@ export async function requireAppApiActor(): Promise<AppApiActor> {
   const session = await getServerSession(authOptions);
   const sessionUser = session?.user;
 
-  if (!sessionUser?.id) {
+  if (!sessionUser?.id || sessionUser.mustChangePassword) {
     throw new AppApiError("Unauthorized", 401);
   }
 

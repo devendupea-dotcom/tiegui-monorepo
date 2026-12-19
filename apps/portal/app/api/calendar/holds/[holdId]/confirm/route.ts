@@ -237,7 +237,6 @@ export async function POST(req: Request, props: RouteContext) {
     if (error instanceof CalendarApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to confirm hold.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to confirm hold." }, { status: 500 });
   }
 }

@@ -68,8 +68,7 @@ export async function GET(_: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load job costing detail.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load job costing detail." }, { status: 500 });
   }
 }
 
@@ -101,7 +100,6 @@ export async function PATCH(req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to update job costing.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update job costing." }, { status: 500 });
   }
 }

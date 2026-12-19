@@ -1,7 +1,7 @@
+import { VAULT_COOKIE, vaultCookieOptions, VAULT_SECONDS } from "@/lib/admin-vault";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { normalizeEnvValue } from "@/lib/env";
 import { encode } from "next-auth/jwt";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -14,12 +14,11 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(aDigest, bDigest);
 }
 
-const ADMIN_VAULT_SESSION_SECONDS = 30 * 60;
 
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   const requesterRole = session?.user?.role;
-  if (!session?.user?.email || requesterRole !== "INTERNAL") {
+  if (!session?.user?.email || !session.user.id || !session.user.loginId || requesterRole !== "INTERNAL") {
     return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   }
 
@@ -58,29 +57,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Invalid vault key." }, { status: 400 });
   }
 
-  const requesterEmail = session.user.email.trim().toLowerCase();
-  const requester = await prisma.user.findUnique({
-    where: { email: requesterEmail },
-    select: { id: true, role: true },
-  });
-  if (!requester || requester.role !== "INTERNAL") {
-    return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
-  }
-
   const token = await encode({
-    token: { sub: requester.id, unlocked: true },
+    token: { sub: session.user.id, loginId: session.user.loginId, unlocked: true },
     secret: vaultKey,
     salt: "admin-vault",
-    maxAge: ADMIN_VAULT_SESSION_SECONDS,
+    maxAge: VAULT_SECONDS,
   });
 
   const response = NextResponse.json({ ok: true });
-  response.cookies.set("tg_admin_vault", token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/admin",
-    maxAge: ADMIN_VAULT_SESSION_SECONDS,
+  response.cookies.set(VAULT_COOKIE, token, {
+    ...vaultCookieOptions,
+    maxAge: VAULT_SECONDS,
   });
+  // Retire the previous page-only cookie during the transition.
+  response.cookies.set("tg_admin_vault", "", { ...vaultCookieOptions, path: "/admin", maxAge: 0 });
   return response;
 }

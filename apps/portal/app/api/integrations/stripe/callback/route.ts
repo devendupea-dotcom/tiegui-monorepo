@@ -47,8 +47,8 @@ export async function GET(req: Request) {
         url.origin,
       ),
     );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "stripe-callback-failed";
+  } catch {
+    const message = "stripe-callback-failed";
     await setStripeConnectionLastError({
       orgId,
       error: message,

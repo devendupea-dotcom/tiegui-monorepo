@@ -10,6 +10,7 @@ type HeroProps = {
   showcase?: {
     eyebrow: string;
     title: string;
+    accountName?: string;
     subtitle: string;
     stack: Array<{
       title: string;
@@ -19,6 +20,8 @@ type HeroProps = {
       value: string;
       label: string;
     }>;
+    customerViewLabel?: string;
+    customerViewItems?: string[];
     note: string;
   };
   primaryCta: {
@@ -75,7 +78,7 @@ export default function Hero({
             <div className="hero-app-preview__top">
               <div>
                 <p>{showcase.title}</p>
-                <strong>PNW Landscaping</strong>
+                <strong>{showcase.accountName ?? "PNW Landscaping"}</strong>
               </div>
               <span>Live</span>
             </div>
@@ -89,11 +92,11 @@ export default function Hero({
             </div>
 
             <div className="hero-customer-view">
-              <p>Customer sees</p>
+              <p>{showcase.customerViewLabel ?? "Customer sees"}</p>
               <div>
-                <span>Estimate link</span>
-                <span>Job updates</span>
-                <span>Invoice link</span>
+                {(showcase.customerViewItems ?? ["Estimate link", "Job updates", "Invoice link"]).map((item) => (
+                  <span key={item}>{item}</span>
+                ))}
               </div>
             </div>
           </div>

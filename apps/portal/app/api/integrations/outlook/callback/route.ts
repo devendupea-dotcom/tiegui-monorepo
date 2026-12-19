@@ -63,8 +63,8 @@ export async function GET(req: Request) {
         url.origin,
       ),
     );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "outlook-callback-failed";
+  } catch {
+    const message = "outlook-callback-failed";
     return NextResponse.redirect(
       new URL(
         `/app/settings/integrations?orgId=${encodeURIComponent(oauthState.orgId)}&error=${encodeURIComponent(message)}`,

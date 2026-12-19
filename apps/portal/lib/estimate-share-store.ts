@@ -8,11 +8,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { AppApiError } from "@/lib/app-api-permissions";
-import {
-  canTransitionEstimateStatus,
-  serializeEstimateDetail,
-  type EstimateDetail,
-} from "@/lib/estimates";
+import { serializeEstimateDetail, type EstimateDetail } from "@/lib/estimates";
 import {
   canCreateEstimateShare,
   canCustomerRespondToEstimate,
@@ -336,6 +332,72 @@ function ensureDecisionAllowed(
   }
 }
 
+export async function persistEstimateShareLink(
+  tx: Prisma.TransactionClient,
+  input: {
+    orgId: string;
+    estimateId: string;
+    actorId: string | null;
+    tokenHash: string;
+    recipientName: string | null;
+    recipientEmail: string | null;
+    recipientPhoneE164: string | null;
+    expiresAt: Date | null;
+    now: Date;
+  },
+) {
+  const {
+    orgId,
+    estimateId,
+    tokenHash,
+    recipientName,
+    recipientEmail,
+    recipientPhoneE164,
+    expiresAt,
+    now,
+  } = input;
+  await tx.estimate.update({
+    where: { id: estimateId, orgId },
+    data: { sharedAt: now, shareExpiresAt: expiresAt },
+  });
+  await tx.estimateShareLink.updateMany({
+    where: {
+      orgId,
+      estimateId,
+      revokedAt: null,
+      approvedAt: null,
+      declinedAt: null,
+    },
+    data: { revokedAt: now },
+  });
+  const share = await tx.estimateShareLink.create({
+    data: {
+      orgId,
+      estimateId,
+      createdByUserId: input.actorId,
+      tokenHash,
+      recipientName,
+      recipientEmail,
+      recipientPhoneE164,
+      expiresAt,
+    },
+    select: { id: true },
+  });
+  await appendEstimateActivity(tx, {
+    estimateId,
+    type: "SHARE_LINK_CREATED",
+    actorUserId: input.actorId,
+    metadata: {
+      shareLinkId: share.id,
+      recipientName,
+      recipientEmail,
+      recipientPhoneE164,
+      expiresAt: expiresAt?.toISOString() ?? null,
+    },
+  });
+  return share;
+}
+
 export async function createEstimateShareLink(input: {
   orgId: string;
   estimateId: string;
@@ -406,54 +468,16 @@ export async function createEstimateShareLink(input: {
   const { token, tokenHash } = createEstimateShareToken();
 
   const savedEstimate = await prisma.$transaction(async (tx) => {
-    await tx.estimateShareLink.updateMany({
-      where: {
-        orgId: input.orgId,
-        estimateId: input.estimateId,
-        revokedAt: null,
-        approvedAt: null,
-        declinedAt: null,
-      },
-      data: {
-        revokedAt: now,
-      },
-    });
-
-    const share = await tx.estimateShareLink.create({
-      data: {
-        orgId: input.orgId,
-        estimateId: input.estimateId,
-        createdByUserId: input.actorId,
-        tokenHash,
-        recipientName,
-        recipientEmail,
-        recipientPhoneE164,
-        expiresAt,
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    await tx.estimate.update({
-      where: { id: input.estimateId },
-      data: {
-        sharedAt: now,
-        shareExpiresAt: expiresAt,
-      },
-    });
-
-    await appendEstimateActivity(tx, {
+    await persistEstimateShareLink(tx, {
+      orgId: input.orgId,
       estimateId: input.estimateId,
-      type: "SHARE_LINK_CREATED",
-      actorUserId: input.actorId,
-      metadata: {
-        shareLinkId: share.id,
-        recipientName,
-        recipientEmail,
-        recipientPhoneE164,
-        expiresAt: expiresAt ? expiresAt.toISOString() : null,
-      },
+      actorId: input.actorId,
+      tokenHash,
+      recipientName,
+      recipientEmail,
+      recipientPhoneE164,
+      expiresAt,
+      now,
     });
 
     const reloaded = await tx.estimate.findUnique({
@@ -496,6 +520,13 @@ export async function revokeEstimateShareLinks(input: {
   }
 
   const savedEstimate = await prisma.$transaction(async (tx) => {
+    await tx.estimate.update({
+      where: { id: input.estimateId },
+      data: {
+        shareExpiresAt: null,
+      },
+    });
+
     const revoked = await tx.estimateShareLink.updateMany({
       where: {
         orgId: input.orgId,
@@ -506,13 +537,6 @@ export async function revokeEstimateShareLinks(input: {
       },
       data: {
         revokedAt: new Date(),
-      },
-    });
-
-    await tx.estimate.update({
-      where: { id: input.estimateId },
-      data: {
-        shareExpiresAt: null,
       },
     });
 
@@ -559,27 +583,34 @@ export async function recordEstimateShareView(
   const now = new Date();
 
   await prisma.$transaction(async (tx) => {
-    await tx.estimateShareLink.update({
-      where: { id: record.id },
-      data: {
-        firstViewedAt: record.firstViewedAt || now,
-        lastViewedAt: now,
+    const viewedEstimate = await tx.estimate.updateMany({
+      where: {
+        id: record.estimate.id,
+        status: { in: ["SENT", "VIEWED"] },
+        archivedAt: null,
+        approvedAt: null,
+        declinedAt: null,
       },
-    });
-
-    const nextStatus =
-      record.estimate.status === "SENT" &&
-      canTransitionEstimateStatus("SENT", "VIEWED")
-        ? "VIEWED"
-        : record.estimate.status;
-    await tx.estimate.update({
-      where: { id: record.estimate.id },
       data: {
-        status: nextStatus,
+        status: "VIEWED",
         viewedAt: record.estimate.viewedAt || now,
         customerViewedAt: record.estimate.customerViewedAt || now,
       },
     });
+    if (!viewedEstimate.count) return;
+
+    const viewedShare = await tx.estimateShareLink.updateMany({
+      where: {
+        id: record.id,
+        revokedAt: null,
+        approvedAt: null,
+        declinedAt: null,
+      },
+      data: { firstViewedAt: record.firstViewedAt || now, lastViewedAt: now },
+    });
+    if (!viewedShare.count) {
+      throw new AppApiError("This estimate link is no longer active.", 410);
+    }
 
     await appendEstimateActivity(tx, {
       estimateId: record.estimate.id,

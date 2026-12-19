@@ -133,6 +133,7 @@ export async function resolveAppScope({
       id: true,
       name: true,
       onboardingCompletedAt: true,
+      onboardingSkippedAt: true,
     },
   });
 
@@ -143,7 +144,8 @@ export async function resolveAppScope({
     redirect("/app");
   }
 
-  const onboardingIncomplete = !org.onboardingCompletedAt;
+  // Deferred setup unlocks manual tools without changing messaging configuration.
+  const onboardingIncomplete = !org.onboardingCompletedAt && !org.onboardingSkippedAt;
   const onboardingPath = nextPath.startsWith("/app/onboarding");
   if (!actor.internalUser && onboardingIncomplete && !onboardingPath) {
     const onboardingUrl = new URL("/app/onboarding", "http://localhost");

@@ -1346,16 +1346,12 @@ export default function UnifiedInbox({
     (lane === "sent"
       ? filteredOutboundMessages.length === 0
       : filteredConversations.length === 0);
-  const unreadThreadsCount = searchedConversations.filter(
-    (row) => row.unreadCount > 0,
-  ).length;
   const attentionThreadsCount = searchedConversations.filter((row) =>
     matchesInboxLane(row, "attention"),
   ).length;
   const spamThreadsCount = searchedConversations.filter((row) =>
     matchesInboxLane(row, "spam"),
   ).length;
-  const sentMessagesCount = outboundMessages.length;
 
   const leadTitle =
     leadContext?.contactName?.trim() ||
@@ -1389,42 +1385,6 @@ export default function UnifiedInbox({
           </Link>
         ) : null}
       </div>
-
-      {!loadingList && !listError && !emptyState ? (
-        <div className="inbox-summary-strip">
-          <article className="inbox-summary-stat">
-            <span>{copy.activeThreads}</span>
-            <strong>
-              {lane === "sent"
-                ? filteredOutboundMessages.length
-                : filteredConversations.length}
-            </strong>
-            <small>
-              {lane === "sent" ? copy.sentMessagesBody : copy.activeThreadsBody}
-            </small>
-          </article>
-          <article className="inbox-summary-stat">
-            <span>{copy.unread}</span>
-            <strong>{unreadThreadsCount}</strong>
-            <small>{copy.unreadBody}</small>
-          </article>
-          <article className="inbox-summary-stat">
-            <span>{copy.needsAttention}</span>
-            <strong>{attentionThreadsCount}</strong>
-            <small>{copy.needsAttentionBody}</small>
-          </article>
-          <article className="inbox-summary-stat">
-            <span>{copy.sentMessages}</span>
-            <strong>{sentMessagesCount}</strong>
-            <small>{copy.sentMessagesBody}</small>
-          </article>
-          <article className="inbox-summary-stat">
-            <span>{copy.spamReview}</span>
-            <strong>{spamThreadsCount}</strong>
-            <small>{copy.spamReviewBody}</small>
-          </article>
-        </div>
-      ) : null}
 
       {loadingList ? (
         <p className="muted" style={{ marginTop: 12 }}>
@@ -1486,6 +1446,7 @@ export default function UnifiedInbox({
                     <button
                       className={`btn ${lane === "all" ? "primary" : "secondary"}`}
                       type="button"
+                      aria-pressed={lane === "all"}
                       onClick={() => setLane("all")}
                     >
                       {copy.laneAll}
@@ -1493,13 +1454,15 @@ export default function UnifiedInbox({
                     <button
                       className={`btn ${lane === "attention" ? "primary" : "secondary"}`}
                       type="button"
+                      aria-pressed={lane === "attention"}
                       onClick={() => setLane("attention")}
                     >
-                      {copy.laneAttention}
+                      {copy.laneAttention} {attentionThreadsCount > 0 && <span className="inbox-filter-count">{attentionThreadsCount}</span>}
                     </button>
                     <button
                       className={`btn ${lane === "sent" ? "primary" : "secondary"}`}
                       type="button"
+                      aria-pressed={lane === "sent"}
                       onClick={() => setLane("sent")}
                     >
                       {copy.laneSent}
@@ -1507,9 +1470,10 @@ export default function UnifiedInbox({
                     <button
                       className={`btn ${lane === "spam" ? "primary" : "secondary"}`}
                       type="button"
+                      aria-pressed={lane === "spam"}
                       onClick={() => setLane("spam")}
                     >
-                      {copy.laneSpam}
+                      {copy.laneSpam} {spamThreadsCount > 0 && <span className="inbox-filter-count">{spamThreadsCount}</span>}
                     </button>
                   </div>
                 </div>

@@ -365,8 +365,6 @@ export async function GET(req: Request) {
       );
     }
 
-    const message =
-      error instanceof Error ? error.message : "Failed to export collections.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to export collections." }, { status: 500 });
   }
 }

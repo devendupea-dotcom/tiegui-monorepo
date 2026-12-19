@@ -46,7 +46,7 @@ import {
   createProvisionedPortalUser,
   syncClientUserOrganizationAccess,
 } from "@/lib/user-provisioning";
-import { getConfiguredBaseUrl } from "@/lib/urls";
+import { getAccountOrigin } from "@/lib/account-origin";
 import { listWorkspaceUsers } from "@/lib/workspace-users";
 import {
   getParam,
@@ -438,7 +438,7 @@ async function createTeamMemberAction(formData: FormData) {
   }
 
   if (!existingUser) {
-    const baseUrl = getConfiguredBaseUrl();
+    const baseUrl = getAccountOrigin();
     if (!baseUrl) {
       redirectToTeamManagement({
         orgId,
@@ -485,8 +485,8 @@ async function createTeamMemberAction(formData: FormData) {
           `This link expires in 60 minutes.\n\n` +
           `After setting your password, you can sign in at:\n${baseUrl}/login`,
       });
-    } catch (error) {
-      console.error("settings:create-team-member sendEmail failed", error);
+    } catch {
+      console.error("Team invitation email could not be sent.");
       revalidateWorkspaceTeamPaths(orgId);
       redirectToTeamManagement({
         orgId,
@@ -1856,7 +1856,7 @@ export default async function ClientSettingsPage(
   const teamError = getParam(searchParams?.teamError);
   const teamSetupToken = getParam(searchParams?.teamSetupToken);
   const teamSetupEmail = getParam(searchParams?.teamSetupEmail);
-  const configuredBaseUrl = getConfiguredBaseUrl();
+  const configuredBaseUrl = getAccountOrigin();
   const teamSetupUrl =
     teamSetupToken && configuredBaseUrl
       ? `${configuredBaseUrl}/reset-password?token=${encodeURIComponent(teamSetupToken)}`

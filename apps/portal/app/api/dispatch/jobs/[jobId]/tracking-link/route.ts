@@ -65,7 +65,6 @@ export async function POST(req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to create tracking link.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to create tracking link." }, { status: 500 });
   }
 }

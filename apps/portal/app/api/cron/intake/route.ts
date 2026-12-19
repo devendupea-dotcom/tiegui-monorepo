@@ -264,7 +264,7 @@ async function handleCronIntake(req: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: message,
+        error: "Scheduled job failed.",
       },
       { status: 500 },
     );

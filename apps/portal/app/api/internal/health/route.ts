@@ -47,9 +47,9 @@ export async function GET(req: Request) {
   try {
     await pingDb();
     dbOk = true;
-  } catch (error) {
+  } catch {
     dbOk = false;
-    dbError = error instanceof Error ? error.message : "unknown error";
+    dbError = "Database unavailable.";
   }
 
   let requiredTables = {
@@ -60,9 +60,8 @@ export async function GET(req: Request) {
   let requiredTablesError: string | null = null;
   try {
     requiredTables = await checkRequiredTables({ ttlMs: 60_000 });
-  } catch (error) {
-    requiredTablesError =
-      error instanceof Error ? error.message : "unknown error";
+  } catch {
+    requiredTablesError = "Unable to check required tables.";
   }
 
   const googleEnvPresent =

@@ -309,6 +309,8 @@ export default async function HqBusinessFolderPage(
 ) {
   const searchParams = await props.searchParams;
   const params = await props.params;
+  await requireInternalUser(`/hq/businesses/${params.orgId}`);
+
   const tab = getTab(searchParams?.tab);
   const saved = getParam(searchParams?.saved);
   const error = getParam(searchParams?.error);
@@ -329,7 +331,7 @@ export default async function HqBusinessFolderPage(
     <>
       <section className="card">
         <Link href="/hq/businesses" className="table-link">
-          ← All Client Workspaces
+          ← All Companies
         </Link>
         <h2 style={{ marginTop: 8 }}>{organization.name}</h2>
         <p className="muted">Client workspace • created {formatDateTime(organization.createdAt)}</p>
@@ -375,11 +377,14 @@ async function OverviewTab({ orgId }: { orgId: string }) {
   const now = new Date();
   const start30 = new Date(now);
   start30.setDate(start30.getDate() - 30);
+  const dueFollowUpWhere = { orgId, nextFollowUpAt: { lte: now } };
 
   const [
     leadsCount,
     bookedCount,
     dueCount,
+    dueFollowUps,
+    recentLeads,
     callsCount,
     messagesCount,
     eventsCount,
@@ -400,7 +405,19 @@ async function OverviewTab({ orgId }: { orgId: string }) {
       distinct: ["leadId"],
       select: { leadId: true },
     }),
-    prisma.lead.count({ where: { orgId, nextFollowUpAt: { lte: now } } }),
+    prisma.lead.count({ where: dueFollowUpWhere }),
+    prisma.lead.findMany({
+      where: dueFollowUpWhere,
+      orderBy: [{ nextFollowUpAt: "asc" }, { id: "asc" }],
+      take: 5,
+      select: { id: true, contactName: true, businessName: true, nextFollowUpAt: true },
+    }),
+    prisma.lead.findMany({
+      where: { orgId, createdAt: { gte: start30 } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 5,
+      select: { id: true, contactName: true, businessName: true, createdAt: true, status: true },
+    }),
     prisma.call.count({ where: { orgId } }),
     prisma.message.count({ where: { orgId } }),
     prisma.event.count({ where: { orgId } }),
@@ -495,6 +512,48 @@ async function OverviewTab({ orgId }: { orgId: string }) {
 
   return (
     <>
+      <section className="grid two-col" aria-label="Company activity">
+        <article className="card">
+          <h2>Follow-ups Due ({dueCount})</h2>
+          {dueFollowUps.length === 0 ? (
+            <p className="muted">No follow-ups are due.</p>
+          ) : (
+            <ul className="stack-cell">
+              {dueFollowUps.map((lead) => (
+                <li key={lead.id}>
+                  <Link className="table-link" href={`/hq/leads/${lead.id}`}>
+                    {lead.contactName || lead.businessName || "Unnamed Lead"}
+                  </Link>
+                  {" · "}
+                  {formatDateTime(lead.nextFollowUpAt)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </article>
+        <article className="card">
+          <h2>Recent Leads</h2>
+          {recentLeads.length === 0 ? (
+            <p className="muted">No new leads in the last 30 days.</p>
+          ) : (
+            <ul className="stack-cell">
+              {recentLeads.map((lead) => (
+                <li key={lead.id}>
+                  <Link className="table-link" href={`/hq/leads/${lead.id}`}>
+                    {lead.contactName || lead.businessName || "Unnamed Lead"}
+                  </Link>
+                  {" · "}
+                  {formatLabel(lead.status)} · {formatDateTime(lead.createdAt)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link className="table-link" href={`/hq/businesses/${orgId}?tab=leads`}>
+            View all leads
+          </Link>
+        </article>
+      </section>
+
       <section className="grid">
         <article className="card kpi-card">
           <h2>Total Leads</h2>
@@ -503,10 +562,6 @@ async function OverviewTab({ orgId }: { orgId: string }) {
         <article className="card kpi-card">
           <h2>Booked (30d)</h2>
           <p className="kpi-value">{bookedCount.length}</p>
-        </article>
-        <article className="card kpi-card">
-          <h2>Follow-ups Due</h2>
-          <p className="kpi-value">{dueCount}</p>
         </article>
         <article className="card kpi-card">
           <h2>Calls</h2>

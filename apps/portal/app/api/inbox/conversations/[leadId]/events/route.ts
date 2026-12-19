@@ -534,9 +534,7 @@ export async function GET(req: Request, props: RouteContext) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "Failed to load thread.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load thread." }, { status: 500 });
   }
 }
 
@@ -580,8 +578,6 @@ export async function POST(req: Request, props: RouteContext) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "Failed to update state.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update state." }, { status: 500 });
   }
 }

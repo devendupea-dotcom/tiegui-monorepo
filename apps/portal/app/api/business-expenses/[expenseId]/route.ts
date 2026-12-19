@@ -63,8 +63,7 @@ export async function GET(_req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load business expense.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load business expense." }, { status: 500 });
   }
 }
 
@@ -97,8 +96,7 @@ export async function PATCH(req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to update business expense.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update business expense." }, { status: 500 });
   }
 }
 
@@ -122,7 +120,6 @@ export async function DELETE(_req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to delete business expense.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to delete business expense." }, { status: 500 });
   }
 }

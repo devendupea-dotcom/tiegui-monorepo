@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { endOfToday, startOfToday } from "@/lib/hq";
+import { requireInternalUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -11,11 +12,13 @@ function daysAgo(days: number) {
 }
 
 export default async function HqDashboardPage() {
+  await requireInternalUser("/hq");
+
   const todayStart = startOfToday();
   const todayEnd = endOfToday();
   const now = new Date();
 
-  const [newLeads, dueToday, missedCalls, bookedLeads] = await Promise.all([
+  const [newLeads, dueToday, missedCalls, bookedLeads, companies] = await Promise.all([
     prisma.lead.count({ where: { createdAt: { gte: daysAgo(7) } } }),
     prisma.lead.count({
       where: {
@@ -44,6 +47,10 @@ export default async function HqDashboardPage() {
       distinct: ["leadId"],
       select: { leadId: true },
     }),
+    prisma.organization.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
   ]);
 
   return (
@@ -55,16 +62,31 @@ export default async function HqDashboardPage() {
         </article>
         <article className="card kpi-card">
           <h2>Follow-ups Due Today</h2>
-          <p className="kpi-value">{dueToday}</p>
+          <p className={`kpi-value ${dueToday > 0 ? "kpi-follow-up" : ""}`}>{dueToday}</p>
         </article>
         <article className="card kpi-card">
           <h2>Missed Calls, 7 Days</h2>
-          <p className="kpi-value">{missedCalls}</p>
+          <p className={`kpi-value ${missedCalls > 0 ? "kpi-danger" : ""}`}>{missedCalls}</p>
         </article>
         <article className="card kpi-card">
           <h2>Booked, 30 Days</h2>
-          <p className="kpi-value">{bookedLeads.length}</p>
+          <p className={`kpi-value ${bookedLeads.length > 0 ? "kpi-success" : ""}`}>{bookedLeads.length}</p>
         </article>
+      </section>
+
+      <section className="card">
+        <h2>Companies</h2>
+        {companies.length === 0 ? (
+          <p className="muted">No companies yet.</p>
+        ) : (
+          <div className="quick-links" style={{ marginTop: 12 }}>
+            {companies.map((company) => (
+              <Link key={company.id} className="btn secondary" href={`/hq/businesses/${company.id}`}>
+                {company.name}
+              </Link>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="card">
@@ -81,7 +103,7 @@ export default async function HqDashboardPage() {
             HQ Calendar
           </Link>
           <Link className="btn secondary" href="/hq/businesses">
-            Client Workspaces
+            All Companies
           </Link>
           <Link className="btn secondary" href="/hq/integrations/google/health">
             Google Sync Health

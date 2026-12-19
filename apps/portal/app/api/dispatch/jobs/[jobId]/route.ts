@@ -88,8 +88,7 @@ export async function GET(req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: schemaMessage }, { status: 503 });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load dispatch job.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load dispatch job." }, { status: 500 });
   }
 }
 
@@ -97,6 +96,10 @@ export async function PATCH(req: Request, props: RouteContext) {
   const params = await props.params;
   try {
     const actor = await requireAppApiActor();
+    const offlineUserId = req.headers.get("x-offline-user-id");
+    if (offlineUserId !== null && offlineUserId !== actor.id) {
+      throw new AppApiError("Sign in to the original account to sync this change.", 403);
+    }
     const scoped = await getScopedJobOrThrow(params.jobId);
 
     assertOrgWriteAccess(actor, scoped.orgId);
@@ -129,7 +132,6 @@ export async function PATCH(req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: schemaMessage }, { status: 503 });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to update dispatch job.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update dispatch job." }, { status: 500 });
   }
 }

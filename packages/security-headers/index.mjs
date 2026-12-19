@@ -14,6 +14,7 @@ function buildBaseCspDirectives(options = {}) {
     ...(options.scriptSrc ?? []),
     ...(options.allowUnsafeEval ? ["'unsafe-eval'"] : []),
   ]);
+  const frameSources = uniqueSources(["'self'", ...(options.frameSrc ?? [])]);
 
   return [
     "default-src 'self'",
@@ -26,7 +27,7 @@ function buildBaseCspDirectives(options = {}) {
     "style-src 'self' 'unsafe-inline'",
     buildSourceDirective("script-src", scriptSources),
     "connect-src 'self' https: wss:",
-    "frame-src 'self'",
+    buildSourceDirective("frame-src", frameSources),
     "media-src 'self' data: blob: https:",
     "worker-src 'self' blob:",
     "manifest-src 'self'",

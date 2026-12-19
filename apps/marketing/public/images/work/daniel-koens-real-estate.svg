@@ -1,0 +1,40 @@
+<svg width="1600" height="1100" viewBox="0 0 1600 1100" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1600" height="1100" fill="#071120"/>
+  <path d="M0 0H1600V1100H0V0Z" fill="url(#bg)"/>
+  <rect x="120" y="118" width="1360" height="864" rx="28" fill="#0B1A30" stroke="#8DBDFF" stroke-opacity="0.32" stroke-width="2"/>
+  <rect x="172" y="174" width="1256" height="54" rx="12" fill="#10243F"/>
+  <circle cx="204" cy="201" r="8" fill="#79D8FF"/>
+  <circle cx="232" cy="201" r="8" fill="#9FF3D8"/>
+  <circle cx="260" cy="201" r="8" fill="#D7E8FF"/>
+  <rect x="1170" y="191" width="178" height="18" rx="9" fill="#D8E8FF" fill-opacity="0.32"/>
+  <rect x="172" y="274" width="594" height="456" rx="22" fill="#122945"/>
+  <path d="M172 673L327 498L442 616L538 520L766 730H172V673Z" fill="#5DA8FF" fill-opacity="0.34"/>
+  <path d="M172 612L328 425L506 624L612 504L766 668V730H172V612Z" fill="#9FD0FF" fill-opacity="0.24"/>
+  <circle cx="631" cy="404" r="62" fill="#D8E8FF" fill-opacity="0.28"/>
+  <rect x="830" y="292" width="414" height="34" rx="17" fill="#9FD0FF"/>
+  <rect x="830" y="350" width="528" height="42" rx="21" fill="#EAF6FF"/>
+  <rect x="830" y="412" width="438" height="42" rx="21" fill="#EAF6FF" fill-opacity="0.88"/>
+  <rect x="830" y="498" width="214" height="56" rx="14" fill="#2F6BFF"/>
+  <rect x="1066" y="498" width="214" height="56" rx="14" fill="#132B4C" stroke="#8DBDFF" stroke-opacity="0.36"/>
+  <rect x="830" y="620" width="486" height="24" rx="12" fill="#B8CCEA" fill-opacity="0.58"/>
+  <rect x="830" y="666" width="370" height="24" rx="12" fill="#B8CCEA" fill-opacity="0.38"/>
+  <rect x="172" y="794" width="354" height="116" rx="18" fill="#10243F" stroke="#8DBDFF" stroke-opacity="0.2"/>
+  <rect x="562" y="794" width="354" height="116" rx="18" fill="#10243F" stroke="#8DBDFF" stroke-opacity="0.2"/>
+  <rect x="952" y="794" width="354" height="116" rx="18" fill="#10243F" stroke="#8DBDFF" stroke-opacity="0.2"/>
+  <rect x="212" y="834" width="176" height="18" rx="9" fill="#9FD0FF"/>
+  <rect x="212" y="868" width="248" height="14" rx="7" fill="#D8E8FF" fill-opacity="0.36"/>
+  <rect x="602" y="834" width="196" height="18" rx="9" fill="#9FF3D8"/>
+  <rect x="602" y="868" width="244" height="14" rx="7" fill="#D8E8FF" fill-opacity="0.36"/>
+  <rect x="992" y="834" width="186" height="18" rx="9" fill="#79D8FF"/>
+  <rect x="992" y="868" width="246" height="14" rx="7" fill="#D8E8FF" fill-opacity="0.36"/>
+  <text x="834" y="273" fill="#9FD0FF" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="800" letter-spacing="7">REAL ESTATE BRAND</text>
+  <text x="830" y="474" fill="#EAF6FF" font-family="Inter, Arial, sans-serif" font-size="40" font-weight="800">Daniel Koens</text>
+  <text x="830" y="598" fill="#B8CCEA" font-family="Inter, Arial, sans-serif" font-size="28" font-weight="600">Buyers. Sellers. Listings. Local trust.</text>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1600" y2="1100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#050812"/>
+      <stop offset="0.45" stop-color="#0B1A30"/>
+      <stop offset="1" stop-color="#123A9B"/>
+    </linearGradient>
+  </defs>
+</svg>

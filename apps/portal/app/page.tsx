@@ -17,6 +17,7 @@ export default async function HomePage() {
     redirect("/login");
   }
 
+  if (session.user.mustChangePassword) redirect("/set-password");
   if (session.user.role === "INTERNAL") {
     redirect("/hq");
   }

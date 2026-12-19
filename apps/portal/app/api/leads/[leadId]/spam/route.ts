@@ -164,8 +164,6 @@ export async function POST(_req: Request, props: RouteContext) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "Failed to block lead as spam.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to block lead as spam." }, { status: 500 });
   }
 }

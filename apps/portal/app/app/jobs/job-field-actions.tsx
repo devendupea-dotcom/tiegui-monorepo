@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useOutboxOwner } from "../../offline-sync-bootstrap";
 import {
   enqueueOfflineMutation,
   getOfflineOutboxCount,
@@ -19,6 +20,7 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaChunksRef = useRef<BlobPart[]>([]);
+  const permissionRequest = useRef<symbol | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const recordStartedAtRef = useRef<number>(0);
   const [noteBody, setNoteBody] = useState("");
@@ -29,6 +31,7 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
   const [retryNote, setRetryNote] = useState<string | null>(null);
   const [retryPhoto, setRetryPhoto] = useState<File | null>(null);
   const [retryAudio, setRetryAudio] = useState<{ blob: Blob; durationSeconds: number } | null>(null);
+  const userId = useOutboxOwner();
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -36,7 +39,7 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
     let cancelled = false;
 
     async function refreshPendingCount() {
-      const next = await getOfflineOutboxCount(jobId);
+      const next = await getOfflineOutboxCount(userId, jobId).catch(() => 0);
       if (!cancelled) {
         setPendingSyncCount(next);
       }
@@ -51,7 +54,7 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
       cancelled = true;
       unsubscribe();
     };
-  }, [jobId]);
+  }, [jobId, userId]);
 
   async function saveNote(body: string) {
     setSavingNote(true);
@@ -82,7 +85,7 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
     } catch {
       if (offlineModeEnabled) {
         try {
-          await enqueueOfflineMutation({
+          await enqueueOfflineMutation(userId, {
             action: "appendJobNote",
             jobId,
             endpoint: `/api/jobs/${jobId}/notes`,
@@ -186,6 +189,23 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
     }
   }
 
+  function releaseRecording() {
+    permissionRequest.current = null;
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder) {
+      recorder.onstop = null;
+      recorder.onerror = null;
+      recorder.ondataavailable = null;
+      if (recorder.state !== "inactive") recorder.stop();
+    }
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+    mediaStreamRef.current = null;
+    mediaChunksRef.current = [];
+  }
+
+  useEffect(() => () => releaseRecording(), [jobId]);
+
   function stopRecording() {
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state !== "inactive") {
@@ -194,15 +214,21 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
   }
 
   async function startRecording() {
-    if (!voiceNotesEnabled || recording || transcribing) return;
+    if (!voiceNotesEnabled || recording || transcribing || permissionRequest.current || mediaRecorderRef.current) return;
     if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setFeedback("Voice recording is not supported on this device.");
       return;
     }
 
     setFeedback(null);
+    const request = Symbol();
+    permissionRequest.current = request;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (permissionRequest.current !== request) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
       mediaChunksRef.current = [];
       recordStartedAtRef.current = Date.now();
@@ -234,9 +260,17 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
         }
       };
 
+      recorder.onerror = () => {
+        releaseRecording();
+        setRecording(false);
+        setFeedback("Recording stopped. Please try again.");
+      };
       recorder.start();
+      permissionRequest.current = null;
       setRecording(true);
     } catch {
+      if (permissionRequest.current !== request) return;
+      releaseRecording();
       setFeedback("Could not start microphone recording.");
       setRecording(false);
     }

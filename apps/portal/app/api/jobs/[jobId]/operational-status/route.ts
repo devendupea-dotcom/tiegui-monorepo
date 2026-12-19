@@ -67,7 +67,6 @@ export async function PATCH(req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to update operational job status.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update operational job status." }, { status: 500 });
   }
 }

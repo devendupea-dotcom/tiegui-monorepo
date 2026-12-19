@@ -4,15 +4,16 @@ import { getGoogleSyncAlertState } from "@/lib/integrations/google-sync";
 import { checkRequiredTables } from "@/lib/internal-health";
 import { getRequestI18nContext } from "@/lib/i18n";
 import { requireInternalUser } from "@/lib/session";
+import WorkspacePreferences from "../app/workspace-preferences";
 import LogoutButton from "../app/logout-button";
 import PortalActionFeedback from "../_components/portal-action-feedback";
 
 const links = [
-  { href: "/hq", label: "Overview" },
+  { href: "/hq", label: "Today" },
   { href: "/hq/inbox", label: "Inbox" },
   { href: "/hq/messaging", label: "SMS Trust" },
   { href: "/hq/calendar", label: "Calendar" },
-  { href: "/hq/businesses", label: "Client Workspaces" },
+  { href: "/hq/businesses", label: "Companies" },
   { href: "/hq/integrations/google/health", label: "Google Sync" },
 ];
 
@@ -22,7 +23,7 @@ export default async function HqLayout({
   children: React.ReactNode;
 }>) {
   const { locale, messages } = await getRequestI18nContext();
-  await requireInternalUser("/hq");
+  const user = await requireInternalUser("/hq");
   const dbTables = await checkRequiredTables({ ttlMs: 60_000 }).catch(
     () => null,
   );
@@ -73,6 +74,7 @@ export default async function HqLayout({
               </p>
             </div>
             <div className="hq-header-actions">
+              <WorkspacePreferences userId={user.id ?? user.email ?? ""} />
               <Link className="btn secondary" href="/app">
                 Open Workspace Preview
               </Link>
@@ -88,7 +90,7 @@ export default async function HqLayout({
           </nav>
         </header>
         {!dbTables ? (
-          <section className="card tone-panel warning">
+          <section className="card tone-panel danger">
             <p className="muted" style={{ margin: 0 }}>
               DB health check failed. Some features may be broken until
               migrations are applied.{" "}
@@ -104,7 +106,7 @@ export default async function HqLayout({
             </p>
           </section>
         ) : missingTables.length > 0 ? (
-          <section className="card tone-panel warning">
+          <section className="card tone-panel danger">
             <p className="muted" style={{ margin: 0 }}>
               DB schema incomplete: missing {missingPreview}
               {missingSuffix}. Run migrations before treating prod as live.{" "}

@@ -137,21 +137,15 @@ export async function POST(req: Request) {
       stripeSignature,
       getStripeWebhookSecret(),
     );
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Webhook signature verification failed.";
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Webhook signature verification failed." }, { status: 400 });
   }
 
   try {
     await handleStripeEvent(event);
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    console.error("[stripe:webhook] handler failed", error);
-    const message =
-      error instanceof Error ? error.message : "Stripe webhook handling failed.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    console.error("[stripe:webhook] event handling failed", { type: event.type });
+    return NextResponse.json({ ok: false, error: "Stripe webhook handling failed." }, { status: 500 });
   }
+  return NextResponse.json({ ok: true });
 }

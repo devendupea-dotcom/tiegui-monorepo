@@ -4,8 +4,8 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createResetToken } from "@/lib/tokens";
 import { sendEmail } from "@/lib/mailer";
-import { getBaseUrlFromRequest } from "@/lib/urls";
-import { decode } from "next-auth/jwt";
+import { getAccountOrigin } from "@/lib/account-origin";
+import { isVaultUnlocked, VAULT_COOKIE } from "@/lib/admin-vault";
 import { normalizeEnvValue } from "@/lib/env";
 import { cookies } from "next/headers";
 import { createProvisionedPortalUser } from "@/lib/user-provisioning";
@@ -25,20 +25,13 @@ export async function POST(req: Request) {
     );
   }
 
-  const requesterEmail = session.user.email.trim().toLowerCase();
-  const requester = await prisma.user.findUnique({
-    where: { email: requesterEmail },
-    select: { id: true, role: true },
-  });
-
-  if (!requester || requester.role !== "INTERNAL") {
-    return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
-  }
-
-  const vaultToken = (await cookies()).get("tg_admin_vault")?.value;
-  const decoded = await decode({ token: vaultToken, secret: vaultKey, salt: "admin-vault" });
-  if (!decoded || decoded.sub !== requester.id || decoded.unlocked !== true) {
+  const vaultToken = (await cookies()).get(VAULT_COOKIE)?.value;
+  if (!(await isVaultUnlocked(vaultToken, vaultKey, session.user.id, session.user.loginId))) {
     return NextResponse.json({ ok: false, error: "Admin vault is locked. Unlock it first." }, { status: 403 });
+  }
+  const baseUrl = getAccountOrigin();
+  if (!baseUrl) {
+    return NextResponse.json({ ok: false, error: "Account setup is unavailable." }, { status: 503 });
   }
 
   let email = "";
@@ -64,7 +57,7 @@ export async function POST(req: Request) {
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail || !normalizedEmail.includes("@")) {
+  if (normalizedEmail.length > 254 || !/^[^,;@\s]+@[^,;@\s]+$/.test(normalizedEmail)) {
     return NextResponse.json({ ok: false, error: "Enter a valid email." }, { status: 400 });
   }
 
@@ -118,7 +111,6 @@ export async function POST(req: Request) {
     };
   });
 
-  const baseUrl = getBaseUrlFromRequest(req);
   const setupUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
 
   if (sendWelcomeEmail) {
@@ -128,8 +120,8 @@ export async function POST(req: Request) {
         subject: "Set up your portal password",
         text: `You now have access to the TieGui Portal.\n\nSet your password here:\n${setupUrl}\n\nThis link expires in 60 minutes.\n\nAfter setting your password, you can sign in at:\n${baseUrl}/login`,
       });
-    } catch (error) {
-      console.error("admin:create-user sendEmail failed", error);
+    } catch {
+      console.error("Account setup email could not be sent.");
     }
   }
 

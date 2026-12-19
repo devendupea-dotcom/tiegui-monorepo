@@ -223,8 +223,7 @@ export async function GET(req: Request) {
     if (error instanceof CalendarApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to load events.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load events." }, { status: 500 });
   }
 }
 
@@ -389,7 +388,6 @@ export async function POST(req: Request) {
     if (error instanceof CalendarApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to create event.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to create event." }, { status: 500 });
   }
 }

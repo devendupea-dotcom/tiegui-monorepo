@@ -881,6 +881,22 @@ async function saveMessagingAction(formData: FormData) {
   redirect(onboardingUrl(orgId, actor.internalUser, 4, { saved: "1" }));
 }
 
+async function skipOnboardingAction(formData: FormData) {
+  "use server";
+
+  const orgId = String(formData.get("orgId") || "").trim();
+  if (!orgId) redirect("/app");
+  const actor = await requireOnboardingEditor(orgId);
+
+  await prisma.organization.updateMany({
+    where: { id: actor.orgId, onboardingCompletedAt: null },
+    data: { onboardingSkippedAt: new Date() },
+  });
+
+  revalidatePath("/app", "layout");
+  redirect(withOrgQuery("/app", actor.orgId, actor.internalUser));
+}
+
 async function completeOnboardingAction(formData: FormData) {
   "use server";
 
@@ -1048,10 +1064,18 @@ export default async function AppOnboardingPage(
 
   return (
     <section className="card onboarding-shell">
-      <h2>5-Minute Onboarding</h2>
+      <h1>Set up your workspace</h1>
       <p className="muted">Finish setup in under 5 minutes.</p>
       <p className="muted onboarding-promise">This unlocks scheduling, job tracking, and follow-ups on mobile.</p>
       <p className="muted">Workspace: {organization.name}</p>
+
+      {!organization.onboardingCompletedAt ? (
+        <form action={skipOnboardingAction}>
+          <input type="hidden" name="orgId" value={scope.orgId} />
+          <button className="btn secondary" type="submit">Skip setup for now</button>
+          <p className="muted">Use your workspace now and finish messaging setup later.</p>
+        </form>
+      ) : null}
 
       <div className="onboarding-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent}>
         <span style={{ width: `${progressPercent}%` }} />

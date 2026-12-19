@@ -23,6 +23,7 @@ model Agency {
 }
 
 model Organization {
+  invoiceContractTemplates InvoiceContractTemplate[]
   id                                String          @id @default(uuid())
   agencyId                          String?
   portalVertical                    PortalVertical  @default(CONTRACTOR)
@@ -378,6 +379,7 @@ model Lead {
   leadSource                LeadSource             @default(OTHER)
   firstContactedAt          DateTime?
   lastContactedAt           DateTime?
+  conversationHandledThroughAt DateTime?
   lastInboundAt             DateTime?
   lastOutboundAt            DateTime?
   ghostNudgeCount           Int                    @default(0)
@@ -578,6 +580,12 @@ model BuyerProject {
   buyerNextStep             String?
   internalNextStep          String?
   publicNotes               String?
+  buildCity                 String?
+  buildZip                  String?
+  buildAddress              String?
+  buildParcel               String?
+  originalInquiry           String?
+  journeyCompletedAt        DateTime?
   createdAt                 DateTime          @default(now())
   updatedAt                 DateTime          @updatedAt
 
@@ -585,6 +593,8 @@ model BuyerProject {
   customer        Customer?               @relation(fields: [customerId], references: [id], onDelete: SetNull)
   lead            Lead?                   @relation(fields: [leadId], references: [id], onDelete: SetNull)
   shareLinks      BuyerProjectShareLink[]
+  journeyUpdates  BuyerJourneyUpdate[]
+  journeyVideos   BuyerJourneyVideo[]
   contractProject ContractProject?
 
   @@index([orgId, currentStage, updatedAt])
@@ -600,6 +610,7 @@ model BuyerProjectShareLink {
   createdByUserId String?
   tokenHash       String    @unique
   revokedAt       DateTime?
+  expiresAt       DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -611,6 +622,46 @@ model BuyerProjectShareLink {
   @@index([buyerProjectId, createdAt])
   @@index([createdByUserId, createdAt])
   @@index([revokedAt, createdAt])
+}
+
+model BuyerJourneyUpdate {
+  id               String            @id @default(uuid())
+  buyerProjectId   String
+  stage            BuyerProjectStage
+  kind             String
+  text             String
+  author           String
+  reviewedBy       String?
+  reviewedAt       DateTime?
+  videoKey         String?
+  videoType        String?
+  emailState       String            @default("NOT_REQUESTED")
+  createdAt        DateTime          @default(now())
+  buyerProject     BuyerProject      @relation(fields: [buyerProjectId], references: [id], onDelete: Cascade)
+
+  @@index([buyerProjectId, createdAt])
+}
+
+model BuyerJourneyVideo {
+  id             String                  @id
+  buyerProjectId String
+  contentType    String
+  size           Int
+  createdAt      DateTime                @default(now())
+  sealedAt       DateTime?
+  buyerProject   BuyerProject            @relation(fields: [buyerProjectId], references: [id], onDelete: Cascade)
+  chunks         BuyerJourneyVideoChunk[]
+
+  @@index([buyerProjectId, createdAt])
+}
+
+model BuyerJourneyVideoChunk {
+  videoId String
+  part    Int
+  data    Bytes
+  video   BuyerJourneyVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([videoId, part])
 }
 
 model ContractProject {
@@ -861,6 +912,7 @@ model Event {
 }
 
 model Invoice {
+  contracts          InvoiceContract[]
   id                 String               @id @default(uuid())
   orgId              String
   /// Legacy CRM lead link preserved for compatibility. Operational invoice truth lives on sourceJobId.
@@ -905,6 +957,58 @@ model Invoice {
   @@index([sourceJobId, createdAt])
   @@index([legacyLeadId, createdAt], map: "Invoice_jobId_createdAt_idx")
   @@index([customerId, createdAt])
+}
+
+model InvoiceContractTemplate {
+  id String @id @default(uuid())
+  orgId String
+  title String
+  body String @db.Text
+  pdfData Bytes?
+  pdfName String?
+  archivedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contracts InvoiceContract[]
+  @@index([orgId, archivedAt, updatedAt])
+}
+
+model InvoiceContract {
+  id String @id @default(uuid())
+  invoiceId String
+  templateId String?
+  title String
+  body String @db.Text
+  pdfData Bytes?
+  pdfName String?
+  pdfHash String?
+  invoiceSnapshot Json
+  contentHash String
+  createdByUserId String
+  createdAt DateTime @default(now())
+  signedAt DateTime?
+  signerName String?
+  signerEmail String?
+  consentText String?
+  signedIpHash String?
+  signedUserAgent String?
+  signatureHash String?
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  template InvoiceContractTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  links InvoiceContractLink[]
+  @@index([invoiceId, createdAt])
+  @@unique([invoiceId, templateId])
+}
+
+model InvoiceContractLink {
+  id String @id @default(uuid())
+  contractId String
+  tokenHash String @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  contract InvoiceContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  @@index([contractId, expiresAt])
 }
 
 model InvoiceLineItem {
@@ -3077,4 +3181,36 @@ enum ConversationAuditAction {
   TAKEOVER_TRIGGERED
   OPT_OUT
   BOOKED_CREATED
+}
+
+// Isolated public demonstration; never linked to production leads or patient records.
+model PublicSmsDemoRecipient {
+  phone String @id
+  blocked Boolean @default(false)
+  updatedAt DateTime @default(now()) @db.Timestamptz
+}
+model PublicSmsDemoSession {
+  id String @id
+  phone String
+  scenario String
+  status String
+  consentVersion String
+  consentText String
+  createdAt DateTime @default(now()) @db.Timestamptz
+  expiresAt DateTime @db.Timestamptz
+  history Json @default("[]")
+  turns Int @default(0)
+  initialMessageSid String?
+  ipHash String
+  @@index([phone, createdAt(sort: Desc)], map: "PublicSmsDemoSession_phone_created")
+  @@index([ipHash, createdAt(sort: Desc)], map: "PublicSmsDemoSession_ip_created")
+}
+model PublicSmsDemoReceipt {
+  sid String @id
+  createdAt DateTime @default(now()) @db.Timestamptz
+}
+model PublicSmsDemoQuota {
+  day String @id
+  starts Int @default(0)
+  aiTurns Int @default(0)
 }

@@ -45,6 +45,16 @@ test("buildSecurityHeaders allows known script hosts explicitly", () => {
   assert.match(headers.get("Content-Security-Policy") || "", /script-src[^;]*https:\/\/www\.googletagmanager\.com/);
 });
 
+test("buildSecurityHeaders allows known frame hosts explicitly", () => {
+  const headers = toHeaderMap(
+    buildSecurityHeaders({
+      frameSrc: ["https://www.instagram.com"],
+    }),
+  );
+
+  assert.match(headers.get("Content-Security-Policy") || "", /frame-src[^;]*https:\/\/www\.instagram\.com/);
+});
+
 test("buildSecurityHeaders can allow same-origin microphone access for app features", () => {
   const headers = toHeaderMap(
     buildSecurityHeaders({

@@ -46,8 +46,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: schemaMessage }, { status: 503 });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to load crews.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load crews." }, { status: 500 });
   }
 }
 
@@ -86,7 +85,6 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ ok: false, error: schemaMessage }, { status: 503 });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to update crew.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update crew." }, { status: 500 });
   }
 }

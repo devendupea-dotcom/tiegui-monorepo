@@ -5,6 +5,7 @@ import { buildSecurityHeaders } from "../../packages/security-headers/index.mjs"
 
 const withSerwist = withSerwistInit({
   swSrc: "app/sw.ts",
+  register: false,
   swDest: "public/sw.js",
   disable: process.env.NODE_ENV !== "production",
 });
@@ -46,6 +47,11 @@ const nextConfig = {
   reactStrictMode: true,
   async headers() {
     const isProduction = process.env.NODE_ENV === "production";
+    const privateHeaders = [
+      { key: "Cache-Control", value: "private, no-store" },
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "X-Robots-Tag", value: "noindex, nofollow" },
+    ];
     return [
       {
         source: "/:path*",
@@ -56,6 +62,13 @@ const nextConfig = {
           upgradeInsecureRequests: isProduction,
         }),
       },
+      ...[
+        "app", "portal", "dashboard", "billing", "hq", "admin", "api",
+        "track", "estimate", "buyer-project", "invoice-contract",
+        "login", "forgot-password", "reset-password", "set-password",
+      ].map(
+        (segment) => ({ source: `/${segment}/:path*`, headers: privateHeaders }),
+      ),
     ];
   },
   webpack(config, { isServer }) {

@@ -292,8 +292,6 @@ export async function GET(req: Request) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error ? error.message : "Failed to load conversations.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load conversations." }, { status: 500 });
   }
 }

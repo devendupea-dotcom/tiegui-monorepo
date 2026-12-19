@@ -83,13 +83,12 @@ export default function App() {
         <StatusBar style={isDark ? "light" : "dark"} />
         <Tab.Navigator
           detachInactiveScreens={false}
-          sceneContainerStyle={{ backgroundColor: theme.colors.background }}
           screenOptions={({ route }) => {
             const config = TAB_CONFIG.find((tab) => tab.name === route.name);
             return {
               headerShown: false,
               lazy: false,
-              unmountOnBlur: false,
+              sceneStyle: { backgroundColor: theme.colors.background },
               tabBarHideOnKeyboard: true,
               tabBarActiveTintColor: "#c7a54b",
               tabBarInactiveTintColor: isDark ? "#a8b5c9" : "#5f6c80",

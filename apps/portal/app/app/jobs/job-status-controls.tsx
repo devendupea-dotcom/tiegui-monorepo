@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useOutboxOwner } from "../../offline-sync-bootstrap";
 import {
   enqueueOfflineMutation,
   getOfflineOutboxCount,
@@ -48,6 +49,7 @@ export default function JobStatusControls({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<{ tone: "ok" | "error"; message: string } | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
+  const userId = useOutboxOwner();
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
 
   const statusIndex = useMemo(
@@ -70,7 +72,7 @@ export default function JobStatusControls({
         setPendingSyncCount(0);
         return;
       }
-      const next = await getOfflineOutboxCount(operationalJobId);
+      const next = await getOfflineOutboxCount(userId, operationalJobId).catch(() => 0);
       if (!cancelled) {
         setPendingSyncCount(next);
       }
@@ -85,7 +87,7 @@ export default function JobStatusControls({
       cancelled = true;
       unsubscribe();
     };
-  }, [operationalJobId]);
+  }, [operationalJobId, userId]);
 
   useEffect(() => {
     function onFocusIn(event: FocusEvent) {
@@ -188,7 +190,7 @@ export default function JobStatusControls({
     } catch {
       if (offlineModeEnabled) {
         try {
-          await enqueueOfflineMutation({
+          await enqueueOfflineMutation(userId, {
             action: "updateJobStatus",
             jobId: operationalJobId,
             endpoint: `/api/dispatch/jobs/${operationalJobId}`,

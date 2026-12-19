@@ -9,6 +9,7 @@ type EstimatePhotosPanelProps = {
   savedLeadId: string | null;
   pendingLeadId: string | null;
   canManage: boolean;
+  showLineItemsLink?: boolean;
 };
 
 type EstimatePhoto = {
@@ -359,6 +360,7 @@ export default function EstimatePhotosPanel({
   savedLeadId,
   pendingLeadId,
   canManage,
+  showLineItemsLink,
 }: EstimatePhotosPanelProps) {
   const locale = useLocale();
   const copy = useMemo(() => getEstimatePhotosCopy(locale), [locale]);
@@ -418,12 +420,17 @@ export default function EstimatePhotosPanel({
   }, [copy, estimateId, normalizedSavedLeadId, refreshToken]);
 
   return (
-    <section className="estimate-module-section">
+    <section className="estimate-module-section" id="estimate-job-photos">
       <div className="invoice-header-row">
         <div className="stack-cell">
           <h4>{copy.sectionTitle}</h4>
           <p className="muted">{copy.sectionBody}</p>
         </div>
+        {showLineItemsLink ? (
+          <a className="btn secondary" href="#estimate-line-items">
+            {locale.startsWith("es") ? "Volver a las partidas" : "Back to line items"}
+          </a>
+        ) : null}
       </div>
 
       {!normalizedSavedLeadId ? (

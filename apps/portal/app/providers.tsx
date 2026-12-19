@@ -1,59 +1,26 @@
 "use client";
 
-import { useMemo } from "react";
-import { QueryClient } from "@tanstack/react-query";
-import {
-  PersistQueryClientProvider,
-  type Persister,
-  type PersistedClient,
-} from "@tanstack/react-query-persist-client";
-import { createStore, del, get, set } from "idb-keyval";
-import OfflineSyncBootstrap from "./offline-sync-bootstrap";
+import { useEffect } from "react";
 
-export default function Providers({ children }: { children: React.ReactNode }) {
-  const queryClient = useMemo(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 30_000,
-            gcTime: 1000 * 60 * 60 * 24,
-            retry: 1,
-            refetchOnWindowFocus: false,
-          },
-        },
-      }),
-    [],
-  );
+export default function PortalBrowserStorage() {
+  useEffect(() => {
+    // Registration can be blocked by privacy settings or an embedded browser.
+    // Live requests and sign-in must still work when storage is unavailable.
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      try {
+        void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
+      } catch {
+        // Reading navigator.serviceWorker can itself throw in a restricted context.
+      }
+    }
 
-  const persister = useMemo<Persister>(() => {
-    const store = createStore("tiegui-react-query-v1", "query-cache");
-    const key = "react-query-cache";
-
-    return {
-      persistClient: async (client: PersistedClient) => {
-        await set(key, client, store);
-      },
-      restoreClient: async () => {
-        return get<PersistedClient>(key, store);
-      },
-      removeClient: async () => {
-        await del(key, store);
-      },
-    };
+    // Prior versions persisted a single query cache for every browser user.
+    // Do not touch the separate offline mutation store.
+    try {
+      window.indexedDB?.deleteDatabase("tiegui-react-query-v1");
+    } catch {
+      // Some private browser modes prohibit IndexedDB access.
+    }
   }, []);
-
-  return (
-    <PersistQueryClientProvider
-      client={queryClient}
-      persistOptions={{
-        persister,
-        maxAge: 1000 * 60 * 60 * 24,
-        buster: "portal-v1",
-      }}
-    >
-      <OfflineSyncBootstrap />
-      {children}
-    </PersistQueryClientProvider>
-  );
+  return null;
 }

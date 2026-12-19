@@ -82,7 +82,6 @@ export async function GET(req: Request) {
     if (error instanceof CalendarApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to compute availability.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to compute availability." }, { status: 500 });
   }
 }

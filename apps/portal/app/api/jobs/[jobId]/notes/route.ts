@@ -1,3 +1,9 @@
+import {
+  buildScopedClientMutationIdempotencyKey,
+  claimClientMutationReceipt,
+  normalizeClientMutationIdempotencyKey,
+  storeClientMutationReceiptResponse,
+} from "@/lib/client-mutation-receipts";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
@@ -16,7 +22,13 @@ export async function POST(req: Request, props: RouteContext) {
   const params = await props.params;
   try {
     const actor = await requireAppApiActor();
-    const idempotencyKey = req.headers.get("x-idempotency-key")?.trim() || "";
+    const offlineUserId = req.headers.get("x-offline-user-id");
+    if (offlineUserId !== null && offlineUserId !== actor.id) {
+      throw new AppApiError("Sign in to the original account to sync this change.", 403);
+    }
+    const rawKey = req.headers.get("x-idempotency-key");
+    const key = normalizeClientMutationIdempotencyKey(rawKey);
+    if (rawKey !== null && !key) throw new AppApiError("Invalid idempotency key.", 400);
 
     const lead = await prisma.lead.findUnique({
       where: { id: params.jobId },
@@ -36,25 +48,6 @@ export async function POST(req: Request, props: RouteContext) {
       leadId: lead.id,
     });
 
-    if (idempotencyKey) {
-      const existingReceipt = await prisma.clientMutationReceipt.findUnique({
-        where: {
-          orgId_idempotencyKey: {
-            orgId: lead.orgId,
-            idempotencyKey,
-          },
-        },
-        select: {
-          route: true,
-          responseJson: true,
-        },
-      });
-
-      if (existingReceipt && existingReceipt.route === IDEMPOTENT_ROUTE && existingReceipt.responseJson) {
-        return NextResponse.json(existingReceipt.responseJson as { ok: boolean; note: unknown });
-      }
-    }
-
     const payload = (await req.json().catch(() => null)) as { body?: unknown } | null;
     const body = typeof payload?.body === "string" ? payload.body.trim() : "";
 
@@ -66,59 +59,52 @@ export async function POST(req: Request, props: RouteContext) {
       throw new AppApiError("Note body must be 4000 characters or less.", 400);
     }
 
-    const note = await prisma.leadNote.create({
-      data: {
+    const response = await prisma.$transaction(async (tx) => {
+      const receipt = key ? await claimClientMutationReceipt(tx, {
         orgId: lead.orgId,
-        leadId: lead.id,
-        createdByUserId: actor.id,
-        body,
-      },
-      select: {
-        id: true,
-        leadId: true,
-        body: true,
-        createdAt: true,
-        createdBy: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-    });
+        route: IDEMPOTENT_ROUTE,
+        idempotencyKey: buildScopedClientMutationIdempotencyKey(`note:${actor.id}:${lead.id}`, key),
+      }) : null;
+      if (receipt?.status === "completed") return receipt.responseJson;
+      if (receipt?.status === "in_flight") throw new AppApiError("This note is being saved.", 409);
 
-    const responsePayload = { ok: true, note };
-    const responseJson = JSON.parse(JSON.stringify(responsePayload)) as typeof responsePayload;
-
-    if (idempotencyKey) {
-      await prisma.clientMutationReceipt.upsert({
-        where: {
-          orgId_idempotencyKey: {
-            orgId: lead.orgId,
-            idempotencyKey,
-          },
-        },
-        create: {
+      const note = await tx.leadNote.create({
+        data: {
           orgId: lead.orgId,
-          idempotencyKey,
-          route: IDEMPOTENT_ROUTE,
-          responseJson: responseJson as never,
+          leadId: lead.id,
+          createdByUserId: actor.id,
+          body,
         },
-        update: {
-          route: IDEMPOTENT_ROUTE,
-          responseJson: responseJson as never,
+        select: {
+          id: true,
+          leadId: true,
+          body: true,
+          createdAt: true,
+          createdBy: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
         },
       });
-    }
 
-    return NextResponse.json(responseJson);
+      const result = { ok: true, note };
+      if (receipt) {
+        await storeClientMutationReceiptResponse(tx, {
+          receiptId: receipt.receiptId,
+          responseJson: JSON.parse(JSON.stringify(result)),
+        });
+      }
+      return result;
+    });
+    return NextResponse.json(response);
   } catch (error) {
     if (error instanceof AppApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "Failed to add note.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to add note." }, { status: 500 });
   }
 }

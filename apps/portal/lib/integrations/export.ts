@@ -118,6 +118,11 @@ async function collectExportRows(orgId: string): Promise<ExportRows> {
     }),
     prisma.integrationAccount.findMany({
       where: { orgId },
+      select: {
+        id: true, provider: true, status: true, realmId: true, scopes: true,
+        connectedAt: true, expiresAt: true, syncEnabled: true, lastSyncedAt: true,
+        createdAt: true, updatedAt: true,
+      },
       orderBy: { provider: "asc" },
     }),
     prisma.importRun.findMany({

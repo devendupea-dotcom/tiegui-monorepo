@@ -83,8 +83,8 @@ async function handleIntegrationRefreshCron(req: Request) {
       }
 
       refreshed += 1;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Refresh failed.";
+    } catch {
+      const message = "Refresh failed.";
       errors.push({
         accountId: account.id,
         provider: account.provider,

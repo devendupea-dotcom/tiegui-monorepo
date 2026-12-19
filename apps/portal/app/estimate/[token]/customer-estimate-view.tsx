@@ -154,6 +154,9 @@ export default function CustomerEstimateView({
     null,
   );
   const viewRecorded = useRef(false);
+  const decisionLock = useRef(false);
+  const decisionVersion = useRef(0);
+  const outcomeRef = useRef<HTMLDivElement>(null);
 
   const scopeSections = useMemo(
     () => buildScopeSections(estimate?.lineItems || []),
@@ -168,6 +171,7 @@ export default function CustomerEstimateView({
   useEffect(() => {
     if (!estimate || previewMode || viewRecorded.current) return;
     viewRecorded.current = true;
+    const version = decisionVersion.current;
 
     void (async () => {
       try {
@@ -183,20 +187,25 @@ export default function CustomerEstimateView({
         if (!response.ok || !payload?.ok || !payload.estimate) {
           throw new Error(payload?.error || "Failed to record estimate view.");
         }
-        setEstimate(payload.estimate);
-      } catch (viewError) {
-        setError(
-          viewError instanceof Error
-            ? viewError.message
-            : "Failed to record estimate view.",
-        );
+        // A delayed tracking response must never undo a customer decision.
+        if (decisionVersion.current === version) {
+          setEstimate(payload.estimate);
+        }
+      } catch {
+        // View tracking is best effort; customers can still review and respond.
       }
     })();
   }, [estimate, previewMode, token]);
 
-  async function submitDecision(nextAction: "approve" | "decline") {
-    if (!canRespond) return;
+  useEffect(() => {
+    if (notice) outcomeRef.current?.focus();
+  }, [notice]);
 
+  async function submitDecision(nextAction: "approve" | "decline") {
+    if (!canRespond || decisionLock.current) return;
+
+    decisionLock.current = true;
+    decisionVersion.current += 1;
     setSubmitting(nextAction);
     setError(null);
     setNotice(null);
@@ -235,6 +244,7 @@ export default function CustomerEstimateView({
           : `Failed to ${nextAction} estimate.`,
       );
     } finally {
+      decisionLock.current = false;
       setSubmitting(null);
     }
   }
@@ -396,9 +406,6 @@ export default function CustomerEstimateView({
               </div>
             ) : null}
 
-            {notice ? <p className="form-status">{notice}</p> : null}
-            {error ? <p className="form-status">{error}</p> : null}
-
             <section className="estimate-share-section">
               <div className="estimate-sales-section-header">
                 <div className="stack-cell">
@@ -548,13 +555,20 @@ export default function CustomerEstimateView({
               {canRespond ? (
                 <form
                   className="auth-form estimate-share-form estimate-sales-approval-form"
-                  onSubmit={(event) => event.preventDefault()}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitDecision("approve");
+                  }}
                 >
                   <div className="grid two-col">
                     <label>
                       Your name
                       <input
                         value={customerName}
+                        autoComplete="name"
+                        required
+                        maxLength={160}
+                        disabled={submitting !== null}
                         onChange={(event) =>
                           setCustomerName(event.currentTarget.value)
                         }
@@ -574,6 +588,8 @@ export default function CustomerEstimateView({
                     Questions or requested changes
                     <textarea
                       rows={4}
+                      maxLength={2000}
+                      disabled={submitting !== null}
                       value={decisionNote}
                       onChange={(event) =>
                         setDecisionNote(event.currentTarget.value)
@@ -582,12 +598,16 @@ export default function CustomerEstimateView({
                     />
                   </label>
 
+                  {error ? (
+                    <p className="form-status error" role="alert">
+                      {error}
+                    </p>
+                  ) : null}
                   <div className="estimate-sales-approval-actions">
                     <button
                       className="btn primary"
-                      type="button"
-                      disabled={submitting !== null}
-                      onClick={() => void submitDecision("approve")}
+                      type="submit"
+                      disabled={submitting !== null || !customerName.trim()}
                     >
                       {submitting === "approve"
                         ? "Approving..."
@@ -612,9 +632,15 @@ export default function CustomerEstimateView({
                   </p>
                 </form>
               ) : (
-                <div className="estimate-share-panel estimate-sales-response-panel">
+                <div
+                  className="estimate-share-panel estimate-sales-response-panel"
+                  ref={outcomeRef}
+                  tabIndex={-1}
+                >
                   <strong>{outcomeMessage || "Response recorded"}</strong>
-                  <p className="muted">{outcomeBody}</p>
+                  <p className="muted" role="status">
+                    {notice || outcomeBody}
+                  </p>
                   {estimate.customerDecisionName ? (
                     <p>Response from {estimate.customerDecisionName}.</p>
                   ) : null}

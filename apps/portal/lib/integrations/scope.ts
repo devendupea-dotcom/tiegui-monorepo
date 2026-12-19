@@ -27,7 +27,7 @@ function getQueryParam(req: Request, key: string): string | null {
 
 export async function requireIntegrationSessionUser(): Promise<AppSessionUser> {
   const session = await getServerSession(authOptions);
-  if (!session?.user) {
+  if (!session?.user?.id || session.user.mustChangePassword) {
     throw new IntegrationScopeError("Unauthorized", 401);
   }
   return session.user as AppSessionUser;

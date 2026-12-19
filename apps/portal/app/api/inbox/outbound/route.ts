@@ -120,10 +120,6 @@ export async function GET(req: Request) {
         { status: error.status },
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to load outbound messages.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load outbound messages." }, { status: 500 });
   }
 }

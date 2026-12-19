@@ -21,8 +21,14 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Use the project npm version
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+
       - name: Install Dependencies
         run: npm ci
+
+      - name: Check dependencies for known vulnerabilities
+        run: npm audit --audit-level=moderate
 
       - name: Lint
         run: npm run lint
@@ -33,5 +39,8 @@ jobs:
       - name: Test
         run: npm run test
 
-      - name: Build Portal
-        run: npm run build --workspace=portal
+      - name: Build web apps
+        run: npm run build --workspaces --if-present
+
+      - name: Bundle iOS and Android
+        run: npm run export:native --workspace=mobile -- --max-workers 2

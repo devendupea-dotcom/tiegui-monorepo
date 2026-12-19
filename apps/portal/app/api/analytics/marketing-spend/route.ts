@@ -103,8 +103,7 @@ export async function GET(req: Request) {
     if (error instanceof AppApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to load marketing spend.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load marketing spend." }, { status: 500 });
   }
 }
 
@@ -167,8 +166,7 @@ export async function POST(req: Request) {
     if (error instanceof AppApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to save marketing spend.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to save marketing spend." }, { status: 500 });
   }
 }
 
@@ -231,8 +229,7 @@ export async function PUT(req: Request) {
     if (error instanceof AppApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to update marketing spend.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update marketing spend." }, { status: 500 });
   }
 }
 
@@ -272,7 +269,6 @@ export async function DELETE(req: Request) {
     if (error instanceof AppApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to delete marketing spend.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to delete marketing spend." }, { status: 500 });
   }
 }

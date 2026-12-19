@@ -80,8 +80,7 @@ async function getScopedLeadOrResponse(leadId: string) {
       return { response: NextResponse.json({ ok: false, error: error.message }, { status: error.status }) };
     }
 
-    const message = error instanceof Error ? error.message : "Unauthorized";
-    return { response: NextResponse.json({ ok: false, error: message }, { status: 401 }) };
+    return { response: NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 }) };
   }
 }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { getToken, decode } from "next-auth/jwt";
+import { isVaultUnlocked, VAULT_COOKIE } from "./lib/admin-vault";
+import { getToken } from "next-auth/jwt";
 import { normalizeEnvValue } from "./lib/env";
 
 type GetTokenRequest = NonNullable<Parameters<typeof getToken>[0]>["req"];
@@ -15,7 +16,7 @@ export async function proxy(req: NextRequest) {
   });
 
   // Not logged in → login
-  if (!token) {
+  if (!token?.sub || !token.loginId) {
     const loginUrl = new URL("/login", req.url);
     loginUrl.searchParams.set("next", nextPath);
     return NextResponse.redirect(loginUrl);
@@ -29,7 +30,9 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL("/set-password", req.url));
   }
 
-  // 🔥 FORCE INTERNAL USERS INTO HQ
+  if (pathname === "/set-password") return NextResponse.next();
+
+  // Internal users start in HQ.
   if (isInternal && !pathname.startsWith("/hq") && !pathname.startsWith("/admin")) {
     return NextResponse.redirect(new URL("/hq", req.url));
   }
@@ -40,23 +43,14 @@ export async function proxy(req: NextRequest) {
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
 
-    const vaultKey = normalizeEnvValue(process.env.ADMIN_VAULT_KEY);
-    if (!vaultKey) {
-      const unlockUrl = new URL("/admin/unlock", req.url);
-      unlockUrl.searchParams.set("next", nextPath);
-      return NextResponse.redirect(unlockUrl);
-    }
-
     if (pathname === "/admin/unlock") return NextResponse.next();
-
-    const vaultToken = req.cookies.get("tg_admin_vault")?.value;
-    const decoded = await decode({
-      token: vaultToken,
-      secret: vaultKey,
-      salt: "admin-vault",
-    });
-
-    if (!decoded || decoded.sub !== token.sub || decoded.unlocked !== true) {
+    const unlocked = await isVaultUnlocked(
+      req.cookies.get(VAULT_COOKIE)?.value,
+      normalizeEnvValue(process.env.ADMIN_VAULT_KEY),
+      token.sub,
+      token.loginId,
+    );
+    if (!unlocked) {
       const unlockUrl = new URL("/admin/unlock", req.url);
       unlockUrl.searchParams.set("next", nextPath);
       return NextResponse.redirect(unlockUrl);

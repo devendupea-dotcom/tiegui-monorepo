@@ -1,7 +1,11 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -53,13 +57,14 @@ function toUtcDatePrefix(date = new Date()): string {
   return date.toISOString().slice(0, 10);
 }
 
-export async function createLeadPhoto(input: {
+export async function prepareLeadPhoto(input: {
   req: Request;
   orgId: string;
   leadId: string;
   actorId: string;
   fallbackFileName?: string;
-}): Promise<LeadPhotoRecord> {
+  verifyStoredPhoto?: boolean;
+}): Promise<Prisma.LeadPhotoUncheckedCreateInput> {
   const fallbackFileName = input.fallbackFileName || "job-photo";
   const contentType = input.req.headers.get("content-type") || "";
   let file: File | null = null;
@@ -67,14 +72,13 @@ export async function createLeadPhoto(input: {
   let captionRaw = "";
 
   if (contentType.includes("application/json")) {
-    const payload = (await input.req.json().catch(() => null)) as
-      | {
-          photoId?: unknown;
-          caption?: unknown;
-        }
-      | null;
+    const payload = (await input.req.json().catch(() => null)) as {
+      photoId?: unknown;
+      caption?: unknown;
+    } | null;
     photoId = typeof payload?.photoId === "string" ? payload.photoId : null;
-    captionRaw = typeof payload?.caption === "string" ? payload.caption.trim() : "";
+    captionRaw =
+      typeof payload?.caption === "string" ? payload.caption.trim() : "";
   } else {
     const formData = await input.req.formData();
     const fileCandidate = formData.get("photo") || formData.get("photoFile");
@@ -93,7 +97,14 @@ export async function createLeadPhoto(input: {
   if (photoId) {
     const photo = await prisma.photo.findUnique({
       where: { id: photoId },
-      select: { id: true, orgId: true, contentType: true, originalName: true },
+      select: {
+        id: true,
+        orgId: true,
+        contentType: true,
+        originalName: true,
+        key: true,
+        imageDataUrl: true,
+      },
     });
 
     if (!photo) {
@@ -103,23 +114,50 @@ export async function createLeadPhoto(input: {
     if (photo.orgId !== input.orgId) {
       throw new AppApiError("Forbidden", 403);
     }
+    if (!Object.hasOwn(contentTypeToExt, photo.contentType)) {
+      throw new AppApiError(
+        "Choose a JPG, PNG, WebP, HEIC, or HEIF photo.",
+        400,
+      );
+    }
 
-    return prisma.leadPhoto.create({
-      data: {
-        orgId: input.orgId,
-        leadId: input.leadId,
-        photoId: photo.id,
-        createdByUserId: input.actorId,
-        fileName: photo.originalName || fallbackFileName,
-        mimeType: photo.contentType,
-        imageDataUrl: null,
-        caption: captionRaw || null,
-      },
-      select: leadPhotoSelect,
-    });
+    if (input.verifyStoredPhoto && !photo.imageDataUrl) {
+      if (!isR2Configured())
+        throw new AppApiError(
+          "Photo storage is unavailable. Upload the photo again.",
+          503,
+        );
+      const { r2, bucket } = requireR2();
+      const object = await r2
+        .send(new HeadObjectCommand({ Bucket: bucket, Key: photo.key }), {
+          abortSignal: AbortSignal.timeout(8_000),
+        })
+        .catch(() => null);
+      if (!object?.ContentLength || object.ContentLength > MAX_PHOTO_BYTES) {
+        throw new AppApiError(
+          "Couldn't verify the uploaded photo. Try uploading it again.",
+          422,
+        );
+      }
+    }
+
+    return {
+      orgId: input.orgId,
+      leadId: input.leadId,
+      photoId: photo.id,
+      createdByUserId: input.actorId,
+      fileName: photo.originalName || fallbackFileName,
+      mimeType: photo.contentType,
+      imageDataUrl: photo.imageDataUrl,
+      caption: captionRaw || null,
+    };
   }
 
-  if (!(file instanceof File) || file.size <= 0 || !file.type.startsWith("image/")) {
+  if (
+    !(file instanceof File) ||
+    file.size <= 0 ||
+    !file.type.startsWith("image/")
+  ) {
     throw new AppApiError("An image file is required.", 400);
   }
 
@@ -129,23 +167,23 @@ export async function createLeadPhoto(input: {
 
   const ext = contentTypeToExt[file.type];
   if (!ext) {
-    throw new AppApiError("Unsupported image type. Use JPEG, PNG, WebP, or HEIC.", 400);
+    throw new AppApiError(
+      "Unsupported image type. Use JPEG, PNG, WebP, or HEIC.",
+      400,
+    );
   }
 
   if (!isR2Configured()) {
-    return prisma.leadPhoto.create({
-      data: {
-        orgId: input.orgId,
-        leadId: input.leadId,
-        photoId: null,
-        createdByUserId: input.actorId,
-        fileName: file.name?.slice(0, 255) || fallbackFileName,
-        mimeType: file.type,
-        imageDataUrl: await fileToDataUrl(file),
-        caption: captionRaw || null,
-      },
-      select: leadPhotoSelect,
-    });
+    return {
+      orgId: input.orgId,
+      leadId: input.leadId,
+      photoId: null,
+      createdByUserId: input.actorId,
+      fileName: file.name?.slice(0, 255) || fallbackFileName,
+      mimeType: file.type,
+      imageDataUrl: await fileToDataUrl(file),
+      caption: captionRaw || null,
+    };
   }
 
   const { r2, bucket } = requireR2();
@@ -171,22 +209,28 @@ export async function createLeadPhoto(input: {
     select: { id: true, contentType: true, originalName: true },
   });
 
-  return prisma.leadPhoto.create({
-    data: {
-      orgId: input.orgId,
-      leadId: input.leadId,
-      photoId: stored.id,
-      createdByUserId: input.actorId,
-      fileName: stored.originalName || file.name || fallbackFileName,
-      mimeType: stored.contentType,
-      imageDataUrl: null,
-      caption: captionRaw || null,
-    },
-    select: leadPhotoSelect,
-  });
+  return {
+    orgId: input.orgId,
+    leadId: input.leadId,
+    photoId: stored.id,
+    createdByUserId: input.actorId,
+    fileName: stored.originalName || file.name || fallbackFileName,
+    mimeType: stored.contentType,
+    imageDataUrl: null,
+    caption: captionRaw || null,
+  };
 }
 
-export async function resolveLeadPhotoUrls(photos: LeadPhotoRecord[]): Promise<ResolvedLeadPhotoRecord[]> {
+export async function createLeadPhoto(
+  input: Parameters<typeof prepareLeadPhoto>[0],
+): Promise<LeadPhotoRecord> {
+  const data = await prepareLeadPhoto(input);
+  return prisma.leadPhoto.create({ data, select: leadPhotoSelect });
+}
+
+export async function resolveLeadPhotoUrls(
+  photos: LeadPhotoRecord[],
+): Promise<ResolvedLeadPhotoRecord[]> {
   if (photos.length === 0) return [];
 
   if (!isR2Configured()) {

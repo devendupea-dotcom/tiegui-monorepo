@@ -34,7 +34,6 @@ export async function PATCH(_req: Request, props: RouteContext) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
 
-    const message = error instanceof Error ? error.message : "This status route is no longer available.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "This status route is no longer available." }, { status: 500 });
   }
 }

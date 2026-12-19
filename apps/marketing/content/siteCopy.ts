@@ -31,12 +31,15 @@ type HeroStackItem = {
 type HeroShowcase = {
   eyebrow: string;
   title: string;
+  accountName?: string;
   subtitle: string;
   stack: HeroStackItem[];
   stats: Array<{
     value: string;
     label: string;
   }>;
+  customerViewLabel?: string;
+  customerViewItems?: string[];
   note: string;
 };
 
@@ -215,132 +218,138 @@ export type SiteCopy = {
 const founderPremiumCopy: SiteCopy = {
   seo: {
     siteName: "TieGui Solutions",
-    defaultTitle: "TieGui Solutions | Call-to-Cash Contractor OS",
+    defaultTitle: "TieGui Solutions | Web Design + Custom Business Systems",
     titleTemplate: "%s | TieGui Solutions",
     description:
-      "TieGui Solutions helps contractors capture leads, reply fast, send estimates, schedule jobs, dispatch crews, and track invoices in one workspace.",
+      "Custom websites, business systems, and connected workflows designed by Deven around each company’s needs.",
     openGraphDescription:
-      "Stop losing jobs after the phone rings. TieGui keeps leads, estimates, scheduling, dispatch, invoices, and follow-up in one contractor workspace.",
+      "Work directly with Deven to design your website and build systems around the way your company works.",
   },
   brand: {
     name: "TieGui Solutions",
     markAlt: "TieGui Solutions mark",
-    tagline: "Call-to-Cash Contractor OS",
-    location: "Tacoma, WA",
+    tagline: "Web design and custom business systems",
+    location: "Helping local businesses grow",
   },
   nav: {
     links: [
-      { label: "About", href: "/about" },
-      { label: "Systems", href: "/systems" },
-      { label: "Case Studies", href: "/case-studies" },
-      { label: "Contact", href: "/contact" },
-      { label: "Privacy", href: "/privacy" },
-      { label: "Terms", href: "/terms" },
+      { label: "The Work", href: "/work" },
+      { label: "Results", href: "/results" },
+      { label: "AI & Systems", href: "/ai-demo" },
+      { label: "Project Planner", href: "/planner" },
+      { label: "Meet Deven", href: "/about" },
     ],
-    primaryCta: { label: "Free Lead Audit", href: "/contact" },
+    primaryCta: { label: "Let’s Talk ↗", href: "/contact" },
   },
   home: {
     hero: {
-      eyebrow: "Call-to-Cash Contractor OS",
-      title: "Turn missed calls into estimates, jobs, and paid invoices.",
+      eyebrow: "Contractor lead system",
+      title: "From scroll to quote request.",
       highlight: "",
       subtitle:
-        "TieGui is the contractor workspace that keeps every job moving from first call to final payment.",
+        "TieGui builds the online path where people see your company on social, click your page, land on a sharp website, and fill out the contact form.",
       supportLine:
-        "It catches leads, sends customer-facing estimates, schedules work, sends job updates, and tracks invoices so owners stop losing money in the follow-up.",
-      chips: ["Missed Calls", "Estimates", "Scheduling", "Invoices"],
+        "Your online presence should do more than look active. It should move homeowners from attention to quote request to follow-up without dropping the lead.",
+      chips: ["Social Proof", "Profile Link Page", "Conversion Website", "Contact Forms", "Missed-Call Text Back", "TieGui App"],
       showcase: {
-        eyebrow: "Today in TieGui",
-        title: "Lead to payment preview",
-        subtitle: "What needs attention",
+        eyebrow: "Example growth loop",
+        title: "Lead path preview",
+        accountName: "Local contractor",
+        subtitle: "Lead system signals",
         stack: [
           {
-            title: "New Lead",
-            detail: "Cleanup quote",
+            title: "Social",
+            detail: "Project proof",
           },
           {
-            title: "Estimate",
-            detail: "Sent",
+            title: "Click",
+            detail: "Profile link",
           },
           {
-            title: "Schedule",
-            detail: "Ready to book",
+            title: "Website",
+            detail: "Contact form",
           },
           {
-            title: "Invoice",
-            detail: "Unpaid",
+            title: "Follow-up",
+            detail: "TieGui workspace",
           },
         ],
         stats: [
-          { value: "4", label: "new leads" },
-          { value: "2", label: "estimates waiting" },
-          { value: "$3,240", label: "open invoices" },
+          { value: "1", label: "online lead path" },
+          { value: "24/7", label: "missed-call reply" },
+          { value: "1", label: "lead workspace" },
         ],
-        note: "See who called, who needs an estimate, what is ready to schedule, and who still owes money.",
+        customerViewLabel: "Path tied together",
+        customerViewItems: ["Social", "Profile page", "Website", "Contact form"],
+        note: "People find the company online. TieGui makes the next click turn into a captured lead.",
       },
-      primaryCta: { label: "Get My Free Audit", href: "/contact" },
-      secondaryCta: { label: "How It Works", href: "#process" },
+      primaryCta: { label: "Let’s Talk", href: "/contact" },
+      secondaryCta: { label: "See Live Proof", href: "#proof" },
     },
     proofRow: {
-      title: "From first call to final payment",
+      title: "Not a template. A contractor lead path that actually moves.",
       bullets: [
-        "Catch missed calls before they become lost jobs",
-        "Send estimates without losing customer context",
-        "Move approved work into scheduling",
-        "Update customers and crews from the same job record",
-        "Track unpaid invoices until the money is collected",
+        "Every site in Coding carries the TieGui fingerprint",
+        "Web pages built around proof, offer, and action",
+        "SEO and ads pointed at real lead paths",
+        "Social content that makes the company feel alive",
+        "Missed calls answered by text before the lead moves on",
       ],
     },
     problem: {
-      title: "You are not just losing leads. You are losing follow-through.",
+      title: "Most contractors do not have a marketing problem. They have a disconnected lead path.",
       statement:
-        "Most contractors already have demand. The leak happens after the phone rings. A customer calls while you are working. An estimate gets sent but never followed up. A job gets finished but the invoice still needs chasing. TieGui keeps every money step visible.",
+        "A nice website, a few social posts, and a boosted ad do not help much when they are not connected. TieGui ties the customer-facing interfaces to the follow-up system behind them.",
       details: [
-        "Missed calls become lost jobs when customers call the next company.",
-        "Estimates disappear after they are sent when nobody owns the next follow-up.",
-        "Invoices turn into cleanup work when payments live in memory, texts, and spreadsheets.",
+        "People search, click, call, and message from different places, but the business needs one lead path.",
+        "Marketing spend gets wasted when calls, forms, DMs, and follow-up live in separate inboxes.",
+        "A missed call can be the hottest lead of the day, but only if the response happens fast.",
       ],
     },
     build: {
-      title: "One workspace from lead to payment.",
-      subtitle: "TieGui keeps the money-making parts of your business in one place.",
+      title: "What TieGui actually builds.",
+      subtitle: "Public-facing marketing that creates trust, plus the backend response system that catches the lead.",
       cards: [
         {
-          title: "Catch the lead",
-          description: "Calls, texts, forms, referrals, and manual leads stay organized in one place.",
-          bullets: ["Missed-call text-back", "Lead intake", "Next step"],
+          title: "Website creation",
+          description: "Clean, fast pages built around trust, offers, calls, forms, and service-area conversion.",
+          bullets: ["Homepage and service pages", "Landing pages", "Mobile conversion path"],
         },
         {
-          title: "Send the estimate",
-          description: "Build and send customer-facing estimates while keeping the conversation attached.",
-          bullets: ["Share link", "Approval tracking", "Follow-up"],
+          title: "SEO and local search",
+          description: "Content and page structure that match what customers search before they call.",
+          bullets: ["Service keywords", "Location pages", "Search-ready site structure"],
         },
         {
-          title: "Schedule the work",
-          description: "Move approved jobs onto the calendar and keep crews and customer updates connected.",
-          bullets: ["Calendar", "Dispatch texts", "Tracking updates"],
+          title: "Ads that point somewhere useful",
+          description: "Google and social campaigns connected to landing pages, tracking, and follow-up.",
+          bullets: ["Offer strategy", "Campaign setup", "Lead tracking"],
         },
         {
-          title: "Track the money",
-          description: "Send customer-facing invoices, see open balances, and know who still needs follow-up.",
-          bullets: ["Invoice links", "Unpaid balances", "Payment status"],
+          title: "Social content and management",
+          description: "Content creation and posting systems that make the company look current, credible, and easy to contact.",
+          bullets: ["Content planning", "Post creation", "Account management"],
         },
       ],
     },
     process: {
-      title: "The workflow is simple.",
+      title: "How the whole system works.",
       steps: [
         {
-          title: "A lead comes in",
-          description: "From a call, text, form, referral, or manual entry.",
+          title: "Clarify the offer",
+          description: "We define what you sell, who you want, and what action the site should drive.",
         },
         {
-          title: "TieGui keeps it moving",
-          description: "Reply, estimate, schedule, dispatch, and follow up from one place.",
+          title: "Build the interfaces",
+          description: "Website pages, SEO structure, ads, and social content point people toward a clear next step.",
         },
         {
-          title: "You get paid cleaner",
-          description: "Invoices and unpaid balances stay visible until the job is closed.",
+          title: "Connect the response",
+          description: "Calls, forms, texts, and missed-call recovery feed the TieGui app so follow-up is visible.",
+        },
+        {
+          title: "Improve from real leads",
+          description: "We review what is creating conversations and tighten the marketing around what works.",
         },
       ],
     },
@@ -350,27 +359,27 @@ const founderPremiumCopy: SiteCopy = {
       cta: { label: "View All Case Studies", href: "/case-studies" },
     },
     offer: {
-      title: "We set it up with you.",
-      subtitle: "No complicated software handoff. TieGui Solutions helps install the workflow around your real business.",
+      title: "Working with me gets you the online presence and the system behind it.",
+      subtitle: "TieGui is not just a website project. It is a lead system built around how contractors get noticed, clicked, contacted, and booked.",
       setup: {
-        label: "Setup",
-        price: "Launch the system",
+        label: "Website build",
+        price: "Starting at $1,000, depending on the project",
         bullets: [
-          "Set up your workspace",
-          "Connect your lead follow-up",
-          "Map estimates, scheduling, and invoices",
+          "Website and landing page creation",
+          "SEO foundation and conversion copy",
+          "Missed-call text-back and lead capture setup",
         ],
       },
       monthly: {
-        label: "Monthly",
-        price: "Keep it working",
+        label: "Growth packages",
+        price: "Flexible monthly",
         bullets: [
-          "Review leads and follow-up",
-          "Improve the workflow",
-          "Keep reporting simple",
+          "SEO, Google Ads, and social content direction",
+          "Meta, TikTok, or combined social media management",
+          "TieGui app access, reporting, and workflow support",
         ],
       },
-      note: "The goal is simple: more calls turn into quotes, more quotes turn into jobs, and more jobs turn into paid invoices.",
+      note: "The goal is simple: more of the right people find you, contact you, and get followed up with before they choose someone else.",
     },
     faq: {
       title: "FAQ",
@@ -398,19 +407,20 @@ const founderPremiumCopy: SiteCopy = {
       ],
     },
     finalCta: {
-      title: "Before you buy more leads, fix the ones you already get.",
-      subtitle: "Book a free TieGui lead audit. We will show where calls, estimates, scheduling, or invoices are slipping, and what the system would fix first.",
-      primaryCta: { label: "Get My Free Audit", href: "/contact" },
-      secondaryCta: { label: "How It Works", href: "#process" },
+      title: "Ready for an online presence that brings in leads?",
+      subtitle:
+        "Book a TieGui visibility audit. I will look at your Google presence, reviews, listings, social path, website, contact form, calls, and follow-up path, then show what should be fixed first.",
+      primaryCta: { label: "Start Getting More Leads", href: "/contact" },
+      secondaryCta: { label: "See Text-Back Example", href: "#text-back-demo" },
     },
   },
   about: {
     hero: {
-      eyebrow: "Founder-Led",
-      title: "Builder standards. Operator execution.",
+      eyebrow: "About Deven",
+      title: "A dad, coach, and builder using AI to help local businesses grow.",
       subtitle:
-        "TieGui is led by Deven Dupea. The focus is disciplined infrastructure for home service businesses that need real operating leverage, not agency theater.",
-      primaryCta: { label: "Book Strategy Call", href: "/contact" },
+        "TieGui is not a big agency. It is Deven Dupea building practical websites, lead systems, and AI tools for businesses that need simple ways to get found, get contacted, and follow up.",
+      primaryCta: { label: "Let’s Talk", href: "/contact" },
     },
     standards: {
       title: "Operating standards",
@@ -441,20 +451,26 @@ const founderPremiumCopy: SiteCopy = {
   },
   systems: {
     hero: {
-      eyebrow: "Systems",
-      title: "Connected deliverables with clear boundaries.",
+      eyebrow: "Simple Systems",
+      title: "Websites, lead capture, and AI follow-up that stay practical.",
       subtitle:
-        "TieGui installs and manages the critical infrastructure blocks that drive predictable booked jobs.",
-      primaryCta: { label: "Book Strategy Call", href: "/contact" },
+        "TieGui keeps the offer simple: make the business easier to trust, easier to contact, and easier to follow up with.",
+      primaryCta: { label: "Let’s Talk", href: "/contact" },
     },
     pillarsTitle: "System Breakdown",
     pillarsSubtitle: "What is included and where scope boundaries stay firm.",
     pillars: [
       {
         title: "Website",
-        description: "Conversion architecture for trust, speed, and qualified action.",
+        description: "Conversion architecture for trust, speed, search intent, and qualified action.",
         included: ["Core pages and offer framework", "Lead capture routing", "Performance and mobile optimization"],
         boundaries: ["No open-ended content publishing", "No unmanaged plugin bloat"],
+      },
+      {
+        title: "SEO / Ads / Social",
+        description: "Demand channels tied to pages, offers, and measured lead actions.",
+        included: ["SEO page structure", "Ad campaign direction", "Social content creation and management"],
+        boundaries: ["No vanity-only posting plans", "No untracked ad spend"],
       },
       {
         title: "Automation / SMS",
@@ -477,16 +493,16 @@ const founderPremiumCopy: SiteCopy = {
     ],
     offer: {
       title: "Engagement Model",
-      subtitle: "Setup + Monthly System Management / Optimization",
+      subtitle: "Website build + flexible growth management around search, content, ads, and the app.",
       setup: {
-        label: "Setup",
-        price: "Starting at $3,500",
-        bullets: ["Architecture", "Implementation", "Launch hardening"],
+        label: "Website",
+        price: "Starting at $1,000, depending on the project",
+        bullets: ["Launch site or conversion website", "SEO foundation and offer structure", "Launch hardening"],
       },
       monthly: {
-        label: "Monthly Management / Optimization",
-        price: "Starting at $1,250/mo",
-        bullets: ["Monitoring", "Reporting", "Iteration"],
+        label: "Monthly Growth",
+        price: "Flexible packages",
+        bullets: ["SEO, Google Ads, and social management", "Lead response monitoring", "Reporting and iteration"],
       },
     },
   },
@@ -498,48 +514,56 @@ const founderPremiumCopy: SiteCopy = {
     },
     finalCta: {
       title: "Want this level of systems execution in your operation?",
-      subtitle: "Book a strategy call and we will map your infrastructure priorities.",
-      cta: { label: "Book Strategy Call", href: "/contact" },
+      subtitle: "Book a local visibility and lead path audit and we will map your infrastructure priorities.",
+      cta: { label: "Let’s Talk", href: "/contact" },
     },
   },
   contact: {
     hero: {
-      eyebrow: "Contact",
-      title: "Book a lead leak audit.",
-      subtitle: "For contractors who want to see where calls, estimates, scheduling, or invoices are slipping.",
+      eyebrow: "Web design + custom business systems",
+      title: "Tell me about your business and what you want to build.",
+      subtitle:
+        "Need a new website, a redesign, or a system that makes your work easier? Share what you have in mind. I’ll help you shape the next step.",
     },
     whoItsFor: [
-      "Home service businesses with active demand and fulfillment capacity",
-      "Operators who miss calls or rely on memory for follow-up",
-      "Teams that want one workflow from first call to paid invoice",
+      "Companies that need a new website or a design that better represents their business",
+      "Owners who need custom tools for estimates, projects, customers, or daily operations",
+      "Teams that want to connect their tools and simplify repetitive work",
     ],
     nextSteps: [
-      "You submit the intake form",
-      "TieGui reviews your current lead-to-payment path",
-      "You get a clear recommendation on what to fix first",
+      "You share your idea, your goals, or the problem you want to solve",
+      "I review your request and follow up to learn more about your business",
+      "We agree on a practical scope and quote before building begins",
     ],
     scheduling: {
-      label: "Scheduling link (placeholder)",
-      href: "#",
-      note: "Replace with your live calendar URL.",
+      label: "Fastest path",
+      href: "#audit-request",
+      note:
+        "Use the form to tell me about your project. I’ll review it and follow up with you directly.",
     },
     form: {
       nameLabel: "Name",
       emailLabel: "Email",
       phoneLabel: "Phone",
       companyLabel: "Company",
-      challengeLabel: "Where are leads, estimates, scheduling, or invoices slipping right now?",
-      submitLabel: "Submit Request",
-      successMessage: "Request received. You will get a follow-up soon.",
+      challengeLabel:
+        "What does your company do, and what website or system would help you most?",
+      submitLabel: "Send Project Inquiry",
+      successMessage: "Project inquiry received. I’ll follow up with you soon.",
     },
   },
   footer: {
-    tagline: "Call-to-Cash Contractor OS",
+    tagline: "Thoughtful websites. Useful systems. Built around you.",
     links: [
-      { label: "About", href: "/about" },
-      { label: "Systems", href: "/systems" },
-      { label: "Case Studies", href: "/case-studies" },
+      { label: "The Work", href: "/work" },
+      { label: "Results", href: "/results" },
+      { label: "AI & Systems", href: "/ai-demo" },
+      { label: "Project Planner", href: "/planner" },
+      { label: "Meet Deven", href: "/about" },
       { label: "Contact", href: "/contact" },
+      { label: "Investment", href: "/investment" },
+      { label: "Privacy", href: "/privacy" },
+      { label: "Terms", href: "/terms" },
     ],
     copyright: "TieGui Solutions",
   },
@@ -551,14 +575,14 @@ const contractorFirstCopy: SiteCopy = {
     ...founderPremiumCopy.home,
     hero: {
       ...founderPremiumCopy.home.hero,
-      eyebrow: "Built for Contractors",
-      title: "Stop losing jobs between the first call and the follow-up.",
+      eyebrow: "Built for service businesses",
+      title: "Turn your website, ads, and follow-up into one lead system.",
       subtitle:
-        "TieGui installs the systems that keep leads moving: website, SMS automation, pipeline management, and reporting tied to booked work.",
+        "TieGui installs the marketing and response systems that keep leads moving: website, SEO, ads, social content, SMS automation, app workflow, and reporting.",
     },
     finalCta: {
       ...founderPremiumCopy.home.finalCta,
-      title: "Install systems that help you book more of the work you already earn.",
+      title: "Install the marketing system that helps more prospects turn into real conversations.",
     },
   },
   about: {

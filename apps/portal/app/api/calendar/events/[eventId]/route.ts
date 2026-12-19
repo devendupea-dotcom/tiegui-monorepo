@@ -184,8 +184,7 @@ export async function GET(_req: Request, props: RouteContext) {
     if (error instanceof CalendarApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to load event.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to load event." }, { status: 500 });
   }
 }
 
@@ -359,8 +358,7 @@ export async function PATCH(req: Request, props: RouteContext) {
     if (error instanceof CalendarApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to update event.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to update event." }, { status: 500 });
   }
 }
 
@@ -402,7 +400,6 @@ export async function DELETE(_req: Request, props: RouteContext) {
     if (error instanceof CalendarApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to delete event.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Failed to delete event." }, { status: 500 });
   }
 }

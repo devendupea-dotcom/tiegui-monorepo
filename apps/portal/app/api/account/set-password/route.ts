@@ -1,3 +1,4 @@
+import { changePassword } from "@/lib/password-reset";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -7,8 +8,8 @@ import { PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
 
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
-  const email = session?.user?.email?.trim().toLowerCase();
-  if (!email) {
+  const userId = session?.user?.id;
+  if (!userId || !session?.user?.mustChangePassword) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
@@ -25,10 +26,9 @@ export async function POST(req: Request) {
   }
 
   const passwordHash = await hashPassword(password);
-  await prisma.user.update({
-    where: { email },
-    data: { passwordHash, mustChangePassword: false },
-  });
-
+  const changed = await prisma.$transaction((tx) => changePassword(tx, userId, passwordHash));
+  if (!changed) {
+    return NextResponse.json({ ok: false, error: "Sign in again." }, { status: 403 });
+  }
   return NextResponse.json({ ok: true });
 }

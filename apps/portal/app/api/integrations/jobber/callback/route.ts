@@ -54,8 +54,8 @@ export async function GET(req: Request) {
         url.origin,
       ),
     );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "jobber-callback-failed";
+  } catch {
+    const message = "jobber-callback-failed";
     return NextResponse.redirect(
       new URL(
         `/app/settings/integrations?orgId=${encodeURIComponent(oauthState.orgId)}&error=${encodeURIComponent(message)}`,

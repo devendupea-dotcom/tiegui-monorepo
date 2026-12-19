@@ -43,9 +43,7 @@ export default async function EstimateSharePage(
     const message =
       error instanceof AppApiError
         ? error.message
-        : error instanceof Error
-          ? error.message
-          : "This estimate link is invalid, expired, or has been revoked.";
+        : "This estimate link is invalid, expired, or has been revoked.";
     return (
       <CustomerEstimateView
         token={params.token}

@@ -1,37 +1,37 @@
-import { SkeletonCard } from "./dashboard-ui";
-
-export default function AppHomeLoading() {
+export default function WorkspaceLoading() {
   return (
-    <div className="dashboard-shell">
-      <section className="card dashboard-header">
-        <div className="dashboard-header-copy">
-          <div className="skeleton skeleton-title" />
-          <div className="skeleton skeleton-subtitle" />
-        </div>
-        <div className="dashboard-actions">
-          <div className="skeleton skeleton-btn" />
-          <div className="skeleton skeleton-btn" />
-          <div className="skeleton skeleton-btn" />
-        </div>
-      </section>
-
-      <section className="dashboard-kpi-grid">
-        <SkeletonCard rows={1} compact />
-        <SkeletonCard rows={1} compact />
-        <SkeletonCard rows={1} compact />
-        <SkeletonCard rows={1} compact />
-      </section>
-
-      <section className="dashboard-main-grid">
-        <div className="dashboard-stack">
-          <SkeletonCard rows={5} />
-          <SkeletonCard rows={5} />
-        </div>
-        <div className="dashboard-stack">
-          <SkeletonCard rows={4} />
-          <SkeletonCard rows={3} />
-        </div>
-      </section>
+    <div className="workspace-loading" role="status" aria-live="polite">
+      <span className="workspace-sr-only">Loading your workspace…</span>
+      <div className="workspace-loading-head" aria-hidden="true">
+        <div className="skeleton workspace-loading-eyebrow" />
+        <div className="skeleton workspace-loading-title" />
+        <div className="skeleton workspace-loading-subtitle" />
+      </div>
+      <div className="workspace-loading-overview" aria-hidden="true">
+        {[0, 1, 2].map((index) => (
+          <div className="card" key={index}>
+            <div className="skeleton workspace-loading-label" />
+            <div className="skeleton workspace-loading-number" />
+            <div className="skeleton workspace-loading-label" />
+          </div>
+        ))}
+      </div>
+      <div className="workspace-loading-panels" aria-hidden="true">
+        {[0, 1].map((index) => (
+          <section className="card" key={index}>
+            <div className="skeleton workspace-loading-label" />
+            {[0, 1, 2].map((row) => (
+              <div className="workspace-loading-row" key={row}>
+                <div className="skeleton workspace-loading-avatar" />
+                <div>
+                  <div className="skeleton workspace-loading-label" />
+                  <div className="skeleton workspace-loading-detail" />
+                </div>
+              </div>
+            ))}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

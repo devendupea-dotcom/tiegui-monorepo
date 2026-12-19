@@ -1,37 +1,40 @@
 "use client";
 
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { replayOfflineOutbox } from "./app/_lib/offline-outbox";
 
-const REPLAY_INTERVAL_MS = 30_000;
+const OutboxOwner = createContext("");
 
-export default function OfflineSyncBootstrap() {
+export function useOutboxOwner() {
+  return useContext(OutboxOwner);
+}
+
+export default function OfflineSyncBootstrap({ userId, children }: { userId: string; children: React.ReactNode }) {
   useEffect(() => {
-    let disposed = false;
-
+    if (!userId) return;
+    let running = false;
+    const controller = new AbortController();
     async function runReplay() {
-      if (disposed) return;
-      await replayOfflineOutbox();
+      if (running || controller.signal.aborted || !navigator.onLine) return;
+      running = true;
+      try {
+        await replayOfflineOutbox(userId, controller.signal);
+      } catch {
+        // Restricted or temporarily unavailable storage must not break the page.
+      } finally {
+        running = false;
+      }
     }
 
     void runReplay();
-
-    const interval = window.setInterval(() => {
-      void runReplay();
-    }, REPLAY_INTERVAL_MS);
-
-    const onOnline = () => {
-      void runReplay();
-    };
-
-    window.addEventListener("online", onOnline);
-
+    const interval = window.setInterval(runReplay, 30_000);
+    window.addEventListener("online", runReplay);
     return () => {
-      disposed = true;
+      controller.abort();
       window.clearInterval(interval);
-      window.removeEventListener("online", onOnline);
+      window.removeEventListener("online", runReplay);
     };
-  }, []);
+  }, [userId]);
 
-  return null;
+  return <OutboxOwner.Provider value={userId}>{children}</OutboxOwner.Provider>;
 }

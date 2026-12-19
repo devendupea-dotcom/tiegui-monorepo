@@ -128,6 +128,14 @@ export function formatBuyerProjectTypeLabel(type: BuyerProjectType): string {
   return "Home Project";
 }
 
+export function nextBuyerProjectStage(
+  stage: BuyerProjectStage,
+): BuyerProjectStage | null {
+  return (
+    buyerProjectStageOrder[buyerProjectStageOrder.indexOf(stage) + 1] ?? null
+  );
+}
+
 export function buildBuyerProjectMilestones(currentStage: BuyerProjectStage): BuyerProjectMilestone[] {
   const currentIndex = Math.max(0, buyerProjectStageOrder.indexOf(currentStage));
   return buyerProjectStageOrder.map((key, index) => ({
