@@ -242,7 +242,10 @@
     box-shadow: none; line-height: 1; font-family: var(--polish-font);
   }
   :root .daily-workspace .portal-topbar-actions :is(.workspace-tool-trigger, .workspace-preferences-trigger):hover { background: var(--daily-soft); color: var(--daily-accent); }
+  .workspace-tool-trigger kbd[data-shortcut]::before { content: attr(data-shortcut); }
+  .daily-avatar[data-initials]::before { content: attr(data-initials); }
   :root .daily-workspace .workspace-tool-trigger kbd {
+    opacity: 1;
     color: var(--daily-muted); border: 1px solid var(--daily-rule); background: var(--daily-soft);
     border-radius: 5px; box-shadow: none; padding: 4px; font-size: 11px;
   }
@@ -292,7 +295,14 @@
     min-height: 57px;
     padding: calc(6px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(var(--daily-padding), env(safe-area-inset-left));
   }
-  :root .daily-workspace .daily-header .mobile-portal-bar { display: flex; align-items: center; }
+  :root .daily-workspace .daily-header .mobile-portal-bar { display: flex; align-items: center; gap: 6px; }
+  :root .daily-workspace .mobile-portal-bar .mobile-portal-menu-btn {
+    margin-left: -8px; background: none; border: 0; box-shadow: none; color: var(--daily-ink);
+  }
+  :root .daily-workspace .mobile-portal-bar .mobile-portal-menu-btn span { background: currentColor; }
+  :root .daily-workspace:has(.mobile-portal-bar .mobile-portal-menu-btn) .workspace-content {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
   :root .daily-workspace .mobile-portal-brand-link { display: inline-flex; max-width: 100%; align-items: center; }
   :root .daily-workspace .mobile-portal-brand-link .tiegui-brand-wordmark { display: block; }
   :root .daily-workspace .tiegui-brand-symbol { width: 30px; height: 30px; flex-basis: 30px; }
@@ -343,6 +353,9 @@
   }
   :root .daily-workspace .mobile-portal-drawer-card .app-nav-link,
   :root .daily-workspace .portal-profile :is(.portal-side-link,.btn.btn-logout) { min-height: 44px; }
+}
+@media screen and (max-width: 410px) {
+  :root .daily-workspace .daily-header .mobile-portal-menu-btn + .mobile-portal-brand-link .tiegui-brand-wordmark { display: none; }
 }
 @media screen and (max-width: 360px) {
   :root .daily-workspace .daily-header .tiegui-brand-wordmark { display: none; }

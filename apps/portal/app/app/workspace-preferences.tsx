@@ -36,7 +36,7 @@ export default function WorkspacePreferences({ accountId, initials }: { accountI
         aria-controls={`${id}-dialog`}
         onClick={openPreferences}
       >
-        {initials ? <span className="daily-avatar" aria-hidden="true">{initials}</span> : <>
+        {initials ? <span className="daily-avatar" data-initials={initials} aria-hidden="true" /> : <>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
           <path d="M4 7h5m4 0h7M4 17h9m4 0h3" />
           <circle cx="11" cy="7" r="2" />

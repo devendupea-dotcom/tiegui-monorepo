@@ -9,6 +9,7 @@ import { buildWorkspaceHref, isWorkspaceNavActive, workspaceNavigationContext } 
 import {
   isBuilderWorkspace,
   resolvePortalNavSections,
+  dailyNavigation,
   type PortalNavLinkId,
 } from "@/lib/portal-navigation";
 
@@ -120,18 +121,7 @@ export default function ClientPortalNav({
     internalUser, portalVertical, endeavorWorkspace, endeavorOrgId, orgId: context.orgId,
   });
 
-  // Regroup only links returned by the existing workspace visibility rules.
-  const links = sections.flatMap((section) => section.links);
-  const group = (ids: PortalNavLinkId[]) => ids.flatMap((id) => links.filter((link) => link.id === id));
-  const primarySections: typeof sections = endeavorWorkspace ? sections : [
-    { id: "command", labelKey: "commandSection", links: group(["today", "inbox", "calendar"]) },
-    { id: "workspace", labelKey: "workspaceSection", links: group(["builder", "jobs", "jobRecords", "customers"]) },
-    { id: "revenue", labelKey: "revenueSection", links: group(["estimates", "invoices"]) },
-  ];
-  const primary = new Set(primarySections.flatMap((section) => section.links));
-  const moreSections = sections.map((section) => ({
-    ...section, links: section.links.filter((link) => !primary.has(link)),
-  })).filter((section) => section.links.length);
+  const { primarySections, moreSections } = dailyNavigation(sections, endeavorWorkspace);
   const moreActive = moreSections.some((section) =>
     section.links.some(
       (link) => isWorkspaceNavActive(link.href, pathname),

@@ -4,7 +4,7 @@ import WorkspaceBrandLink from "./_components/workspace-brand-link";
 import type { EndeavorPortalBrand } from "@/lib/endeavor-portal";
 import Link from "next/link";
 import type { CalendarAccessRole } from "@prisma/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
 import MobileActionBar from "./mobile-action-bar";
@@ -12,6 +12,17 @@ import ClientPortalNav from "./client-portal-nav";
 import LocaleToggle from "./locale-toggle";
 import LogoutButton from "./logout-button";
 import WorkspaceLink from "./_components/workspace-link";
+
+// The installed app already owns a persistent native tab bar. This is a
+// presentation hint only, never a permission or authentication signal.
+function hasNativeTabs() {
+  const host = window as Window & { ReactNativeWebView?: { postMessage?: unknown } };
+  return typeof host.ReactNativeWebView?.postMessage === "function";
+}
+function observeNativeTabs(refresh: () => void) {
+  window.addEventListener("pageshow", refresh);
+  return () => window.removeEventListener("pageshow", refresh);
+}
 
 type MobilePortalMenuProps = {
   calendarAccessRole: CalendarAccessRole;
@@ -38,6 +49,7 @@ export default function MobilePortalMenu({
 }: MobilePortalMenuProps) {
   const t = useTranslations("portalLayout");
   const locale = useLocale();
+  const nativeTabs = useSyncExternalStore(observeNativeTabs, hasNativeTabs, () => false);
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -80,7 +92,7 @@ export default function MobilePortalMenu({
   return (
     <>
       <header className="mobile-portal-bar">
-        {endeavorBrand && <button
+        {(endeavorBrand || nativeTabs) && <button
           type="button"
           className="mobile-portal-menu-btn"
           aria-label={t("openNavigation")}
@@ -98,7 +110,7 @@ export default function MobilePortalMenu({
         <WorkspaceBrandLink compact defaultOrgId={defaultOrgId} staffBrand={endeavorBrand} preview={previewBrand} title={brandTitle} />
         {endeavorBrand && <LocaleToggle fullNames />}
       </header>
-      {!endeavorBrand && (
+      {!endeavorBrand && !nativeTabs && (
         <MobileActionBar
           defaultOrgId={defaultOrgId}
           internalUser={internalUser}

@@ -181,3 +181,24 @@ export function resolvePortalNavSections(input: {
     }))
     .filter((section) => section.links.length > 0);
 }
+
+/** Both layouts use the same filtered records, including custom builder labels. */
+export function dailyNavigation(sections: PortalNavSection[], endeavorWorkspace = false) {
+  // Regroup only links returned by the existing workspace visibility rules.
+  const links = sections.flatMap((section) => section.links);
+  const group = (ids: PortalNavLinkId[]) => ids.flatMap((id) => links.filter((link) => link.id === id));
+  const primarySections: PortalNavSection[] = endeavorWorkspace ? sections : [
+    { id: "command", labelKey: "commandSection", links: group(["today", "inbox", "calendar"]) },
+    { id: "workspace", labelKey: "workspaceSection", links: group(["builder", "jobs", "jobRecords", "customers"]) },
+    { id: "revenue", labelKey: "revenueSection", links: group(["estimates", "invoices"]) },
+  ];
+  const primary = new Set(primarySections.flatMap((section) => section.links));
+  const moreSections = sections.map((section) => ({
+    ...section, links: section.links.filter((link) => !primary.has(link)),
+  })).filter((section) => section.links.length);
+  return {
+    primarySections,
+    moreSections,
+    mobileTabs: endeavorWorkspace ? [] : group(["today", "inbox", "calendar", "jobs"]),
+  };
+}

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { navIcons } from "./client-portal-nav";
-import { isBuilderWorkspace, resolvePortalNavSections } from "@/lib/portal-navigation";
+import { dailyNavigation, isBuilderWorkspace, resolvePortalNavSections } from "@/lib/portal-navigation";
 import { buildWorkspaceHref, isWorkspaceNavActive, workspaceNavigationContext } from "@/lib/workspace-tools";
 
 function isEditingText(element: Element | null): boolean {
@@ -91,9 +91,8 @@ export default function MobileActionBar({
   const pathname = usePathname();
   const context = workspaceNavigationContext(useSearchParams(), defaultOrgId);
   const builder = isBuilderWorkspace({ internalUser, portalVertical });
-  const links = resolvePortalNavSections({ internalUser, portalVertical, orgId: context.orgId })
-    .flatMap((section) => section.links);
-  const tabs = ["today", "inbox", "calendar", "jobs"].flatMap((id) => links.filter((link) => link.id === id));
+  const sections = resolvePortalNavSections({ internalUser, portalVertical, orgId: context.orgId });
+  const { mobileTabs: tabs } = dailyNavigation(sections);
   const inMore = !tabs.some((link) => isWorkspaceNavActive(link.href, pathname));
 
   return (

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useTheme, type Theme } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView, type WebViewNavigation, type WebViewProps } from "react-native-webview";
 import { openMapLink, resolveMapLink } from "../map-link";
@@ -171,6 +173,9 @@ export default function PortalWebViewScreen({ route }: ScreenProps) {
 }
 
 function PortalPage({ url }: { url: string }) {
+  const theme = useTheme();
+  const onAccent = theme.dark ? "#10231d" : "#ffffff";
+  const styles = useMemo(() => makeStyles(theme, onAccent), [theme, onAccent]);
   const webViewRef = useRef<WebView<WebViewProps>>(null);
   const pendingBridgeRequestsRef = useRef<Map<string, PendingBridgeRequest>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
@@ -437,11 +442,16 @@ function PortalPage({ url }: { url: string }) {
       <View style={styles.container}>
         {errorMessage ? (
           <View style={styles.errorState}>
-            <Text style={styles.errorTitle}>Connection issue</Text>
+            <Ionicons name="cloud-offline-outline" size={36} color={theme.colors.primary} />
+            <Text style={styles.errorTitle} accessibilityRole="header">Connection issue</Text>
             <Text style={styles.errorBody}>
               {errorMessage} Check your connection and try again.
             </Text>
-            <Pressable style={styles.retryButton} onPress={retry}>
+            <Pressable
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+              onPress={retry}
+            >
               <Text style={styles.retryLabel}>Retry</Text>
             </Pressable>
           </View>
@@ -450,6 +460,8 @@ function PortalPage({ url }: { url: string }) {
             key={`${url}-${refreshNonce}`}
             ref={webViewRef}
             source={{ uri: url }}
+            style={styles.container}
+            containerStyle={styles.container}
             sharedCookiesEnabled
             thirdPartyCookiesEnabled={false}
             allowFileAccess={false}
@@ -486,26 +498,33 @@ function PortalPage({ url }: { url: string }) {
 
         {isLoading && !errorMessage ? (
           <View pointerEvents="none" style={styles.loadingOverlay}>
-            <ActivityIndicator size="large" color="#c7a54b" />
-            <Text style={styles.loadingLabel}>Loading…</Text>
+            <View style={styles.loadingStatus} accessibilityLiveRegion="polite">
+              <ActivityIndicator size="small" color={theme.colors.primary} />
+              <Text style={styles.loadingLabel}>Loading…</Text>
+            </View>
           </View>
         ) : null}
 
         {activeJobId && !errorMessage ? (
           <View pointerEvents="box-none" style={styles.photoOverlayContainer}>
             {uploadNotice ? (
-              <View style={styles.photoNotice}>
+              <View style={styles.photoNotice} accessibilityLiveRegion="polite">
                 <Text style={styles.photoNoticeText}>{uploadNotice}</Text>
               </View>
             ) : null}
             <Pressable
-              style={[styles.addPhotoButton, isUploadingPhoto ? styles.addPhotoButtonDisabled : null]}
+              style={({ pressed }) => [styles.addPhotoButton, (pressed || isUploadingPhoto) && styles.pressed]}
               onPress={showAddPhotoActions}
               disabled={isUploadingPhoto}
               accessibilityRole="button"
+              accessibilityState={{ disabled: isUploadingPhoto, busy: isUploadingPhoto }}
               accessibilityLabel={isUploadingPhoto ? "Uploading photo" : "Add photos"}
             >
-              {isUploadingPhoto ? <ActivityIndicator size="small" color="#151515" /> : null}
+              {isUploadingPhoto ? (
+                <ActivityIndicator size="small" color={onAccent} />
+              ) : (
+                <Ionicons name="camera-outline" size={20} color={onAccent} />
+              )}
               <Text style={styles.addPhotoButtonLabel}>
                 {isUploadingPhoto ? "Uploading…" : "Add Photos"}
               </Text>
@@ -517,107 +536,120 @@ function PortalPage({ url }: { url: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#0f1726",
-  },
-  container: {
-    flex: 1,
-    backgroundColor: "#0b111d",
-  },
-  loadingOverlay: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    backgroundColor: "rgba(8, 15, 26, 0.3)",
-  },
-  loadingLabel: {
-    color: "#eef2f9",
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  errorState: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 12,
-    backgroundColor: "#0b111d",
-  },
-  errorTitle: {
-    color: "#f8fbff",
-    fontSize: 20,
-    fontWeight: "700",
-  },
-  errorBody: {
-    color: "#a8b5c9",
-    textAlign: "center",
-    lineHeight: 22,
-  },
-  retryButton: {
-    minHeight: 44,
-    minWidth: 120,
-    borderRadius: 12,
-    backgroundColor: "#c7a54b",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 18,
-    marginTop: 4,
-  },
-  retryLabel: {
-    color: "#151515",
-    fontWeight: "700",
-    fontSize: 15,
-  },
-  photoOverlayContainer: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: "flex-end",
-    alignItems: "flex-end",
-    paddingRight: 14,
-    paddingBottom: 84,
-    gap: 8,
-  },
-  addPhotoButton: {
-    minHeight: 48,
-    minWidth: 144,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#c7a54b",
-    borderWidth: 1,
-    borderColor: "rgba(199, 165, 75, 0.85)",
-    shadowColor: "#000",
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  addPhotoButtonDisabled: {
-    opacity: 0.82,
-  },
-  addPhotoButtonLabel: {
-    color: "#151515",
-    fontWeight: "700",
-    fontSize: 14,
-  },
-  photoNotice: {
-    maxWidth: 260,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: "rgba(15, 23, 38, 0.92)",
-    borderWidth: 1,
-    borderColor: "rgba(231, 239, 255, 0.22)",
-  },
-  photoNoticeText: {
-    color: "#eaf0fa",
-    fontSize: 12,
-    lineHeight: 16,
-  },
-});
+function makeStyles({ dark, colors }: Theme, onAccent: string) {
+  return StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    loadingOverlay: {
+      ...StyleSheet.absoluteFill,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: dark ? "rgba(23, 32, 30, 0.38)" : "rgba(245, 248, 246, 0.48)",
+    },
+    loadingStatus: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    loadingLabel: {
+      color: colors.text,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    errorState: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 24,
+      gap: 12,
+      backgroundColor: colors.background,
+    },
+    errorTitle: {
+      color: colors.text,
+      fontSize: 22,
+      letterSpacing: -0.5,
+      fontWeight: "700",
+    },
+    errorBody: {
+      color: dark ? "#adbbb4" : "#5e6e67",
+      maxWidth: 320,
+      textAlign: "center",
+      lineHeight: 22,
+    },
+    retryButton: {
+      minHeight: 44,
+      minWidth: 120,
+      borderRadius: 9,
+      backgroundColor: colors.primary,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 18,
+      marginTop: 4,
+    },
+    retryLabel: {
+      color: onAccent,
+      fontWeight: "700",
+      fontSize: 15,
+    },
+    photoOverlayContainer: {
+      ...StyleSheet.absoluteFill,
+      justifyContent: "flex-end",
+      alignItems: "flex-end",
+      // The native tab navigator already reserves space for its bar and bottom inset.
+      paddingHorizontal: 16,
+      paddingBottom: 16,
+      gap: 8,
+    },
+    addPhotoButton: {
+      minHeight: 48,
+      minWidth: 132,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      backgroundColor: colors.primary,
+      shadowColor: "#10231d",
+      shadowOpacity: 0.16,
+      shadowRadius: 6,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 3,
+    },
+    pressed: {
+      opacity: 0.82,
+    },
+    addPhotoButtonLabel: {
+      color: onAccent,
+      fontWeight: "600",
+      fontSize: 14,
+    },
+    photoNotice: {
+      maxWidth: 260,
+      borderRadius: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    photoNoticeText: {
+      color: colors.text,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+  });
+}

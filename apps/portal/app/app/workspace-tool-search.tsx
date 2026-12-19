@@ -125,6 +125,7 @@ export default function WorkspaceToolSearch(props: Props) {
         type="button"
         className="workspace-tool-trigger"
         aria-label={copy.search}
+        aria-keyshortcuts="Control+k Meta+k"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={`${id}-dialog`}
@@ -148,7 +149,7 @@ export default function WorkspaceToolSearch(props: Props) {
         </svg>
         <span className="workspace-toolbar-label-full">{copy.search}</span>
         <span className="workspace-toolbar-label-short">{copy.searchShort}</span>
-        <kbd>⌘ / Ctrl K</kbd>
+        <kbd aria-hidden="true" data-shortcut="⌘ / Ctrl K" />
       </button>
       <dialog
         ref={dialogRef}
