@@ -1,6 +1,8 @@
 import { Prisma, type LeadSourceChannel } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { getClientIpFromHeaders } from "@/lib/auth-rate-limit";
+import { hasLeadSeedSignal } from "@/lib/lead-seed-review";
+import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import { createBuyerProjectForWebsiteLead } from "@/lib/buyer-projects";
 import { decryptIntegrationToken } from "@/lib/integrations/crypto";
 import { prisma } from "@/lib/prisma";
@@ -605,6 +607,15 @@ export async function POST(req: Request) {
       payload: payload.value,
       publicBaseUrl: getPublicBaseUrl(req),
     });
+
+    // Both receipt replays and matched submissions return 200.
+    if (result.status === 201 && !hasLeadSeedSignal({
+      contactName: payload.value.name,
+      businessType: payload.value.reason,
+      notes: payload.value.message,
+    })) {
+      scheduleWorkspacePush({ orgId: source.orgId, kind: "lead", eventId: result.leadId });
+    }
 
     return NextResponse.json(
       {

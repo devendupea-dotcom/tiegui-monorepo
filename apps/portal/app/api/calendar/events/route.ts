@@ -1,6 +1,7 @@
 import { addMinutes } from "date-fns";
 import { fromZonedTime } from "date-fns-tz";
 import { NextResponse } from "next/server";
+import { scheduleBookingPush } from "@/lib/workspace-booking-push";
 import type { CalendarEventStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -344,6 +345,8 @@ export async function POST(req: Request) {
         jobId: linkedJobId ?? nextEvent.jobId,
       };
     });
+
+    scheduleBookingPush({ orgId, event: created, actorUserId: actor.id });
 
     if (created.provider === "LOCAL" && created.assignedToUserId) {
       void enqueueGoogleSyncJob({

@@ -49,6 +49,17 @@ export const authOptions: NextAuthOptions = {
       },
     }),
   ],
+  events: {
+    async signOut({ token }) {
+      if (!token?.loginId || !process.env.WEB_PUSH_VAPID_KEYS) return;
+      try {
+        const { endPushLogin } = await import("./push-store");
+        await endPushLogin(token.loginId);
+      } catch {
+        console.warn("Push cleanup unavailable during sign-out.");
+      }
+    },
+  },
   callbacks: {
     async jwt({ token, user }) {
       if (user) {

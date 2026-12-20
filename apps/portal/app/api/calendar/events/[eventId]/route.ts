@@ -1,5 +1,6 @@
 import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
+import { scheduleBookingPush } from "@/lib/workspace-booking-push";
 import type { CalendarEventStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -304,6 +305,8 @@ export async function PATCH(req: Request, props: RouteContext) {
         jobId: linkedJobId ?? nextEvent.jobId,
       };
     });
+
+    scheduleBookingPush({ orgId: existing.orgId, event: updated, previous: existing, actorUserId: actor.id });
 
     if (reassigned && existing.googleEventId && existing.googleCalendarId) {
       void enqueueGoogleSyncJob({

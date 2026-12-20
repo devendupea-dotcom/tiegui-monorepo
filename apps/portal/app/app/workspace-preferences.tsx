@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
 import ThemeToggle from "./theme-toggle";
 import AccentPicker from "./accent-picker";
+import PushPreferences from "./push-preferences";
 
 export default function WorkspacePreferences({ accountId }: { accountId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -14,6 +15,34 @@ export default function WorkspacePreferences({ accountId }: { accountId?: string
   const id = useId();
   const spanish = useLocale().startsWith("es");
   const title = spanish ? "Preferencias" : "Preferences";
+
+  // Keep an existing opt-in tied to the live session and selected language.
+  // This never asks permission or subscribes an unregistered browser.
+  useEffect(() => {
+    if (!accountId || !("Notification" in window) || !("serviceWorker" in navigator)) return;
+    let lastRefresh = 0;
+    const controller = new AbortController();
+    async function refresh() {
+      if (document.hidden || Date.now() - lastRefresh < 3600000 || Notification.permission !== "granted") return;
+      lastRefresh = Date.now();
+      try {
+        const registration = await navigator.serviceWorker.getRegistration("/");
+        const subscription = await registration?.pushManager?.getSubscription();
+        if (!subscription || controller.signal.aborted) return;
+        await fetch("/api/push", {
+          method: "POST", cache: "no-store", redirect: "error", signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "refresh", subscription: subscription.toJSON(), locale: spanish ? "es" : "en" }),
+        });
+      } catch { /* Offline or restricted browsers keep the original expiry. */ }
+    }
+    void refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [accountId, spanish]);
 
   function openPreferences() {
     const panel = dialog.current;
@@ -74,6 +103,7 @@ export default function WorkspacePreferences({ accountId }: { accountId?: string
           <p>{spanish ? "Apariencia" : "Appearance"}</p>
           <ThemeToggle accountId={accountId} />
           {accountId && <AccentPicker key={accountId} accountId={accountId} />}
+          {open && accountId && <PushPreferences key={accountId + "-push"} />}
         </div>
       </dialog>
     </div>

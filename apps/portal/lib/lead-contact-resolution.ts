@@ -124,6 +124,7 @@ export async function ensureLeadAndContactForInboundPhone(
     });
 
     return {
+      createdLead: true,
       leadId: createdLead.id,
       contactId: customer.id,
     };

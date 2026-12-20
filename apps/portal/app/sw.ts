@@ -2,6 +2,7 @@
 /// <reference types="@serwist/next/typings" />
 
 import { Serwist } from "serwist";
+import { openWebPush, showWebPush } from "../lib/web-push-display";
 import { isPublicBuildAsset, purgeLegacyPortalCaches } from "../lib/service-worker-cache-policy";
 
 declare global {
@@ -14,6 +15,15 @@ declare const self: ServiceWorkerGlobalScope;
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(purgeLegacyPortalCaches(self.caches));
+});
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(showWebPush(self.registration, event.data));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(openWebPush(self.clients, self.location.origin, event.notification.data));
 });
 
 const serwist = new Serwist({

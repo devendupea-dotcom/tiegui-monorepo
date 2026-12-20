@@ -1,4 +1,5 @@
 import { resolveBusinessQuestion } from "@/lib/conversational-sms-business-answer";
+import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import { addDays, addMinutes } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
 import { Prisma } from "@prisma/client";
@@ -385,6 +386,8 @@ async function bookFromSelectedOption(input: {
 
     return nextEvent;
   });
+
+  scheduleWorkspacePush({ orgId: input.organization.id, kind: "booking", eventId: `hold:${hold.id}` });
 
   if (event.assignedToUserId) {
     void enqueueGoogleSyncJob({

@@ -1,6 +1,7 @@
 import { routeDemoInbound } from "@/lib/sms-demo/router";
 import { Prisma } from "@prisma/client";
 import { findBlockedCallerByPhone } from "@/lib/blocked-callers";
+import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import { handleConversationalSmsInbound } from "@/lib/conversational-sms";
 import { recordOutboundSmsCommunicationEvent } from "@/lib/communication-events";
 import {
@@ -373,7 +374,7 @@ async function handleBusinessInbound(req: Request) {
         smsCostEstimateCents: { increment: smsCostEstimateCents },
       },
     });
-    return inboundLead;
+    return { ...inboundLead, messageId: message.id };
   });
 
   if (!lead) return twimlOk();
@@ -430,6 +431,11 @@ async function handleBusinessInbound(req: Request) {
     }
 
     return twimlMessage(complianceReply);
+  }
+
+  // An inbound text can also create its lead. Alert once, for the message.
+  if (messageSid && twilioConfig.status !== "PAUSED" && lead.status !== "DNC") {
+    scheduleWorkspacePush({ orgId: organization.id, kind: "message", eventId: lead.messageId });
   }
 
   if (

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { normalizeE164 } from "@/lib/phone";
+import { hasLeadSeedSignal } from "@/lib/lead-seed-review";
+import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import { reserveNextEstimateNumber } from "@/lib/estimates-store";
 import {
   claimClientMutationReceipt,
@@ -355,7 +357,10 @@ export async function POST(req: Request) {
       },
     );
 
-    if (!created.replayed && !linkedLeadId)
+    if (!created.replayed && !linkedLeadId) {
+      if (!hasLeadSeedSignal({ contactName: customerName, businessType: data.project_type, notes: leadSummary })) {
+        scheduleWorkspacePush({ orgId, kind: "lead", eventId: created.lead.id, actorUserId: actor.id });
+      }
       await trackPortalEvent("Lead Created", {
         orgId,
         actorId: actor.id,
@@ -367,6 +372,7 @@ export async function POST(req: Request) {
           message: error instanceof Error ? error.name : "unknown",
         });
       });
+    }
 
     return NextResponse.json({
       ok: true,

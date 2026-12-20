@@ -1,6 +1,7 @@
 import { addMinutes } from "date-fns";
 import type { EventType } from "@prisma/client";
 import { activeBookingEventStatuses } from "@/lib/booking-read-model";
+import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import {
   DEFAULT_CALENDAR_TIMEZONE,
   ensureTimeZone,
@@ -15,7 +16,7 @@ import {
   getDispatchNotificationSchedule,
   type DispatchPersistedJobEvent,
 } from "@/lib/dispatch-notification-core";
-import { dispatchStatusFromDb, type DispatchStatusValue } from "@/lib/dispatch";
+import { dispatchStatusFromDb } from "@/lib/dispatch";
 import {
   buildOwnerBookingNotificationSms,
   buildOwnerNotificationEmail,
@@ -298,7 +299,7 @@ export async function maybeSendOrgDispatchNotifications(input: {
     }),
   ]);
 
-  if (!context?.alertChannels.hasAnyChannel || !job) {
+  if (!job) {
     return;
   }
 
@@ -316,6 +317,16 @@ export async function maybeSendOrgDispatchNotifications(input: {
   if (!schedule.scheduledDate || !schedule.scheduledStartTime) {
     return;
   }
+
+  // A dispatch change has its own persisted event, including each reschedule.
+  // Push subscriptions are independent of the owner's email and SMS settings.
+  scheduleWorkspacePush({
+    orgId: input.orgId,
+    kind: "booking",
+    eventId: `dispatch:${candidate.sourceEventId}`,
+    actorUserId: input.actorUserId,
+  });
+  if (!context?.alertChannels.hasAnyChannel) return;
 
   const startAt = toUtcFromLocalDateTime({
     date: schedule.scheduledDate,

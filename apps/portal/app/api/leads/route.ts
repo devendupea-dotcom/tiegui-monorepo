@@ -1,5 +1,8 @@
 import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
+import { hasLeadSeedSignal } from "@/lib/lead-seed-review";
+import { scheduleBookingPush } from "@/lib/workspace-booking-push";
+import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import type { CalendarEventStatus, EventType, LeadSourceChannel, LeadSourceType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normalizeE164 } from "@/lib/phone";
@@ -455,6 +458,11 @@ export async function POST(req: Request) {
         event,
       };
     });
+
+    if (!hasLeadSeedSignal({ contactName: name, sourceDetail, notes: note })) {
+      scheduleWorkspacePush({ orgId, kind: "lead", eventId: created.lead.id, actorUserId: actor.id });
+      if (created.event) scheduleBookingPush({ orgId, event: created.event, actorUserId: actor.id });
+    }
 
     if (created.event?.assignedToUserId) {
       void enqueueGoogleSyncJob({

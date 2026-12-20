@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import * as notes from "../lib/field-notes.ts";
+import { hasLeadSeedSignal } from "../lib/lead-seed-review.ts";
 
 const source = ts.transpileModule(
   readFileSync(
@@ -26,6 +27,7 @@ function harness({
   customerMatches = [],
 } = {}) {
   const writes = [],
+    pushes = [],
     customerLookup = [],
     receipts = new Map();
   let transaction = false;
@@ -113,6 +115,11 @@ function harness({
   };
   const common = {
     ...notes,
+    hasLeadSeedSignal,
+    scheduleWorkspacePush: (input) => {
+      assert.equal(transaction, false);
+      pushes.push({ ...input });
+    },
     prisma: db,
     AppApiError,
     NextResponse: { json: (body, init) => Response.json(body, init) },
@@ -157,6 +164,7 @@ function harness({
   });
   return {
     writes,
+    pushes,
     receipts,
     customerLookup,
     async save({
@@ -244,6 +252,9 @@ test("retrying the same save returns the original result without another custome
   assert.deepEqual(second, first);
   assert.equal(h.writes.length, count);
   assert.ok(h.receipts.has("field-notes:actor-1:scan-1"));
+  assert.deepEqual(h.pushes, [
+    { orgId: "org-1", kind: "lead", eventId: "lead-1", actorUserId: "actor-1" },
+  ]);
   assert.deepEqual(h.customerLookup, ["lock", "match"]);
 });
 test("shared workspace phone is rejected without touching either customer or creating anything", async () => {
@@ -271,7 +282,9 @@ test("internal estimate redirects preserve organization context", async () => {
   );
 });
 test("estimate errors do not report success, while analytics failures do not invalidate a committed save", async () => {
-  assert.equal((await harness({ failEstimate: true }).save()).status, 500);
+  const failed = harness({ failEstimate: true });
+  assert.equal((await failed.save()).status, 500);
+  assert.deepEqual(failed.pushes, []);
   assert.equal((await harness({ analyticsFailure: true }).save()).status, 200);
 });
 test("quote parsing retains all digits and cents and rejects ambiguous amounts", () => {
@@ -303,6 +316,7 @@ test("a scan from a profile attaches notes and an estimate without creating a se
   assert.equal((await h.save({ linkedLeadId: "linked" })).status, 200);
   assert.equal(h.writes.length, count);
   assert.ok(!h.writes.some((x) => ["lead", "customer"].includes(x.type)));
+  assert.deepEqual(h.pushes, []);
   assert.equal(h.writes.find((x) => x.type === "note").data.leadId, "linked");
   assert.equal(
     h.writes.find((x) => x.type === "estimate").data.leadId,

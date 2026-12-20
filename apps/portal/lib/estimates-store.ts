@@ -1,4 +1,5 @@
 import "server-only";
+import { scheduleWorkspacePush } from "@/lib/workspace-push";
 
 import {
   Prisma,
@@ -1468,6 +1469,12 @@ export async function convertEstimate(input: {
   }, input.visit ? { timeout: 15_000 } : undefined);
 
   if (input.visit && result.visitResult?.created) {
+    scheduleWorkspacePush({
+      orgId: input.orgId,
+      kind: "booking",
+      eventId: `event:${result.visitResult.eventId}`,
+      actorUserId: input.actorId,
+    });
     await enqueueGoogleSyncJob({
       orgId: input.orgId,
       userId: input.visit.workerId,
