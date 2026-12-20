@@ -225,6 +225,13 @@ export default async function WorkerOpsDashboard({ scope, viewer, mobile }: Work
       orgName={scope.orgName}
       locale={locale}
       dateLabel={formatDateTimeForDisplay(now, { weekday: "long", month: "long", day: "numeric" }, { locale, timeZone: DEFAULT_CALENDAR_TIMEZONE })}
+      workspace={{
+        orgId: scope.orgId, portalVertical: scope.portalVertical, internalUser: scope.internalUser,
+        endeavor: isEndeavorPortal(scope.orgId), role: viewer.calendarAccessRole,
+        allowWorkerLeadCreate: scope.allowWorkerLeadCreate,
+      }}
+      mobile={mobile}
+      workQueueHref={mobile && !isEndeavorPortal(scope.orgId) ? href("/app/today?view=queue") : undefined}
       createOrgId={canCreate ? scope.orgId : undefined}
       labels={{
         title: t("appNav.today"), attention: t("dashboard.focus.attention"),

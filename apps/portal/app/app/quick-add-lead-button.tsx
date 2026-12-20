@@ -6,7 +6,7 @@ import { buildWorkspaceHref } from "@/lib/workspace-tools";
 
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { CalendarAccessRole } from "@prisma/client";
 import {
   DEFAULT_CALENDAR_TIMEZONE,
@@ -125,7 +125,6 @@ export default function QuickAddLeadButton({
   className,
 }: QuickAddLeadButtonProps) {
   const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const [open, setOpen] = useState(false);
@@ -143,6 +142,7 @@ export default function QuickAddLeadButton({
     const dialog = dialogRef.current;
     if (!open || !dialog) return;
     const explicitTrigger = returnFocusRef.current;
+    const fallbackTrigger = triggerRef.current;
     const previous = document.activeElement;
     const returnFocus = explicitTrigger || (previous instanceof HTMLElement && previous !== document.body
       ? previous : null);
@@ -152,7 +152,7 @@ export default function QuickAddLeadButton({
     return () => {
       document.body.style.overflow = previousOverflow;
       if (dialog.open) dialog.close();
-      const candidate = [returnFocus, triggerRef.current, document.querySelector<HTMLElement>("[data-mobile-quick-add]"), document.getElementById("workspace-content")]
+      const candidate = [returnFocus, fallbackTrigger, document.querySelector<HTMLElement>("[data-mobile-quick-add]"), document.getElementById("workspace-content")]
         .find((element) => element?.isConnected && element.getClientRects().length);
       candidate?.focus({ preventScroll: true });
       returnFocusRef.current = null;
@@ -226,15 +226,12 @@ export default function QuickAddLeadButton({
     (canInvoice || selectedRole === "WORKER");
 
   function clearQuickAddParams() {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("quickAdd");
-    params.delete("quickStart");
-    params.delete("quickDuration");
-    params.delete("quickWorkerId");
-    const nextQuery = params.toString();
-    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
-      scroll: false,
-    });
+    // These parameters only seed the dialog. A route fetch on close can race the next tap.
+    const url = new URL(window.location.href);
+    for (const key of ["quickAdd", "quickStart", "quickDuration", "quickWorkerId"]) {
+      url.searchParams.delete(key);
+    }
+    window.history.replaceState(null, "", url);
   }
 
   function primeFromQuery() {

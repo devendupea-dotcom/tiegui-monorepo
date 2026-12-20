@@ -1,6 +1,6 @@
 import { selectWorkdayFocus } from "@/lib/workday-focus";
 import { loadTodayAttention } from "@/lib/today-attention";
-import type { Prisma } from "@prisma/client";
+import type { CalendarAccessRole, Prisma } from "@prisma/client";
 import {
   ensureTimeZone,
   getUtcRangeForDate,
@@ -13,13 +13,16 @@ import { formatCurrency, formatInvoiceNumber } from "@/lib/invoices";
 import { prisma } from "@/lib/prisma";
 import type { AppScope } from "./_lib/portal-scope";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
+import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import OwnerTodayView from "./owner-today-view";
 
 export default async function OwnerCommandCenter({
   scope,
+  viewerRole,
   mobile,
 }: {
   scope: AppScope;
+  viewerRole: CalendarAccessRole;
   mobile: boolean;
 }) {
   const [t, locale, config] = await Promise.all([
@@ -153,7 +156,11 @@ export default async function OwnerCommandCenter({
     <OwnerTodayView
       workQueueHref={mobile && !scope.internalUser ? href("/app/today?view=queue") : undefined}
       orgName={scope.orgName}
-      orgId={scope.orgId}
+      workspace={{
+        orgId: scope.orgId, portalVertical: scope.portalVertical, internalUser: scope.internalUser,
+        endeavor: isEndeavorPortal(scope.orgId), role: viewerRole,
+      }}
+      mobile={mobile}
       locale={locale}
       prioritizeVisit={chosen === "visit"}
       pipeline={{ label: t("jobs.queueTitle"), href: href("/app/jobs") }}
@@ -174,15 +181,9 @@ export default async function OwnerCommandCenter({
         }),
         inbox: label("dashboard.focus.inbox"),
         calendar: label("dashboard.focus.calendar"),
-        invoices: label("dashboard.focus.invoices"),
-        addJob: label("dashboard.focus.addJob"),
         emptyAttention: label("dashboard.focus.emptyAttention"),
         emptySchedule: label("dashboard.focus.emptySchedule"),
         paymentAction: label("dashboard.focus.paymentAction"),
-        quickActions: label("dashboard.focus.quickActions"),
-        newEstimate: label("dashboard.focus.newEstimate"),
-        scanNotes: label("dashboard.focus.scanNotes"),
-        scanNotesHint: label("dashboard.focus.scanNotesHint"),
         countShown: t("dashboard.focus.countShown", {
           shown: leads.length,
           count: attentionCount,
@@ -202,9 +203,6 @@ export default async function OwnerCommandCenter({
         inbox: href("/app/inbox"),
         calendar: href("/app/calendar"),
         invoices: href("/app/invoices"),
-        addJob: href("/app/calendar?quickAction=schedule"),
-        newEstimate: href("/app/estimates?create=1"),
-        fieldNotes: href("/app/field-notes"),
       }}
       leads={leads.map((lead) => ({
         id: lead.id,

@@ -1,8 +1,10 @@
+import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { followUpsThroughToday, newUncontactedLeads } from "./lead-queues";
-import { normalizeEnvValue } from "@/lib/env";
+import { endeavorPortalOrgId } from "@/lib/endeavor-portal";
 import { requireInternalUser } from "@/lib/session";
+import TodayActions from "../app/today-actions";
 import styles from "./hq.module.css";
 
 export const dynamic = "force-dynamic";
@@ -18,10 +20,10 @@ function title(row: { contactName: string | null; businessName: string | null })
   return row.contactName || row.businessName || "Unnamed lead";
 }
 
-export default async function HqDashboardPage() {
+export default async function HqDashboardPage({ searchParams }: { searchParams: Promise<{ mobile?: string }> }) {
   await requireInternalUser("/hq");
   const now = new Date();
-  const endeavorId = normalizeEnvValue(process.env.ENDEAVOR_ORG_ID);
+  const endeavorId = endeavorPortalOrgId();
   const followUp = followUpsThroughToday(now);
   const fresh = newUncontactedLeads;
   const [dueCount, newCount, dueLeads, newLeads, companies] = await Promise.all([
@@ -38,12 +40,11 @@ export default async function HqDashboardPage() {
 
   return (
     <>
-      <section className={styles.hero} data-workspace-no-fade>
-        <div>
-          <p className={styles.eyebrow}>Your TieGui workspace</p>
-          <h1>Today in HQ</h1>
-          <p>Follow up with customers or open a company workspace.</p>
-        </div>
+      {companies.length > 0 ? (
+        <TodayActions companies={shortcuts.map(company => ({ ...company, endeavor: company.id === endeavorId }))}
+          mobile={(await searchParams).mobile === "1"} />
+      ) : <h1>Today in HQ</h1>}
+      <section className={styles.homeQueues} data-workspace-no-fade>
         <div className={styles.actions}>
           <a href="/hq/inbox?due=through_today" className={`${styles.action} ${styles.primary}`}>Follow-ups due · {dueCount}</a>
           <a href="/hq/inbox?status=NEW&contacted=no" className={styles.action}>New leads · {newCount}</a>
@@ -62,7 +63,7 @@ export default async function HqDashboardPage() {
       <section className={styles.panel} data-workspace-no-fade>
         <div className={styles.sectionHead}>
           <div><h2>Companies</h2><p className={styles.meta}>Jump back into a workspace.</p></div>
-          <a className={styles.action} href="/hq/businesses">All companies · {companies.length}</a>
+          <Link className={styles.action} href="/hq/businesses" prefetch={false}>All companies · {companies.length}</Link>
         </div>
         <div className={styles.summaryList}>
           {shortcuts.map(company => {

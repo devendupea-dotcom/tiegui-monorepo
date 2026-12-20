@@ -15,6 +15,7 @@ export type AppScope = {
   portalVertical: PortalVertical;
   internalUser: boolean;
   onboardingComplete: boolean;
+  allowWorkerLeadCreate: boolean;
 };
 
 export type AppScopeActor = AppApiActor & {
@@ -129,6 +130,7 @@ export async function resolveAppScope({
       portalVertical: true,
       onboardingCompletedAt: true,
       onboardingSkippedAt: true,
+      allowWorkerLeadCreate: true,
     },
   });
 
@@ -154,6 +156,7 @@ export async function resolveAppScope({
     portalVertical: org.portalVertical,
     internalUser: actor.internalUser,
     onboardingComplete: !onboardingIncomplete,
+    allowWorkerLeadCreate: org.allowWorkerLeadCreate,
   };
 }
 

@@ -33,6 +33,7 @@
   margin: 5px 0 0;
 }
 .daily-today .day-columns {
+  margin-top: 18px;
   display: grid;
   grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
   gap: clamp(26px, 3.8vw, 56px);
@@ -231,9 +232,9 @@
   .daily-today .day-task .day-action { min-height: 44px; }
 }
 @media (max-width: 760px) {
-  .daily-today .day-heading { margin-bottom: 6px; }
+  .daily-today .day-heading { margin-bottom: 14px; }
   .daily-today .day-heading h1 { font-size: 26px; }
-  .daily-today .day-columns { grid-template-columns: minmax(0,1fr); gap: 11px; }
+  .daily-today .day-columns { grid-template-columns: minmax(0,1fr); gap: 11px; margin-top: 10px; }
   .daily-today .day-task { padding: 12px 0 9px; grid-template-columns: 34px minmax(0,1fr); gap: 11px; }
   .daily-today .day-face { width: 34px; height: 34px; }
   .daily-today .day-disclosure > button {

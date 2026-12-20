@@ -33,7 +33,7 @@ export default async function AppHomePage(
         const destination = getParam(searchParams?.quickAdd) === "1" ? "/app/builder?quickAdd=1" : "/app/builder";
         redirect(buildWorkspaceHref(destination, { orgId: scope.orgId, mobile: getParam(searchParams?.mobile) === "1" }));
       }
-      return <OwnerCommandCenter scope={scope} mobile={getParam(searchParams?.mobile) === "1"} />;
+      return <OwnerCommandCenter scope={scope} viewerRole={viewer.calendarAccessRole} mobile={getParam(searchParams?.mobile) === "1"} />;
     }
 
     return <WorkerOpsDashboard scope={scope} viewer={viewer} mobile={getParam(searchParams?.mobile) === "1"} />;

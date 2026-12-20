@@ -18,7 +18,7 @@ import {
   updateContractProject,
 } from "@/lib/contract-projects";
 import { prisma } from "@/lib/prisma";
-import { normalizeEnvValue } from "@/lib/env";
+import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import {
   getParam,
   requireAppOrgActor,
@@ -300,7 +300,7 @@ export default async function BuilderPortalPage({
     }),
   ]);
 
-  const showEndeavorDesk = scope.orgId === normalizeEnvValue(process.env.ENDEAVOR_ORG_ID) &&
+  const showEndeavorDesk = isEndeavorPortal(scope.orgId) &&
     (viewer.internalUser || ["OWNER", "ADMIN"].includes(viewer.calendarAccessRole));
 
   const ProjectRow = showEndeavorDesk ? "details" : "article";
@@ -335,7 +335,7 @@ export default async function BuilderPortalPage({
   return (
     <section className="stack-page">
       {showEndeavorDesk ? (
-        <EndeavorDesk viewerId={viewer.id} orgId={scope.orgId} orgName={organization.name} mobile={getParam(params?.mobile) === "1"} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} staffWorkspace={!scope.internalUser} />
+        <EndeavorDesk viewerRole={viewer.calendarAccessRole} viewerId={viewer.id} orgId={scope.orgId} orgName={organization.name} mobile={getParam(params?.mobile) === "1"} activeContracts={activeContractProjectsCount} activeBuilds={activeBuildsCount} openEstimates={pendingChangesCount} staffWorkspace={!scope.internalUser} />
       ) : (
       <>
       <div className="dashboard-hero">

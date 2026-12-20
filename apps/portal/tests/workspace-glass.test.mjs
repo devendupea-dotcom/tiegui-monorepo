@@ -75,17 +75,37 @@ test("finance and inbox lists are never loaded using a different default workspa
   assert.match(inbox, /const query = `\?orgId=\$\{encodeURIComponent\(orgId\)\}`;/);
 });
 
-test("Today shortcuts preserve scoped destinations, keyboard focus and phone-sized targets", () => {
+test("Today shortcuts precede both lists, with accessible tools and phone-sized targets", () => {
   const today = read("app/owner-today-view.tsx");
-  const rail = today.match(/<nav className="day-shortcuts"[\s\S]*?<\/nav>/)?.[0];
-  assert.ok(rail);
-  for (const link of ["addJob", "newEstimate", "fieldNotes", "invoices", "inbox"]) {
-    assert.ok(rail.includes(`href={links.${link}}`), link);
-  }
-  const css = read("app/today.css");
-  assert.match(css, /\.day-footer\) a \{[^}]*min-height: 44px/);
+  const actions = read("app/today-actions.tsx");
+  assert.ok(today.includes("<TodayActions") && today.indexOf("<TodayActions") < today.indexOf('className="day-columns"'));
+  assert.match(actions, /aria-expanded=\{expanded\} aria-controls=\{id\}/);
+  assert.match(actions, /QUICK_ADD_LEAD_EVENT,[^\n]*trigger: event.currentTarget/);
+  assert.match(actions, /href=\{href\} prefetch=\{false\}/);
+  assert.match(actions, /href=\{tool.href\} prefetch=\{false\}/);
+  const css = read("app/today-actions.module.css");
+  assert.match(css, /\.grid \.tile, \.tools a \{[^}]*min-height: 70px/);
+  assert.match(css, /\.tools a \{[^}]*min-height: 46px/);
   assert.match(css, /:focus-visible \{\s*outline: 2px solid/);
-  assert.match(css, /--day-action: var\(--daily-accent/);
+  assert.match(css, /--accent: var\(--daily-accent/);
+});
+
+test("Today lighting respects the personal accent, forced colors and reduced motion", () => {
+  const css = read("app/today-actions.module.css");
+  assert.match(css, /--light: var\(--personal-accent/);
+  assert.match(css, /background-image:\s*radial-gradient[\s\S]*linear-gradient/);
+  assert.match(css, /box-shadow:[^;]+var\(--halo\)/);
+  assert.match(css, /prefers-reduced-motion: reduce[\s\S]*transition: none/);
+  assert.match(css, /forced-colors: active[\s\S]*box-shadow: none/);
+});
+
+test("closing a lead dialog launched from HQ clears its query without a second navigation", () => {
+  const button = read("app/quick-add-lead-button.tsx");
+  const close = button.slice(button.indexOf("function clearQuickAddParams()"), button.indexOf("function primeFromQuery()"));
+  assert.match(close, /new URL\(window.location.href\)/);
+  assert.match(close, /"quickAdd", "quickStart", "quickDuration", "quickWorkerId"/);
+  assert.match(close, /window.history.replaceState/);
+  assert.doesNotMatch(close, /router\.(replace|push)/);
 });
 
 test("desktop lead pipeline pairs five sized columns with five scoped headers", () => {
@@ -155,8 +175,9 @@ test("Today exposes a single Create button before either list and respects read-
 test("Today shortcuts keep workspace scope and open the existing estimate and scanner entry points", async () => {
   const owner = read("app/owner-command-center.tsx");
   assert.match(owner, /buildWorkspaceHref\(path, \{ orgId: scope\.orgId, mobile \}\)/);
-  assert.match(owner, /newEstimate: href\("\/app\/estimates\?create=1"\)/);
-  assert.match(owner, /fieldNotes: href\("\/app\/field-notes"\)/);
+  const { createPaths } = await import("../lib/today-actions.ts");
+  assert.equal(createPaths.estimate, "/app/estimates?create=1");
+  assert.equal(createPaths.fieldNotes, "/app/field-notes");
   const { buildWorkspaceHref } = await import("../lib/workspace-tools.ts");
   const context = { orgId: "fixture org", mobile: true };
   assert.equal(buildWorkspaceHref("/app/estimates?create=1", context), "/app/estimates?create=1&orgId=fixture+org&mobile=1");
@@ -179,11 +200,10 @@ test("Endeavor owners can reach all four quick actions in their current workspac
   const desk = read("app/builder/endeavor-desk.tsx");
   assert.match(read("app/page.tsx"), /redirect\(buildWorkspaceHref\(destination, \{ orgId: scope.orgId, mobile:/);
   assert.match(desk, /buildWorkspaceHref\(path, \{ orgId, mobile \}\)/);
-  assert.match(desk, /href=\{scoped\(href\)\}/);
-  for (const href of ["/app/estimates?create=1", "/app/calendar?quickAction=schedule", "/app/invoices", "/app/field-notes"]) {
-    assert.ok(desk.includes('href: "' + href + '"'));
-  }
-  assert.match(read("app/builder/endeavor-desk.module.css"), /\.shortcuts a \{[^}]*min-height: 60px/);
+  assert.match(desk, /href=\{scoped\(item\.href\)\}/);
+  assert.match(desk, /<TodayActions key=\{orgId\} mobile=\{mobile\} workspace=/);
+  assert.match(desk, /endeavor: true, role: viewerRole/);
+  assert.match(read("app/builder/page.tsx"), /<EndeavorDesk viewerRole=\{viewer.calendarAccessRole\}/);
 });
 
 test("HQ Today uses the selected command center on desktop and the legacy mobile route", () => {

@@ -173,3 +173,10 @@
   .shell :is(.row, .nav a, .action, .tools summary) { border-radius: 8px; font-weight: 600; }
   .shell .nav a[aria-current=page] { background: var(--daily-tint); color: var(--daily-accent); }
 }
+
+.homeQueues .actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.homeQueues .action { min-width: 0; }

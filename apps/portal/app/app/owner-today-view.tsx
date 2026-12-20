@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { buildDirectionsHref } from "@/lib/lead-location";
+import type { TodayWorkspace } from "@/lib/today-actions";
+import TodayActions from "./today-actions";
 import DailyCreateButton from "./daily-create-button";
 import DailyTodayDisclosure from "./daily-today-disclosure";
 import { splitTodayVisits, uniqueTodayItems } from "./daily-today-items";
@@ -37,7 +39,8 @@ type Invoice = {
 };
 
 export type OwnerTodayProps = {
-  orgId: string;
+  workspace: TodayWorkspace;
+  mobile: boolean;
   workQueueHref?: string;
   orgName: string;
   locale: string;
@@ -46,13 +49,13 @@ export type OwnerTodayProps = {
   pipeline: { label: string; href: string };
   copy: Record<
     "title" | "attention" | "nextStop" | "schedule" | "overdue" | "overdueHint"
-    | "inbox" | "calendar" | "invoices" | "addJob" | "emptyAttention" | "emptySchedule"
-    | "paymentAction" | "quickActions" | "newEstimate" | "scanNotes" | "scanNotesHint"
+    | "inbox" | "calendar" | "emptyAttention" | "emptySchedule"
+    | "paymentAction"
     | "countShown" | "jobsShown" | "openInvoice",
     string
   >;
   counts: { attention: number; jobs: number; overdue: string; invoices: number };
-  links: Record<"inbox" | "calendar" | "invoices" | "addJob" | "newEstimate" | "fieldNotes", string>;
+  links: Record<"inbox" | "calendar" | "invoices", string>;
   leads: Task[];
   jobs: Visit[];
   invoices: Invoice[];
@@ -144,6 +147,9 @@ function VisitCard({ visit, label, spanish }: { visit: Visit; label: string; spa
 }
 
 type DailyListProps = Pick<OwnerTodayProps, "orgName" | "locale" | "dateLabel" | "leads" | "jobs"> & {
+  workspace: TodayWorkspace;
+  mobile: boolean;
+  workQueueHref?: string;
   createOrgId?: string;
   canInvoice?: boolean;
   prioritizeVisit?: boolean;
@@ -167,7 +173,7 @@ type DailyListProps = Pick<OwnerTodayProps, "orgName" | "locale" | "dateLabel" |
 };
 
 export function DailyTodayList({
-  orgName, locale, dateLabel, createOrgId, canInvoice = false, prioritizeVisit, labels, leads, jobs,
+  orgName, locale, dateLabel, workspace, mobile, workQueueHref, createOrgId, canInvoice = false, prioritizeVisit, labels, leads, jobs,
   leadCount, visitCount, inbox, calendar, moreLeads, moreVisits, billing, children,
 }: DailyListProps) {
   const spanish = locale.startsWith("es");
@@ -195,8 +201,10 @@ export function DailyTodayList({
     <div className="daily-today" data-workspace-no-fade>
       <header className="day-heading">
         <div><h1>{labels.title}</h1><p>{dateLabel}</p></div>
-        {createOrgId && <DailyCreateButton orgId={createOrgId} canInvoice={canInvoice} />}
+        {createOrgId && <DailyCreateButton orgId={createOrgId} canInvoice={canInvoice} canAddLead={canInvoice || workspace.allowWorkerLeadCreate !== false} />}
       </header>
+      <TodayActions key={workspace.orgId} workspace={workspace} mobile={mobile}
+        paymentsAnchor={billing?.count === 0} workQueueHref={workQueueHref} />
       <div className="day-columns" data-priority-visit={prioritizeVisit || undefined}>
         <section id="today-attention" aria-labelledby="day-needs-title">
           <div className="day-subhead">
@@ -247,10 +255,11 @@ export function DailyTodayList({
 }
 
 export default function OwnerTodayView({
-  orgId, orgName, workQueueHref, locale, dateLabel, prioritizeVisit, pipeline, copy, counts, links, leads, jobs, invoices,
+  workspace, mobile, orgName, workQueueHref, locale, dateLabel, prioritizeVisit, pipeline, copy, counts, links, leads, jobs, invoices,
 }: OwnerTodayProps) {
   return (
-    <DailyTodayList orgName={orgName} locale={locale} dateLabel={dateLabel} createOrgId={orgId} canInvoice={true}
+    <DailyTodayList orgName={orgName} locale={locale} dateLabel={dateLabel} createOrgId={workspace.orgId} canInvoice={true}
+      workspace={workspace} mobile={mobile} workQueueHref={workQueueHref}
       prioritizeVisit={prioritizeVisit} labels={copy} leads={leads} jobs={jobs}
       leadCount={counts.attention} visitCount={counts.jobs} inbox={links.inbox} calendar={links.calendar}
       moreLeads={counts.attention > leads.length ? copy.countShown : undefined}
@@ -258,11 +267,7 @@ export default function OwnerTodayView({
       billing={{ rows: invoices, count: counts.invoices, total: counts.overdue,
         totalLabel: copy.overdueHint, action: copy.paymentAction, href: links.invoices, openInvoice: copy.openInvoice }}
     >
-      <nav className="day-shortcuts" aria-label={copy.quickActions}>
-        <Link href={links.addJob} prefetch={false}>{copy.addJob}</Link>
-        <Link href={links.newEstimate} prefetch={false}>{copy.newEstimate}</Link>
-        <Link href={links.fieldNotes} title={copy.scanNotesHint} prefetch={false}>{copy.scanNotes}</Link>
-        <Link id={!counts.invoices ? "today-payments" : undefined} href={links.invoices} prefetch={false}>{copy.invoices}</Link>
+      <nav className="day-shortcuts" aria-label={locale.startsWith("es") ? "Listas de trabajo" : "Work lists"}>
         {workQueueHref && <Link href={workQueueHref} prefetch={false}>{locale.startsWith("es") ? "Cola de trabajo" : "Work queue"}</Link>}
         <Link href={pipeline.href} prefetch={false}>{pipeline.label}</Link>
         <Link href={links.inbox} prefetch={false}>{copy.inbox}</Link>
