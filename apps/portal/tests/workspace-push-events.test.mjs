@@ -81,7 +81,7 @@ test("booking alerts track actual local appointments, including start and end ti
   schedule({ type: "ESTIMATE" }, undefined, "hold-1");
   assert.deepEqual(pushes, [
     "event:event-1:scheduled:1000:2000", "event:event-1:moved:1300:2000",
-    "event:event-1:moved:1000:2400", "hold:hold-1",
+    "event:event-1:moved:1000:2400", "hold:hold-1:event:event-1",
   ].map((eventId) => ({ orgId: "org", actorUserId: "actor", kind: "booking", eventId })));
 });
 

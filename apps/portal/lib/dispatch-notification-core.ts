@@ -258,6 +258,7 @@ export function getDispatchNotificationSchedule(
   });
 
   return {
+    appointmentId: (projection.activeBookingEvent ?? projection.primaryBookingEvent)?.id,
     scheduledDate: projection.scheduledDateKey,
     scheduledStartTime: projection.scheduledStartTime,
     scheduledEndTime: projection.scheduledEndTime,

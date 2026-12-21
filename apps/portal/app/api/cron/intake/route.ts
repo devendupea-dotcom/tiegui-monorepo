@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { isValidCronSecret } from "@/lib/cron-auth";
 import {
   ensureIntakeCallbackEvent,
@@ -71,6 +71,17 @@ async function handleCronIntake(req: Request) {
   if (authError) {
     return authError;
   }
+
+  // Reuse the existing five-minute scheduler without delaying intake or
+  // coupling its success to a push provider or notification maintenance.
+  after(async () => {
+    try {
+      const { drainNotificationQueue } = await import("@/lib/notification-delivery");
+      await drainNotificationQueue();
+    } catch {
+      console.warn("Notification sweep could not finish.");
+    }
+  });
 
   const url = new URL(req.url);
   const windowHours = clampInt(url.searchParams.get("windowHours"), {

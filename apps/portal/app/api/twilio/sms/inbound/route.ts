@@ -435,7 +435,7 @@ async function handleBusinessInbound(req: Request) {
 
   // An inbound text can also create its lead. Alert once, for the message.
   if (messageSid && twilioConfig.status !== "PAUSED" && lead.status !== "DNC") {
-    scheduleWorkspacePush({ orgId: organization.id, kind: "message", eventId: lead.messageId });
+    await scheduleWorkspacePush({ orgId: organization.id, kind: "message", eventId: lead.messageId });
   }
 
   if (

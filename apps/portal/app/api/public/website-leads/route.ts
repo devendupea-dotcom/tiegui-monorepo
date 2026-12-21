@@ -614,7 +614,7 @@ export async function POST(req: Request) {
       businessType: payload.value.reason,
       notes: payload.value.message,
     })) {
-      scheduleWorkspacePush({ orgId: source.orgId, kind: "lead", eventId: result.leadId });
+      await scheduleWorkspacePush({ orgId: source.orgId, kind: "lead", eventId: result.leadId });
     }
 
     return NextResponse.json(

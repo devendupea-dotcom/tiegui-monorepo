@@ -346,7 +346,7 @@ export async function POST(req: Request) {
       };
     });
 
-    scheduleBookingPush({ orgId, event: created, actorUserId: actor.id });
+    await scheduleBookingPush({ orgId, event: created, actorUserId: actor.id });
 
     if (created.provider === "LOCAL" && created.assignedToUserId) {
       void enqueueGoogleSyncJob({

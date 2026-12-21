@@ -2,7 +2,7 @@
 /// <reference types="@serwist/next/typings" />
 
 import { Serwist } from "serwist";
-import { openWebPush, showWebPush } from "../lib/web-push-display";
+import { markWebPushRead, openWebPush, showWebPush } from "../lib/web-push-display";
 import { isPublicBuildAsset, purgeLegacyPortalCaches } from "../lib/service-worker-cache-policy";
 
 declare global {
@@ -24,6 +24,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(openWebPush(self.clients, self.location.origin, event.notification.data));
+  event.waitUntil(markWebPushRead(event.notification.data, (url, init) => fetch(url, init)));
 });
 
 const serwist = new Serwist({

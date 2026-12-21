@@ -306,7 +306,7 @@ export async function PATCH(req: Request, props: RouteContext) {
       };
     });
 
-    scheduleBookingPush({ orgId: existing.orgId, event: updated, previous: existing, actorUserId: actor.id });
+    await scheduleBookingPush({ orgId: existing.orgId, event: updated, previous: existing, actorUserId: actor.id });
 
     if (reassigned && existing.googleEventId && existing.googleCalendarId) {
       void enqueueGoogleSyncJob({

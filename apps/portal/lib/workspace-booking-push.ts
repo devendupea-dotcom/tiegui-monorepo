@@ -9,11 +9,12 @@ type Booking = {
   startAt: Date;
   endAt: Date | null;
   provider?: string;
+  updatedAt?: Date;
 };
 
 // Call only after the booking transaction commits. Calendar edits also cover
 // notes, assignments and progress changes, none of which are reschedules.
-export function scheduleBookingPush(input: {
+export async function scheduleBookingPush(input: {
   orgId: string;
   actorUserId: string;
   event: Booking;
@@ -32,7 +33,8 @@ export function scheduleBookingPush(input: {
   ) return;
 
   const eventId = input.holdId
-    ? `hold:${input.holdId}`
-    : ["event", event.id, moved ? "moved" : "scheduled", event.startAt.getTime(), event.endAt?.getTime()].join(":");
-  scheduleWorkspacePush({ orgId: input.orgId, kind: "booking", eventId, actorUserId: input.actorUserId });
+    ? `hold:${input.holdId}:event:${event.id}`
+    : ["event", event.id, moved ? "moved" : "scheduled", event.startAt.getTime(), event.endAt?.getTime(),
+      ...(moved && event.updatedAt ? [event.updatedAt.getTime()] : [])].join(":");
+  await scheduleWorkspacePush({ orgId: input.orgId, kind: "booking", eventId, actorUserId: input.actorUserId });
 }

@@ -402,6 +402,37 @@ export default function PremiumJobCalendar({
     [focusDate, view, weekStartsOn],
   );
 
+  const openEditEvent = useCallback((eventItem: CalendarEvent) => {
+    const canEdit = canEditEvent({
+      internalUser,
+      currentUserId,
+      currentUserRole: currentUserCalendarRole,
+      event: eventItem,
+    });
+    if (!canEdit || !canWrite) return;
+
+    setEventForm((current) => current ??
+      toInitialForm({
+        mode: "edit",
+        event: eventItem,
+        dateKey: format(new Date(eventItem.startAt), "yyyy-MM-dd"),
+        minute: GRID_START_MINUTE,
+        durationMinutes: eventItem.durationMinutes,
+        workerIds: eventItem.workerIds,
+        timeZone: defaultSettings.calendarTimezone,
+      }),
+    );
+  }, [canWrite, currentUserCalendarRole, currentUserId, defaultSettings.calendarTimezone, internalUser]);
+
+  const requestedView = searchParams.get("view")?.trim().toLowerCase();
+  const requestedDate = searchParams.get("date")?.trim();
+  const linkedEventId =
+    (internalUser || currentUserCalendarRole === "OWNER" || currentUserCalendarRole === "ADMIN") &&
+    requestedView === "day" && view === "day" && requestedDate === fetchDateKey && !searchParams.has("quickAction")
+      ? searchParams.get("eventId")
+      : null;
+  const handledEvent = useRef<string | null>(null);
+
   const fetchEvents = useCallback(
     async (signal: AbortSignal) => {
       const request = ++eventsRequest.current;
@@ -414,7 +445,10 @@ export default function PremiumJobCalendar({
           date: fetchDateKey,
         });
 
-        if (selectedWorkerIds.length > 0) {
+        // A booking may have no worker yet. For a linked day, resolve it from
+        // the authorized workspace list before applying the display filters.
+        const openLinked = linkedEventId && linkedEventId !== handledEvent.current;
+        if (!openLinked && selectedWorkerIds.length > 0) {
           params.set("workerIds", selectedWorkerIds.join(","));
         }
 
@@ -434,7 +468,18 @@ export default function PremiumJobCalendar({
           return;
         }
 
-        setEvents(payload.events || []);
+        const rows = payload.events || [];
+        setEvents(rows);
+        if (openLinked) {
+          handledEvent.current = linkedEventId;
+          const appointment = rows.find(row =>
+            row.id === linkedEventId && row.orgId === orgId &&
+            (row.type === "JOB" || row.type === "ESTIMATE") &&
+            row.status !== "CANCELLED" && row.status !== "NO_SHOW" &&
+            localDateFromUtc(row.startAt, defaultSettings.calendarTimezone) === fetchDateKey,
+          );
+          if (appointment) openEditEvent(appointment);
+        }
       } catch (fetchError) {
         if (signal.aborted || request !== eventsRequest.current) return;
         setError(
@@ -447,7 +492,7 @@ export default function PremiumJobCalendar({
           setLoading(false);
       }
     },
-    [fetchDateKey, orgId, selectedWorkerIds, t, view],
+    [defaultSettings.calendarTimezone, fetchDateKey, linkedEventId, openEditEvent, orgId, selectedWorkerIds, t, view],
   );
 
   useEffect(() => {
@@ -823,8 +868,6 @@ export default function PremiumJobCalendar({
     t,
   ]);
 
-  const requestedView = searchParams.get("view")?.trim().toLowerCase();
-  const requestedDate = searchParams.get("date")?.trim();
   useEffect(() => {
     if (
       requestedView === "day" ||
@@ -906,28 +949,6 @@ export default function PremiumJobCalendar({
       timeZone: defaultSettings.calendarTimezone,
     });
     setEventForm(input.block ? asTimeBlock(initial, t("blockedTime")) : initial);
-  }
-
-  function openEditEvent(eventItem: CalendarEvent) {
-    const canEdit = canEditEvent({
-      internalUser,
-      currentUserId,
-      currentUserRole: currentUserCalendarRole,
-      event: eventItem,
-    });
-    if (!canEdit || !canWrite) return;
-
-    setEventForm(
-      toInitialForm({
-        mode: "edit",
-        event: eventItem,
-        dateKey: format(new Date(eventItem.startAt), "yyyy-MM-dd"),
-        minute: GRID_START_MINUTE,
-        durationMinutes: eventItem.durationMinutes,
-        workerIds: eventItem.workerIds,
-        timeZone: defaultSettings.calendarTimezone,
-      }),
-    );
   }
 
   function mergeEventFromServer(updatedEvent: CalendarEvent) {

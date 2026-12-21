@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { openWebPush, showWebPush } from "../lib/web-push-display.ts";
+import { markWebPushRead, openWebPush, showWebPush } from "../lib/web-push-display.ts";
 
 const origin = "https://portal.example.test";
 const orgId = "device-qa-maple";
@@ -93,6 +93,57 @@ test("only an exact destination is focused, without replacing another tab or its
 
 test("the service worker keeps both notification operations alive and closes a clicked notification", () => {
   const source = readFileSync(new URL("../app/sw.ts", import.meta.url), "utf8");
+  assert.ok(source.includes("event.waitUntil(markWebPushRead(event.notification.data,"));
   assert.match(source, /addEventListener\("push",[\s\S]*?event\.waitUntil\(showWebPush\(self\.registration, event\.data\)\)/);
   assert.match(source, /addEventListener\("notificationclick",[\s\S]*?event\.notification\.close\(\);\s*event\.waitUntil\(openWebPush\(self\.clients, self\.location\.origin, event\.notification\.data\)\)/);
+});
+
+test("only opaque notification IDs can select a specific authenticated destination", async () => {
+  const notificationId = "0123456789abcdef".repeat(4);
+  const destination = origin + "/app/notifications/open/" + notificationId;
+  for (const kind of ["lead", "message", "booking"]) {
+    const shown = await display(json({ ...payload, kind, notificationId, eventId: "private", url: "/admin" }));
+    assert.deepEqual(shown.options.data, { kind, orgId, notificationId });
+    assert.deepEqual(await click(shown.options.data), [destination]);
+  }
+  const shown = await display(json({ ...payload, notificationId, kind: "test" }));
+  assert.deepEqual(shown.options.data, { kind: "test", orgId });
+  assert.deepEqual(await click({ ...shown.options.data, notificationId }), [origin + "/app?orgId=" + orgId]);
+});
+
+test("invalid notification IDs cannot change lock-screen fallback routes or inject query strings", async () => {
+  const valid = "f".repeat(64);
+  for (const notificationId of [null, 42, [valid], valid.toUpperCase(), valid.slice(1), valid + "0",
+    valid + "?orgId=other", valid + "#draft", "../wrong", "https://other.example.test/"]) {
+    const data = { ...payload, notificationId };
+    assert.deepEqual((await display(json(data))).options.data, { kind: "message", orgId });
+    assert.deepEqual(await click(data), [origin + "/app/inbox?orgId=" + orgId]);
+  }
+  assert.deepEqual(await click({ ...payload, orgId: "", notificationId: valid }), [origin + "/app"]);
+});
+
+test("only a validated notification tap can sync read state and failures never block navigation", async () => {
+  const notificationId = "ab".repeat(32);
+  const calls = [];
+  const send = async (url, options) => {
+    calls.push({ url, options });
+    throw new Error("offline");
+  };
+  const valid = { ...payload, notificationId, extra: "not sent" };
+  for (const data of [null, payload, { ...valid, kind: "test" }, { ...valid, orgId: "../other" },
+    { ...valid, kind: "unknown" }, { ...valid, notificationId: notificationId + "/bad" }]) {
+    await markWebPushRead(data, send);
+  }
+  assert.deepEqual(calls, []);
+  await markWebPushRead(valid, send);
+  assert.equal(calls.length, 1);
+  const [{ url, options }] = calls;
+  assert.equal(url, "/api/notifications");
+  assert.equal(options.method, "POST");
+  assert.equal(options.credentials, "same-origin");
+  assert.equal(options.mode, "same-origin");
+  assert.equal(options.redirect, "error");
+  assert.equal(options.headers["Content-Type"], "application/json");
+  assert.deepEqual(JSON.parse(options.body), { id: notificationId });
+  assert.deepEqual(await click(valid), [origin + "/app/notifications/open/" + notificationId]);
 });

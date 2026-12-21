@@ -23,6 +23,7 @@ model Agency {
 }
 
 model Organization {
+  workspaceNotifications WorkspaceNotification[]
   invoiceContractTemplates InvoiceContractTemplate[]
   id                                String          @id @default(uuid())
   agencyId                          String?
@@ -252,6 +253,7 @@ model WebsiteLeadSubmissionReceipt {
 }
 
 model User {
+  notificationRecipients NotificationRecipient[]
   id                 String             @id @default(uuid())
   name               String?
   email              String             @unique
@@ -318,6 +320,52 @@ model User {
   createdContractProjects       ContractProject[]          @relation("ContractProjectCreator")
 
   @@index([orgId])
+}
+
+/// An event is saved once, independently of any device opting into Web Push.
+/// Sequence supplies a stable order even for events with identical timestamps.
+model WorkspaceNotification {
+  id         String   @id
+  sequence   BigInt   @unique @default(autoincrement())
+  orgId      String
+  kind       String
+  eventId    String
+  createdAt  DateTime @default(now())
+
+  org        Organization            @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  recipients NotificationRecipient[]
+  dispatches NotificationDispatch[]
+
+  @@index([orgId, sequence])
+  @@index([createdAt])
+}
+
+model NotificationRecipient {
+  notificationId String
+  userId         String
+  readAt         DateTime?
+
+  notification WorkspaceNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId, readAt])
+}
+
+/// An empty deviceId represents the initial fan-out. Device rows store only
+/// hashes, never browser endpoints, keys or notification content.
+model NotificationDispatch {
+  notificationId String
+  deviceId       String    @default("")
+  binding        String?
+  nextAttemptAt  DateTime  @default(now())
+  attempts       Int       @default(0)
+  leaseToken     String?
+
+  notification WorkspaceNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, deviceId])
+  @@index([nextAttemptAt])
 }
 
 model AgencyMembership {

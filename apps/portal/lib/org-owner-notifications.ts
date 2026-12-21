@@ -320,10 +320,12 @@ export async function maybeSendOrgDispatchNotifications(input: {
 
   // A dispatch change has its own persisted event, including each reschedule.
   // Push subscriptions are independent of the owner's email and SMS settings.
-  scheduleWorkspacePush({
+  await scheduleWorkspacePush({
     orgId: input.orgId,
     kind: "booking",
-    eventId: `dispatch:${candidate.sourceEventId}`,
+    eventId: schedule.appointmentId
+      ? `dispatch:${candidate.sourceEventId}:event:${schedule.appointmentId}`
+      : `dispatch:${candidate.sourceEventId}`,
     actorUserId: input.actorUserId,
   });
   if (!context?.alertChannels.hasAnyChannel) return;

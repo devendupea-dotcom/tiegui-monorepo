@@ -289,13 +289,13 @@ function voiceRiskMetadata(riskAssessment: InboundCallRiskAssessment | null | un
   };
 }
 
-function notifyNewCaller(
+async function notifyNewCaller(
   context: TwilioVoiceWebhookContext,
   risk: InboundCallRiskAssessment | null | undefined,
   newLeadId: string | null,
 ) {
   if (newLeadId && risk?.disposition === "ALLOW" && context.twilioConfig.status !== "PAUSED") {
-    scheduleWorkspacePush({ orgId: context.organization.id, kind: "lead", eventId: newLeadId });
+    await scheduleWorkspacePush({ orgId: context.organization.id, kind: "lead", eventId: newLeadId });
   }
 }
 
@@ -372,7 +372,7 @@ export async function trackVoiceCallStart(input: {
       status: "RINGING" as CallStatus,
     };
   });
-  notifyNewCaller(context, input.riskAssessment, newLeadId);
+  await notifyNewCaller(context, input.riskAssessment, newLeadId);
   return tracked;
 }
 
@@ -587,7 +587,7 @@ export async function recordVoiceDialOutcome(input: {
     };
   });
 
-  notifyNewCaller(context, input.riskAssessment, persisted.newLeadId);
+  await notifyNewCaller(context, input.riskAssessment, persisted.newLeadId);
   const shouldProcessMissedCallRecovery =
     !input.skipMissedCallRecovery &&
     direction === "INBOUND" &&

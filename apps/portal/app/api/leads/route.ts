@@ -460,8 +460,8 @@ export async function POST(req: Request) {
     });
 
     if (!hasLeadSeedSignal({ contactName: name, sourceDetail, notes: note })) {
-      scheduleWorkspacePush({ orgId, kind: "lead", eventId: created.lead.id, actorUserId: actor.id });
-      if (created.event) scheduleBookingPush({ orgId, event: created.event, actorUserId: actor.id });
+      await scheduleWorkspacePush({ orgId, kind: "lead", eventId: created.lead.id, actorUserId: actor.id });
+      if (created.event) await scheduleBookingPush({ orgId, event: created.event, actorUserId: actor.id });
     }
 
     if (created.event?.assignedToUserId) {

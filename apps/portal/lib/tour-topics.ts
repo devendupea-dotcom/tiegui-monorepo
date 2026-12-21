@@ -143,7 +143,7 @@ export function tourTopics(workspace: TodayWorkspace, hq: boolean, es: boolean):
     item("preferences", t("Preferences", "Preferencias"),
       t("Open the gear to change the theme and accent color.", "Toca el engranaje para cambiar el tema y el color.")),
     alerts && item("bell", t("Notifications", "Notificaciones"),
-      t("Alerts are optional. On iPhone, open the app from the Home Screen first.", "Son opcionales. En iPhone, abre la app desde la pantalla de inicio.")),
+      t("Tap the bell for history. Enable optional push in the iPhone Home Screen app.", "La campana muestra avisos. En iPhone, activa push desde la app de inicio.")),
     item("language", t("Español", "English"),
       t("Tap Español at the top to switch to Spanish.", "Toca English en la parte superior para cambiar a inglés.")));
   return topics;

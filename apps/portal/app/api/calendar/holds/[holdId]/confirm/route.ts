@@ -200,7 +200,7 @@ export async function POST(req: Request, props: RouteContext) {
       };
     });
 
-    scheduleBookingPush({ orgId: hold.orgId, event, holdId: hold.id, actorUserId: actor.id });
+    await scheduleBookingPush({ orgId: hold.orgId, event, holdId: hold.id, actorUserId: actor.id });
 
     if (event.provider === "LOCAL" && event.assignedToUserId) {
       void enqueueGoogleSyncJob({

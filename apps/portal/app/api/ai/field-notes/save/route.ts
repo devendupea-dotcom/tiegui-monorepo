@@ -359,7 +359,7 @@ export async function POST(req: Request) {
 
     if (!created.replayed && !linkedLeadId) {
       if (!hasLeadSeedSignal({ contactName: customerName, businessType: data.project_type, notes: leadSummary })) {
-        scheduleWorkspacePush({ orgId, kind: "lead", eventId: created.lead.id, actorUserId: actor.id });
+        await scheduleWorkspacePush({ orgId, kind: "lead", eventId: created.lead.id, actorUserId: actor.id });
       }
       await trackPortalEvent("Lead Created", {
         orgId,

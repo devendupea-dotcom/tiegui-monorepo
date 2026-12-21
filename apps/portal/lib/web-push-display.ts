@@ -3,9 +3,10 @@ export type WebPushPayload = {
   locale: "en" | "es";
   orgId: string;
   tag: string;
+  notificationId?: string;
 };
 
-type PushTarget = Pick<WebPushPayload, "kind" | "orgId">;
+type PushTarget = Pick<WebPushPayload, "kind" | "orgId" | "notificationId">;
 
 const copy = {
   en: {
@@ -26,9 +27,12 @@ const copy = {
 
 function pushTarget(value: unknown): PushTarget | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const { kind, orgId } = value as Record<string, unknown>;
+  const { kind, orgId, notificationId } = value as Record<string, unknown>;
   if (kind !== "lead" && kind !== "message" && kind !== "booking" && kind !== "test") return null;
   if (typeof orgId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(orgId)) return null;
+  if (kind !== "test" && typeof notificationId === "string" && /^[a-f0-9]{64}$/.test(notificationId)) {
+    return { kind, orgId, notificationId };
+  }
   return { kind, orgId };
 }
 
@@ -71,7 +75,9 @@ export async function openWebPush(
   // Notifications can outlive a worker version. Revalidate at click time.
   const target = pushTarget(data);
   const destination = new URL("/app", origin);
-  if (target) {
+  if (target?.notificationId) {
+    destination.pathname = "/app/notifications/open/" + target.notificationId;
+  } else if (target) {
     if (target.kind === "booking") destination.pathname = "/app/calendar";
     if (target.kind === "lead" || target.kind === "message") destination.pathname = "/app/inbox";
     destination.searchParams.set("orgId", target.orgId);
@@ -89,4 +95,23 @@ export async function openWebPush(
     // A matching tab may have closed between enumeration and focus.
   }
   await clients.openWindow(destination.href);
+}
+
+/** Read sync is optional and runs independently of notification navigation. */
+export async function markWebPushRead(data: unknown, send: typeof fetch): Promise<void> {
+  const notificationId = pushTarget(data)?.notificationId;
+  if (!notificationId) return;
+  try {
+    await send("/api/notifications", {
+      method: "POST",
+      credentials: "same-origin",
+      mode: "same-origin",
+      redirect: "error",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: notificationId }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    // Offline or signed-out sessions can still open the authenticated destination.
+  }
 }

@@ -1,0 +1,227 @@
+/* The same controls and palette are shared by the workspace and HQ. */
+.notice-bell,
+.notice-panel button {
+  appearance: none;
+  border: 0;
+  border-radius: 11px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  background-color: transparent;
+  color: var(--glass-accent);
+  font: 650 .875rem/1.3 var(--font-ui);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.notice-bell,
+.notice-panel .notice-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+}
+.notice-bell {
+  --wash: 9%;
+  --halo: 11%;
+  position: relative;
+  background-color: color-mix(in srgb, var(--glass-paper) 84%, transparent);
+}
+.notice-badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #b73440;
+  color: white;
+  font: 750 11px/18px var(--font-ui);
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--glass-paper);
+}
+
+:root:has(.notice-panel[open]) { overflow: hidden; }
+dialog.notice-panel {
+  --notice-tint: color-mix(in srgb, var(--glass-accent) 8%, var(--glass-paper));
+  position: fixed;
+  inset: 0;
+  width: min(450px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin: auto;
+  padding: 0;
+  color: var(--glass-ink);
+  color-scheme: inherit;
+  border: 1px solid var(--glass-panel-edge);
+  border-radius: 22px;
+  background: var(--glass-panel-face), color-mix(in srgb, var(--glass-paper) 94%, transparent);
+  box-shadow: var(--glass-panel-shadow), 0 24px 80px -24px rgb(0 18 13 / .34);
+  -webkit-backdrop-filter: blur(24px) saturate(125%);
+  backdrop-filter: blur(24px) saturate(125%);
+  overflow: hidden;
+  font: 500 .9rem/1.4 var(--font-ui);
+  text-align: start;
+  white-space: normal;
+}
+dialog.notice-panel[open] { display: flex; flex-direction: column; }
+.notice-panel::backdrop { background: rgb(7 23 20 / .36); }
+.notice-panel :is(button,a):focus-visible,
+.notice-bell:focus-visible { outline: 2px solid var(--glass-accent); outline-offset: 1px; }
+.notice-panel button:disabled { opacity: .58; cursor: progress; }
+
+.notice-head,
+.notice-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  padding: 14px 14px 12px 20px;
+  border-bottom: 1px solid var(--glass-line);
+}
+.notice-panel .notice-head h2 {
+  margin: 0;
+  color: inherit;
+  font: 700 1.25rem/1.25 var(--font-ui);
+  letter-spacing: -.025em;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.notice-summary {
+  min-height: 48px;
+  padding-block: 2px;
+  color: var(--text-muted);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.notice-summary span { flex: none; }
+.notice-summary button { padding-inline: 6px; text-align: end; font-size: inherit; }
+.notice-history {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+.notice-history ul { list-style: none; padding: 0; margin: 0; }
+.notice-history li {
+  min-width: 0;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  padding: 0 6px 0 0;
+  margin: 0;
+  border-radius: 13px;
+}
+.notice-history li + li { margin-top: 4px; }
+.notice-history li[data-unread="true"] {
+  background: var(--notice-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glass-accent) 10%, transparent);
+}
+.notice-history a {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 13px 8px 13px 12px;
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+}
+.notice-symbol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  background: var(--daily-soft, var(--surface));
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+[data-unread="true"] .notice-symbol {
+  background: var(--glass-paper);
+  color: var(--glass-accent);
+  box-shadow: 0 2px 5px var(--glass-depth);
+}
+[data-unread="true"] .notice-symbol::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--glass-accent);
+  box-shadow: 0 0 0 2px var(--glass-paper);
+}
+.notice-copy { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.notice-copy strong { font-size: .94rem; font-weight: 600; }
+[data-unread="true"] .notice-copy strong { font-weight: 750; }
+.notice-copy span { font-size: .85rem; }
+.notice-copy time { color: var(--text-muted); font: 500 .78rem/1.4 var(--font-ui); }
+.notice-state {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 30px 18px;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-muted);
+}
+.notice-state strong { color: var(--glass-ink); font-size: 1rem; }
+.notice-panel .notice-more { display: block; width: calc(100% - 12px); margin: 10px auto 6px; }
+@media (hover: hover) {
+  .notice-panel :is(a,button):not(:disabled):hover { background-color: color-mix(in srgb, var(--glass-accent) 8%, transparent); }
+}
+
+/* Leave all actions at least 44px. Preserve the logo where the native drawer
+   and the New button don't both need the same narrow strip of space. */
+@media screen and (max-width: 500px) {
+  :root .daily-workspace[data-workspace-appearance] .daily-header .portal-topbar-actions:has(.notice-bell) { gap: 4px; }
+  :root .daily-workspace .daily-header:has(.notice-bell) .tiegui-brand-wordmark { display: none; }
+  :root .daily-workspace .daily-header .portal-topbar-actions:has(.notice-bell) .daily-language-switch span { display: inline; }
+  :root .daily-workspace .daily-header .portal-topbar-actions:has(.notice-bell) .daily-language-switch svg { display: none; }
+  :root #hq-workspace-content :has(> .notice-bell) { gap: 6px; }
+  :root #hq-workspace-content :has(> .notice-bell) .workspace-preferences-trigger { width: 44px; padding: 0; }
+  :root #hq-workspace-content :has(> .notice-bell) .workspace-preferences-trigger span { display: none; }
+  :root .daily-workspace .daily-header:has(.notice-bell) .daily-new { padding-inline: 8px; gap: 4px; }
+}
+@media screen and (max-width: 349px) {
+  :root .daily-workspace[data-workspace-appearance] .daily-header .portal-topbar-actions:has(.notice-bell) { gap: 2px; }
+  :root .daily-workspace .daily-header:has(.notice-bell) .daily-new { padding-inline: 5px; min-width: 44px; }
+  :root .daily-workspace .daily-header:has(.notice-bell) .daily-language-switch { padding-inline: 4px; }
+}
+@media screen and (max-width: 389px) {
+  :root .daily-workspace .daily-header:has(.notice-bell) .daily-new svg { display: none; }
+  :root .daily-workspace:not(:has(.daily-today)) .daily-header:has(.notice-bell):has(.daily-new) .mobile-portal-menu-btn + .mobile-portal-brand-link { display: none; }
+  .notice-head, .notice-summary { padding-inline: 14px 10px; }
+  .notice-history a { padding-left: 8px; gap: 9px; }
+}
+@media screen and (max-width: 980px) {
+  :root .portal-shell[data-endeavor-portal] .portal-topbar-actions:has(.notice-bell) {
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  :root .portal-shell[data-endeavor-portal] .portal-topbar-actions:has(.notice-bell) > .portal-quick-add-btn {
+    flex: 1 1 100px;
+    width: auto;
+    min-width: 0;
+  }
+}
+@media screen and (max-width: 390px) {
+  :root .portal-shell[data-endeavor-portal] .mobile-portal-bar { gap: 6px; padding-inline: 10px; }
+  :root .portal-shell[data-endeavor-portal] .mobile-portal-brand-link { flex: 1 1 0; min-width: 0; }
+  :root .portal-shell[data-endeavor-portal] .mobile-portal-brand-link > span { min-width: 0; padding-inline: 4px; }
+  :root .portal-shell[data-endeavor-portal] .mobile-portal-bar .locale-toggle-btn { padding-inline: 7px; }
+}
+@media print {
+  .notice-bell, dialog.notice-panel[open] { display: none; }
+}

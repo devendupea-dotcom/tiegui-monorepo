@@ -261,9 +261,11 @@ export async function GET(req: Request, props: RouteContext) {
   try {
     const actor = await requireAppApiActor();
     const leadId = params.leadId;
+    const url = new URL(req.url);
+    const requestedOrgId = url.searchParams.get("orgId")?.trim();
 
     const lead = await prisma.lead.findUnique({
-      where: { id: leadId },
+      where: { id: leadId, ...(requestedOrgId ? { orgId: requestedOrgId } : {}) },
       select: {
         id: true,
         orgId: true,
@@ -333,7 +335,6 @@ export async function GET(req: Request, props: RouteContext) {
       events: lead.events.filter((event) => event.orgId === lead.orgId),
     });
 
-    const url = new URL(req.url);
     const rawLimit = url.searchParams.get("limit");
     const requestedLimit = rawLimit === null ? 180 : Number(rawLimit);
     if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) {

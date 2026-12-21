@@ -1469,7 +1469,7 @@ export async function convertEstimate(input: {
   }, input.visit ? { timeout: 15_000 } : undefined);
 
   if (input.visit && result.visitResult?.created) {
-    scheduleWorkspacePush({
+    await scheduleWorkspacePush({
       orgId: input.orgId,
       kind: "booking",
       eventId: `event:${result.visitResult.eventId}`,

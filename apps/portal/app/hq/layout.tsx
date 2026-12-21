@@ -11,6 +11,8 @@ import { requireInternalUser } from "@/lib/session";
 import HqNav from "./hq-nav";
 import LocaleToggle from "../app/locale-toggle";
 import WorkspacePreferences from "../app/workspace-preferences";
+import NotificationCenter from "../app/notification-center";
+import { initialNotificationCount } from "@/lib/notification-center";
 import styles from "./hq.module.css";
 import PortalActionFeedback from "../_components/portal-action-feedback";
 import WorkspaceScrollFade from "../_components/workspace-scroll-fade";
@@ -24,6 +26,7 @@ export default async function HqLayout({
 }>) {
   const { locale, messages } = await getRequestI18nContext();
   const user = await requireInternalUser("/hq");
+  const unread = user.id && initialNotificationCount({ id: user.id, internalUser: true, accessibleOrgs: [] });
   const dbTables = await checkRequiredTables({ ttlMs: 60_000 }).catch(
     () => null,
   );
@@ -70,6 +73,7 @@ export default async function HqLayout({
           <div className={styles.bar}>
             <div className={styles.brand}><TieGuiBrand compact /><span>HQ</span></div>
             <div className={styles.actions}>
+              {user.id && unread && <NotificationCenter key={user.id} viewerId={user.id} initialCount={await unread} />}
               <LocaleToggle quickSwitch />
               <WorkspacePreferences accountId={user.id} />
               {/* NextAuth serves a standalone confirmation document at this API endpoint. */}

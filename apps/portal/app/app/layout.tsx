@@ -21,6 +21,8 @@ import QuickAddLeadButton from "./quick-add-lead-button";
 import WorkspaceTitle from "./workspace-title";
 import MobilePortalMenu from "./mobile-portal-menu";
 import WorkspacePreferences from "./workspace-preferences";
+import NotificationCenter from "./notification-center";
+import { initialNotificationCount } from "@/lib/notification-center";
 import OfflineSyncBootstrap from "../offline-sync-bootstrap";
 import MobileModeFlag from "./mobile-mode-flag";
 import WorkspaceToolSearch from "./workspace-tool-search";
@@ -43,6 +45,7 @@ export default async function ClientPortalLayout({
   const displayName = user.name?.trim()
     ? user.name.trim().split(/\s+/)[0] || user.name.trim()
     : user.email?.split("@")[0] || (internalUser ? "Admin" : "Contractor");
+  let unread: Promise<number | null> | null = null;
   let workspaceRoles: { orgId: string; role: CalendarAccessRole }[] = [];
   let defaultOrgId: string | null = null;
   let calendarAccessRole: CalendarAccessRole = internalUser
@@ -53,6 +56,9 @@ export default async function ClientPortalLayout({
   let endeavorOrgId: string | null = null;
   try {
     const actor = await requireAppApiActor();
+    if (actor.internalUser || actor.accessibleOrgs.some(
+      org => org.effectiveOrgRole === "OWNER" || org.effectiveOrgRole === "ADMIN",
+    )) unread = initialNotificationCount(actor);
     if (!actor.internalUser) {
       workspaceRoles = actor.accessibleOrgs.map(({ orgId, effectiveOrgRole }) => ({ orgId, role: effectiveOrgRole }));
     }
@@ -238,7 +244,6 @@ export default async function ClientPortalLayout({
                   : <WorkspaceTitle names={workspaceNames.map(({ id, name }) => ({ id, name }))} defaultOrgId={defaultOrgId} fallback={workspaceLabel} />}
               </div>
               <div className="portal-topbar-actions">
-                {endeavorBrand && <div className="endeavor-desktop-language"><LocaleToggle fullNames /></div>}
                 {!endeavorBrand && <WorkspaceToolSearch
                   endeavorOrgId={endeavorOrgId}
                   defaultOrgId={defaultOrgId}
@@ -246,6 +251,8 @@ export default async function ClientPortalLayout({
                   portalVertical={portalVertical}
                   calendarAccessRole={calendarAccessRole}
                 />}
+                {user.id && unread && <NotificationCenter key={user.id} viewerId={user.id} initialCount={await unread} />}
+                {endeavorBrand && <div className="endeavor-desktop-language"><LocaleToggle fullNames /></div>}
                 {!endeavorBrand && <LocaleToggle quickSwitch />}
                 <WorkspacePreferences accountId={user.id} />
                 <QuickAddLeadButton

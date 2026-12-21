@@ -387,7 +387,7 @@ async function bookFromSelectedOption(input: {
     return nextEvent;
   });
 
-  scheduleWorkspacePush({ orgId: input.organization.id, kind: "booking", eventId: `hold:${hold.id}` });
+  await scheduleWorkspacePush({ orgId: input.organization.id, kind: "booking", eventId: `hold:${hold.id}:event:${event.id}` });
 
   if (event.assignedToUserId) {
     void enqueueGoogleSyncJob({

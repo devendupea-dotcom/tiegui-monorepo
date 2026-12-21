@@ -11,6 +11,9 @@ export type DbRequiredTablesStatus = {
 type CachedValue<T> = { value: T; expiresAt: number };
 
 const REQUIRED_TABLES = [
+  "WorkspaceNotification",
+  "NotificationRecipient",
+  "NotificationDispatch",
   // Google integration + sync
   "GoogleAccount",
   "GoogleOAuthState",

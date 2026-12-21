@@ -9,20 +9,31 @@ export type WorkspaceAlert = {
   actorUserId?: string | null;
 };
 
-// Only call after a successful commit. Provider failures must not roll back a
-// booking, fail a webhook acknowledgement or retry the original transaction.
-export function scheduleWorkspacePush(input: WorkspaceAlert) {
-  if (!process.env.WEB_PUSH_VAPID_KEYS || !validPushWorkspace(input.orgId) || !input.eventId) return;
+// Await persistence after the business transaction commits. An interrupted
+// after() callback only delays delivery until the next scheduled sweep.
+export async function scheduleWorkspacePush(input: WorkspaceAlert) {
+  if (!validPushWorkspace(input.orgId) || !input.eventId) return;
+  let id: string | null;
+  try {
+    const { recordWorkspaceNotification } = await import("./notification-store");
+    id = await recordWorkspaceNotification(input);
+  } catch {
+    // A notification outage must not cause the caller to resubmit a booking,
+    // an inbound text, or another already committed operation.
+    console.warn("Workspace notification could not be recorded.", input.kind);
+    return;
+  }
+  if (!id) return;
   try {
     after(async () => {
       try {
-        const { deliverWorkspacePush } = await import("./push-delivery");
-        await deliverWorkspacePush(input);
+        const { drainNotificationQueue } = await import("./notification-delivery");
+        await drainNotificationQueue(id);
       } catch {
-        console.warn("Workspace push delivery failed.", input.kind);
+        console.warn("Workspace notification queued for later delivery.", input.kind);
       }
     });
   } catch {
-    console.warn("No request context for workspace push.", input.kind);
+    console.warn("No request context. Workspace notification queued.", input.kind);
   }
 }
