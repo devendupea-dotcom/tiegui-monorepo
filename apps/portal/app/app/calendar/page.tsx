@@ -24,32 +24,6 @@ export default async function ClientCalendarPage(
   const canAddLead = canShowQuickAdd(viewer, scope);
 
   try {
-    const t = await getRequestTranslator();
-    if (!scope.onboardingComplete) {
-      return (
-        <section className="card">
-          <h1>{t("calendar.title")}</h1>
-          <div className="portal-empty-state">
-            <strong>{t("calendar.emptyTitle")}</strong>
-            <p className="muted">{t("calendar.emptyBody")}</p>
-            <div className="portal-empty-actions">
-              {canAddLead && (
-                <a className="btn primary" href={`/app?quickAdd=1&orgId=${encodeURIComponent(scope.orgId)}`}>
-                  {t("buttons.addLead")}
-                </a>
-              )}
-              <a
-                className="btn secondary"
-                href={`/app/onboarding?step=1&orgId=${encodeURIComponent(scope.orgId)}`}
-              >
-                {t("buttons.setWorkingHours")}
-              </a>
-            </div>
-          </div>
-        </section>
-      );
-    }
-
     const fallbackSettings: OrgCalendarSettings = {
       allowOverlaps: false,
       defaultSlotMinutes: DEFAULT_SLOT_MINUTES,

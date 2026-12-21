@@ -702,9 +702,6 @@
 }
 
 /* Estimate register and calendar: tools up front, lighter supporting controls. */
-.jobcal-direct-schedule {
-  display: none;
-}
 .portal-shell #estimate-line-items {
   scroll-margin-block-start: 12px;
 }
@@ -777,15 +774,6 @@
   .portal-shell .jobcal-toolbar {
     padding: 3px 0 8px;
     gap: 9px;
-  }
-  .portal-shell .jobcal-toolbar .jobcal-direct-schedule {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    width: auto;
-    justify-self: start;
-    box-shadow: none;
   }
   .portal-shell .jobcal-toolbar .jobcal-workspace-timezone {
     font-size: .8rem;

@@ -525,8 +525,8 @@
   },
   "calendar": {
     "title": "Calendario",
-    "emptyTitle": "Aún no hay eventos en tu agenda.",
-    "emptyBody": "Agrega un trabajo o configura horario para poblar tu calendario.",
+    "blockTime": "Bloquear tiempo",
+    "blockedTime": "Tiempo bloqueado",
     "unavailableTitle": "El calendario no está disponible temporalmente",
     "unavailableBody": "Hubo un problema del servidor cargando el calendario de este espacio. Intenta refrescar en un momento.",
     "jobCalendar": "Calendario de trabajos",
@@ -550,7 +550,6 @@
     "eventsCount": "{count, plural, one {# evento} other {# eventos}}",
     "retrySave": "Reintentar guardado",
     "readOnly": "Solo lectura",
-    "noJobsScheduled": "No hay trabajos programados.",
     "scheduleNextOpenTime": "Agendar siguiente horario libre",
     "findingOpenTime": "Buscando horario libre...",
     "duration": "Duración",

@@ -99,7 +99,7 @@ export function tourTopics(workspace: TodayWorkspace, hq: boolean, es: boolean):
     ids.has("schedule") && item("schedule", t("Schedule job", "Agendar trabajo"),
       t("Pick the customer, date and time for a job.", "Elige el cliente, la fecha y la hora del trabajo.")),
     ids.has("block") && item("block", t("Block time", "Bloquear tiempo"),
-      t("Mark time as unavailable for a break or appointment.", "Reserva tiempo para un descanso o una cita personal.")));
+      t("Reserve time for a break or appointment without adding a lead.", "Reserva tiempo para un descanso o una cita sin agregar un lead.")));
 
   chapter(ids.has("fieldNotes") ? t("Notes and estimates", "Notas y estimados") : t("Estimates", "Estimados"),
     t("Review the scope of work and the price.", "Consulta los trabajos incluidos y el precio."),

@@ -275,6 +275,10 @@ function toInitialForm(input: {
   };
 }
 
+function asTimeBlock(form: EventFormState, title: string): EventFormState {
+  return { ...form, type: "BLOCK", busy: true, title, leadId: null, customerName: "", addressLine: "" };
+}
+
 export default function PremiumJobCalendar({
   initialNow,
   orgId,
@@ -779,13 +783,7 @@ export default function PremiumJobCalendar({
     });
 
     if (quickAction === "block") {
-      setEventForm({
-        ...initial,
-        type: "BLOCK",
-        busy: true,
-        title: "Blocked Time",
-        customerName: "",
-      });
+      setEventForm(asTimeBlock(initial, t("blockedTime")));
     } else if (quickAction === "schedule") {
       setEventForm({
         ...initial,
@@ -822,6 +820,7 @@ export default function PremiumJobCalendar({
     router,
     searchParams,
     slotMinutes,
+    t,
   ]);
 
   const requestedView = searchParams.get("view")?.trim().toLowerCase();
@@ -893,22 +892,20 @@ export default function PremiumJobCalendar({
     dateKey: string;
     minute: number;
     durationMinutes: number;
+    block?: boolean;
   }) {
     if (!canWrite) return;
     setError(null);
-    const defaultWorkerIds = getDefaultWorkerIds();
-
-    setEventForm(
-      toInitialForm({
-        mode: "create",
-        event: null,
-        dateKey: input.dateKey,
-        minute: input.minute,
-        durationMinutes: input.durationMinutes,
-        workerIds: defaultWorkerIds,
-        timeZone: defaultSettings.calendarTimezone,
-      }),
-    );
+    const initial = toInitialForm({
+      mode: "create",
+      event: null,
+      dateKey: input.dateKey,
+      minute: input.minute,
+      durationMinutes: input.durationMinutes,
+      workerIds: getDefaultWorkerIds(),
+      timeZone: defaultSettings.calendarTimezone,
+    });
+    setEventForm(input.block ? asTimeBlock(initial, t("blockedTime")) : initial);
   }
 
   function openEditEvent(eventItem: CalendarEvent) {
@@ -1398,6 +1395,11 @@ export default function PremiumJobCalendar({
         ) || focusDate
       : focusDate;
   const dayKey = toDateOnlyKey(agendaDate);
+  const selectedSlot = {
+    dateKey: dayKey,
+    minute: Math.max(GRID_START_MINUTE, Math.min(GRID_END_MINUTE - slotMinutes, defaultSettings.defaultUntimedStartHour * 60)),
+    durationMinutes: slotMinutes,
+  };
   const agendaEvents = eventsByDayKey.get(dayKey) || [];
   const formatDate = (date: Date, options: Intl.DateTimeFormatOptions) =>
     date.toLocaleDateString(locale, options).replace(/\s+/gu, " ");
@@ -1432,17 +1434,22 @@ export default function PremiumJobCalendar({
         </div>
 
         {canWrite ? (
-          <button
-            className="btn primary jobcal-direct-schedule"
-            type="button"
-            onClick={() => openNewEvent({
-              dateKey: dayKey,
-              minute: Math.max(GRID_START_MINUTE, Math.min(GRID_END_MINUTE - slotMinutes, defaultSettings.defaultUntimedStartHour * 60)),
-              durationMinutes: slotMinutes,
-            })}
-          >
-            {t("scheduleJob")}
-          </button>
+          <div className="jobcal-plan-actions">
+            <button
+              className="btn primary jobcal-direct-schedule"
+              type="button"
+              onClick={() => openNewEvent(selectedSlot)}
+            >
+              {t("scheduleJob")}
+            </button>
+            <button
+              className="btn secondary jobcal-direct-block"
+              type="button"
+              onClick={() => openNewEvent({ ...selectedSlot, block: true })}
+            >
+              {t("blockTime")}
+            </button>
+          </div>
         ) : null}
 
         <div className="jobcal-toolbar-controls">
@@ -1545,13 +1552,11 @@ export default function PremiumJobCalendar({
 
           <details className="jobcal-worker-filter">
             <summary>
-              {isMobile
-                ? t("calendarOptions")
-                : t("workers", { count: selectedWorkerIds.length })}
+              {t("calendarOptions")}
             </summary>
             <div className="jobcal-worker-list">
               {isMobile ? monthPicker : null}
-              {isMobile && workers.length > 0 ? (
+              {workers.length > 0 ? (
                 <strong>
                   {t("workers", { count: selectedWorkerIds.length })}
                 </strong>
@@ -1566,6 +1571,31 @@ export default function PremiumJobCalendar({
                   <span>{worker.name}</span>
                 </label>
               ))}
+              {canAddLead && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() =>
+                    openScheduleFromSlot({
+                      dateKey: dayKey,
+                      startMinute: defaultSettings.defaultUntimedStartHour * 60,
+                      durationMinutes: slotMinutes,
+                    })
+                  }
+                >
+                  {buttonT("addLead")}
+                </button>
+              )}
+              {(internalUser || currentUserCalendarRole === "OWNER" || currentUserCalendarRole === "ADMIN") && (
+                <a
+                  className="btn secondary"
+                  href={internalUser
+                    ? `/app/onboarding?step=1&orgId=${encodeURIComponent(orgId)}`
+                    : "/app/onboarding?step=1"}
+                >
+                  {buttonT("setWorkingHours")}
+                </a>
+              )}
             </div>
           </details>
 
@@ -1611,40 +1641,6 @@ export default function PremiumJobCalendar({
               {t("retrySave")}
             </button>
           ) : null}
-        </div>
-      ) : null}
-
-      {!mobileAgenda && !loading && visibleEvents.length === 0 ? (
-        <div className="portal-empty-state">
-          <strong>{t("emptyTitle")}</strong>
-          <p className="muted">{t("emptyBody")}</p>
-          <div className="portal-empty-actions">
-            {canAddLead && (
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() =>
-                  openScheduleFromSlot({
-                    dateKey: toDateOnlyKey(focusDate),
-                    startMinute: defaultSettings.defaultUntimedStartHour * 60,
-                    durationMinutes: 30,
-                  })
-                }
-              >
-                {buttonT("addLead")}
-              </button>
-            )}
-            <a
-              className="btn secondary"
-              href={
-                internalUser
-                  ? `/app/onboarding?step=1&orgId=${encodeURIComponent(orgId)}`
-                  : "/app/onboarding?step=1"
-              }
-            >
-              {buttonT("setWorkingHours")}
-            </a>
-          </div>
         </div>
       ) : null}
 
@@ -1896,7 +1892,7 @@ export default function PremiumJobCalendar({
               </ul>
             ) : (
               <p className="muted jobcal-mobile-empty">
-                {loading ? t("loadingEvents") : t("noJobsScheduled")}
+                {loading ? t("loadingEvents") : t("noEventsForDay")}
               </p>
             )}
             {canWrite ? (

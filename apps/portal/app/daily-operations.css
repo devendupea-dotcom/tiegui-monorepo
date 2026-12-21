@@ -168,7 +168,21 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
   }
-  :root .daily-workspace .jobcal-toolbar .jobcal-direct-schedule { justify-self: end; width: auto; max-width: 100%; }
+  :root .portal-shell .jobcal-plan-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  :root .portal-shell .jobcal-plan-actions > .btn {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 44px;
+    width: auto;
+    max-width: 100%;
+    white-space: normal;
+  }
   :root .daily-workspace .jobcal-toolbar-controls { grid-column: 1 / -1; min-width: 0; }
   :root .daily-workspace .jobcal-toolbar .jobcal-workspace-timezone { font-size: 13px; overflow-wrap: anywhere; }
   :root .daily-workspace .jobcal-header-row { padding: 0; border: none; background: none; }
@@ -187,7 +201,7 @@
 }
 @media screen and (max-width: 980px) {
   :root .daily-workspace .jobcal-shell .jobcal-toolbar { row-gap: 10px; }
-  :root .daily-workspace .jobcal-toolbar .jobcal-direct-schedule { padding-inline: 12px; font-size: 14px; }
+  :root .portal-shell .jobcal-plan-actions > .btn { padding-inline: 10px; font-size: 14px; }
   :root .daily-workspace .jobcal-toolbar-primary h1 { font-size: 25px; }
   :root .daily-workspace .jobcal-toolbar .jobcal-workspace-timezone { font-size: 12px; }
   :root .daily-workspace .jobcal-header-row { gap: 4px; }
@@ -196,9 +210,10 @@
   :root .daily-workspace .dispatch-toolbar-actions > .btn.secondary { padding-inline: 6px; font-size: 14px; min-height: 44px; }
   :root .daily-workspace .dispatch-view-toggle .dispatch-toggle { flex: 1; }
 }
-@media screen and (max-width: 374px) {
+@media screen and (max-width: 640px) {
   :root .daily-workspace .jobcal-toolbar { grid-template-columns: minmax(0, 1fr); }
-  :root .daily-workspace .jobcal-toolbar .jobcal-direct-schedule { justify-self: start; }
+  :root .portal-shell .jobcal-plan-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root .portal-shell .jobcal-plan-actions > .btn { padding-inline: 6px; min-width: 0; text-align: center; }
 }
 
 @media screen {

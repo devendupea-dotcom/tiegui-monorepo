@@ -1,0 +1,70 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(2px, 0.8vw, 8px);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekday,
+.legend {
+  color: var(--daily-muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.weekday {
+  font-weight: 650;
+  padding-bottom: 3px;
+}
+
+.grid .day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: clamp(46px, 6vw, 62px);
+  border: 1px solid var(--daily-rule);
+  border-radius: clamp(8px, 1.5vw, 13px);
+  background: var(--daily-soft);
+  color: var(--daily-ink);
+  font-weight: 650;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+.grid .day:hover {
+  background: var(--daily-tint);
+  border-color: var(--daily-accent);
+}
+
+.grid .day[data-selected] {
+  background: var(--daily-accent);
+  border-color: var(--daily-accent);
+  color: var(--daily-on-accent);
+}
+
+.day[aria-current="date"] time,
+.legend u {
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.day .dot {
+  position: absolute;
+  bottom: 4px;
+}

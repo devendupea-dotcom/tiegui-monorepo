@@ -525,8 +525,8 @@
   },
   "calendar": {
     "title": "Calendar",
-    "emptyTitle": "No events yet in your schedule.",
-    "emptyBody": "Add a job or set working hours to populate your calendar.",
+    "blockTime": "Block time",
+    "blockedTime": "Blocked Time",
     "unavailableTitle": "Calendar is temporarily unavailable",
     "unavailableBody": "We hit a server issue loading this workspace calendar. Please refresh in a moment.",
     "jobCalendar": "Job Calendar",
@@ -550,7 +550,6 @@
     "eventsCount": "{count, plural, one {# event} other {# events}}",
     "retrySave": "Retry save",
     "readOnly": "Read-only",
-    "noJobsScheduled": "No jobs scheduled.",
     "scheduleNextOpenTime": "Schedule next open time",
     "findingOpenTime": "Finding open time...",
     "duration": "Duration",

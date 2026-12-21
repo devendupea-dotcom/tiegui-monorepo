@@ -144,7 +144,8 @@ export async function resolveAppScope({
   // Deferred setup unlocks manual tools without changing messaging configuration.
   const onboardingIncomplete = !org.onboardingCompletedAt && !org.onboardingSkippedAt;
   const onboardingPath = nextPath.startsWith("/app/onboarding");
-  if (!actor.internalUser && onboardingIncomplete && !onboardingPath) {
+  // The calendar can use default hours while the workspace is still being set up.
+  if (!actor.internalUser && onboardingIncomplete && !onboardingPath && nextPath !== "/app/calendar") {
     const onboardingUrl = new URL("/app/onboarding", "http://localhost");
     onboardingUrl.searchParams.set("step", "1");
     redirect(withOrgQuery(`${onboardingUrl.pathname}${onboardingUrl.search}`, org.id, actor.internalUser));
