@@ -25,13 +25,13 @@ const modules = {
   "@/lib/phone": { normalizeManualLeadPhone },
 };
 
-function load(file) {
+function load(file, dependencies = modules) {
   const source = readFileSync(new URL("../app/app/" + file + ".tsx", import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
-  vm.runInNewContext(outputText, { exports, require: name => modules[name] ?? {}, URLSearchParams });
+  vm.runInNewContext(outputText, { exports, require: name => dependencies[name] ?? {}, URLSearchParams });
   return exports;
 }
 modules["./daily-create-button"] = load("daily-create-button");
@@ -72,4 +72,29 @@ test("the selected role controls which lead form and invoice links are available
     assert.match(html, /field-notes/);
     assert.ok(html.includes("/app/invoices?create=1&amp;orgId=" + id + "&amp;mobile=1#create-invoice"));
   }
+});
+
+test("dismissing New returns focus to its own trigger and ignores stale close events", () => {
+  const events = [];
+  const { default: Menu } = load("daily-create-button", {
+    ...modules,
+    react: {
+      useId: () => "create",
+      useRef: current => ({ current }),
+      useState: value => [value, next => events.push(next)],
+    },
+  });
+  const [button, dialog] = Menu({ orgId: "3" }).props.children;
+  button.props.ref.current = { focus: options => events.push(options.preventScroll ? "focus" : "scroll") };
+  const element = { close: () => events.push("close") };
+  dialog.props.ref.current = element;
+  dialog.props.onCancel({ preventDefault: () => events.push("cancel") });
+  assert.deepEqual(events, ["cancel", "close", "focus"]);
+  events.length = 0;
+  dialog.props.onClick({ target: {}, currentTarget: element });
+  dialog.props.onClose({ currentTarget: { open: true } });
+  assert.deepEqual(events, []);
+  dialog.props.onClick({ target: element, currentTarget: element });
+  dialog.props.onClose({ currentTarget: { open: false } });
+  assert.deepEqual(events, ["close", "focus", false]);
 });

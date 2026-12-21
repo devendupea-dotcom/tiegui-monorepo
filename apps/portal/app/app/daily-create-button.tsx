@@ -18,6 +18,12 @@ export default function DailyCreateButton({ orgId, canInvoice = false, canAddLea
   const dialog = useRef<HTMLDialogElement>(null);
   const [date, setDate] = useState("");
   const [open, setOpen] = useState(false);
+  // Only dismissals return to New. Add lead and navigation take focus themselves.
+  function dismiss() {
+    dialog.current?.close();
+    trigger.current?.focus({ preventScroll: true });
+  }
+
   const calendar = (action: "schedule" | "block") =>
     createPaths[action] + (date ? "&quickDate=" + encodeURIComponent(date) : "");
   const choices = [
@@ -41,12 +47,14 @@ export default function DailyCreateButton({ orgId, canInvoice = false, canAddLea
         {es ? "Nuevo" : "New"}
       </button>
       <dialog className="daily-create" ref={dialog} id={id} aria-labelledby={id + "-title"}
-        onKeyDown={trapDialogFocus} onClose={() => setOpen(false)}
-        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+        onKeyDown={trapDialogFocus}
+        onCancel={(event) => { event.preventDefault(); dismiss(); }}
+        onClose={(event) => { if (!event.currentTarget.open) setOpen(false); }}
+        onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}>
         <div>
           <div className="daily-create-head">
             <h2 id={id + "-title"}>{es ? "Nuevo" : "New"}</h2>
-            <button type="button" aria-label={es ? "Cerrar" : "Close"} onClick={() => dialog.current?.close()}>
+            <button type="button" aria-label={es ? "Cerrar" : "Close"} onClick={dismiss}>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></svg>
             </button>
           </div>
