@@ -1,5 +1,6 @@
 import "server-only";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
+import { estimateSendFields } from "@/lib/estimate-follow-up";
 
 import {
   Prisma,
@@ -558,10 +559,7 @@ export async function saveEstimate(input: {
             total: normalized.total,
             validUntil: normalized.validUntil,
             status: normalized.status,
-            sentAt:
-              normalized.status === "SENT"
-                ? existing.sentAt || now
-                : existing.sentAt,
+            ...(normalized.status === "SENT" ? estimateSendFields(existing, now) : {}),
             viewedAt:
               normalized.status === "VIEWED"
                 ? existing.viewedAt || now
@@ -940,7 +938,7 @@ export async function markEstimateSent(input: {
       where: { id: existing.id },
       data: {
         status: "SENT",
-        sentAt: existing.sentAt || new Date(),
+        ...estimateSendFields(existing, new Date()),
       },
       include: estimateDetailInclude,
     });

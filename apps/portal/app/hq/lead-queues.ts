@@ -1,3 +1,4 @@
+import { visibleFollowUpWhere } from "@/lib/manual-follow-up";
 import type { Prisma } from "@prisma/client";
 import { activeBookingEventStatuses, bookingEventTypes } from "@/lib/booking-read-model";
 import { endOfToday } from "@/lib/hq";
@@ -13,9 +14,13 @@ export const newUncontactedLeads: Prisma.LeadWhereInput = {
 };
 
 export function followUpsThroughToday(now = new Date()): Prisma.LeadWhereInput {
+  return followUpsInRange({ lte: endOfToday(now) });
+}
+
+export function followUpsInRange(range: Prisma.DateTimeNullableFilter<"Lead">): Prisma.LeadWhereInput {
   return {
     ...notBooked,
-    nextFollowUpAt: { lte: endOfToday(now) },
+    ...visibleFollowUpWhere(range),
     status: { notIn: ["DNC", "NOT_INTERESTED", "BOOKED"] },
   };
 }

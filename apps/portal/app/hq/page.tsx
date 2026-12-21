@@ -29,7 +29,7 @@ export default async function HqDashboardPage({ searchParams }: { searchParams: 
   const [dueCount, newCount, dueLeads, newLeads, companies] = await Promise.all([
     prisma.lead.count({ where: followUp }),
     prisma.lead.count({ where: fresh }),
-    prisma.lead.findMany({ where: followUp, orderBy: [{ nextFollowUpAt: "asc" }, { id: "asc" }], take: 5, select: { ...nextLead, nextFollowUpAt: true } }),
+    prisma.lead.findMany({ where: followUp, orderBy: [{ manualFollowUpAt: "asc" }, { nextFollowUpAt: "asc" }, { id: "asc" }], take: 5, select: { ...nextLead, manualFollowUpAt: true, nextFollowUpAt: true } }),
     prisma.lead.findMany({ where: fresh, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 5, select: nextLead }),
     prisma.organization.findMany({
       select: { id: true, name: true, portalVertical: true },
@@ -87,7 +87,8 @@ export default async function HqDashboardPage({ searchParams }: { searchParams: 
           <div className={styles.sectionHead}><h2>Follow-ups due</h2><a className={styles.action} href="/hq/inbox?due=through_today">View queue</a></div>
           <div className={styles.summaryList}>
             {dueLeads.length ? dueLeads.map(row => {
-              const overdue = row.nextFollowUpAt && row.nextFollowUpAt < now;
+              const dueAt = row.manualFollowUpAt ?? row.nextFollowUpAt;
+              const overdue = dueAt && dueAt < now;
               return (
                 <a key={row.id} className={styles.row} href={`/hq/leads/${row.id}`}>
                   <span><strong>{title(row)}</strong><small>{row.org.name}</small></span>

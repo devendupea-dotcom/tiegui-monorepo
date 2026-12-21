@@ -4,7 +4,7 @@ import { activeBookingEventStatuses, bookingEventTypes } from "@/lib/booking-rea
 import { prisma } from "@/lib/prisma";
 import { requireInternalUser } from "@/lib/session";
 import styles from "../hq.module.css";
-import { followUpsThroughToday } from "../lead-queues";
+import { followUpsInRange } from "../lead-queues";
 import { HQ_INBOX_PAGE_SIZE, hqInboxHref, hqLeadDetailHref, inboxPageWindow, inboxRequestedPage, inboxSearchWhere, inboxStatusWhere } from "./queue";
 import {
   endOfToday,
@@ -66,14 +66,14 @@ export default async function HqInboxPage(
       : due === "today" ? { gte: startOfToday(now), lte: endOfToday(now) }
       : due === "this_week" ? { gte: now, lte: endOfWeek(now) }
       : { lte: endOfToday(now) };
-    clauses.push({ ...followUpsThroughToday(now), nextFollowUpAt: date });
+    clauses.push(followUpsInRange(date));
   }
   const where: Prisma.LeadWhereInput = clauses.length ? { AND: clauses } : {};
   const orderBy: Prisma.LeadOrderByWithRelationInput[] = sort === "newest"
     ? [{ createdAt: "desc" }, { id: "desc" }]
     : sort === "oldest"
       ? [{ createdAt: "asc" }, { id: "asc" }]
-      : [{ nextFollowUpAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }];
+      : [{ manualFollowUpAt: { sort: "asc", nulls: "last" } }, { nextFollowUpAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }];
 
   const [organizations, internalUsers, total] = await Promise.all([
     prisma.organization.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
@@ -86,7 +86,7 @@ export default async function HqInboxPage(
     where, orderBy, skip: window.skip, take: HQ_INBOX_PAGE_SIZE,
     select: {
       id: true, contactName: true, businessName: true, phoneE164: true,
-      status: true, priority: true, nextFollowUpAt: true, createdAt: true,
+      status: true, priority: true, manualFollowUpAt: true, nextFollowUpAt: true, createdAt: true,
       org: { select: { name: true } },
       assignedTo: { select: { name: true, email: true } },
       events: { where: { type: { in: bookingEventTypes }, status: { in: activeBookingEventStatuses } }, select: { id: true }, take: 1 },
@@ -95,7 +95,7 @@ export default async function HqInboxPage(
   const visibleLeads = leads.map(({ events, ...lead }) => ({
     ...lead,
     status: events.length && lead.status !== "DNC" ? "BOOKED" : lead.status,
-    nextFollowUpAt: events.length ? null : lead.nextFollowUpAt,
+    nextFollowUpAt: events.length ? null : lead.manualFollowUpAt ?? lead.nextFollowUpAt,
   }));
   const activeFilterCount = [status, assignedToUserId, orgId, priority, due, contacted].filter(Boolean).length;
 

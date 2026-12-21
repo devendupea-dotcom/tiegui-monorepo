@@ -94,12 +94,14 @@ export async function GET(req: Request, props: RouteContext) {
 
 export async function PATCH(req: Request, props: RouteContext) {
   const params = await props.params;
+  let offlineOwnerVerified = false;
   try {
     const actor = await requireAppApiActor();
     const offlineUserId = req.headers.get("x-offline-user-id");
     if (offlineUserId !== null && offlineUserId !== actor.id) {
       throw new AppApiError("Sign in to the original account to sync this change.", 403);
     }
+    offlineOwnerVerified = offlineUserId === actor.id;
     const scoped = await getScopedJobOrThrow(params.jobId);
 
     assertOrgWriteAccess(actor, scoped.orgId);
@@ -124,7 +126,8 @@ export async function PATCH(req: Request, props: RouteContext) {
     });
 
     if (error instanceof AppApiError) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+      const code = offlineOwnerVerified && error.status === 403 ? "OFFLINE_JOB_FORBIDDEN" : undefined;
+      return NextResponse.json({ ok: false, error: error.message, code }, { status: error.status });
     }
 
     const schemaMessage = getDispatchSchemaErrorMessage(error);

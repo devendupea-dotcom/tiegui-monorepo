@@ -17,6 +17,10 @@ import { prisma } from "@/lib/prisma";
 import type { AppScope } from "./_lib/portal-scope";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { isEndeavorPortal } from "@/lib/endeavor-portal";
+import { workerLeadScope } from "@/lib/job-worker-scope";
+import { loadTodayAttention } from "@/lib/today-attention";
+import { loadDueQuotes } from "@/lib/quote-reminders";
+import { quoteTasks } from "./quote-tasks";
 import { DailyTodayList } from "./owner-today-view";
 
 type WorkerOpsDashboardProps = {
@@ -24,17 +28,6 @@ type WorkerOpsDashboardProps = {
   viewer: AnalyticsViewer;
   mobile: boolean;
 };
-
-function buildWorkerLeadScope(userId: string): Prisma.LeadWhereInput {
-  return {
-    OR: [
-      { assignedToUserId: userId },
-      { createdByUserId: userId },
-      { events: { some: { assignedToUserId: userId } } },
-      { events: { some: { workerAssignments: { some: { workerUserId: userId } } } } },
-    ],
-  };
-}
 
 function buildWorkerEventScope(userId: string): Prisma.EventWhereInput {
   return {
@@ -76,10 +69,10 @@ export default async function WorkerOpsDashboard({ scope, viewer, mobile }: Work
     date: addDaysToDateKey(localDateFromUtc(now, DEFAULT_CALENDAR_TIMEZONE), 7),
     timeZone: DEFAULT_CALENDAR_TIMEZONE,
   }).startUtc;
-  const leadScope = buildWorkerLeadScope(viewer.id);
+  const leadScope = workerLeadScope(scope.orgId, viewer.id);
   const eventScope = buildWorkerEventScope(viewer.id);
 
-  const [workerSummary, assignedJobsCount, todayScheduleCount, nextJob, upcomingJobs, conversationCandidates] = await Promise.all([
+  const [workerSummary, assignedJobsCount, todayScheduleCount, nextJob, upcomingJobs, attention, quotes, config] = await Promise.all([
     getPortalSummaryMetrics({ viewer, range: "7d" }),
     prisma.event.count({
       where: {
@@ -160,29 +153,18 @@ export default async function WorkerOpsDashboard({ scope, viewer, mobile }: Work
         },
       },
     }),
-    prisma.lead.findMany({
-      where: {
-        orgId: scope.orgId,
-        lastInboundAt: { not: null },
-        ...leadScope,
-      },
-      orderBy: [{ lastInboundAt: "desc" }],
-      take: 40,
-      select: {
-        id: true,
-        contactName: true,
-        businessName: true,
-        phoneE164: true,
-        lastInboundAt: true,
-        lastOutboundAt: true,
-      },
+    loadTodayAttention(scope.orgId, now, 5, viewer.id),
+    loadDueQuotes({ orgId: scope.orgId, workerId: viewer.id }, now, 3),
+    prisma.orgDashboardConfig.findUnique({
+      where: { orgId: scope.orgId }, select: { calendarTimezone: true },
     }),
   ]);
-
-  const repliesNeeded = conversationCandidates.filter(
-    (lead) => lead.lastInboundAt && (!lead.lastOutboundAt || lead.lastOutboundAt < lead.lastInboundAt),
-  );
-
+  const conversationCandidates = await prisma.lead.findMany({
+    where: { ...leadScope, id: { in: attention.preview.map(item => item.id) } },
+    select: { id: true, contactName: true, businessName: true, phoneE164: true },
+  });
+  const timeZone = config?.calendarTimezone || DEFAULT_CALENDAR_TIMEZONE;
+  const es = locale.startsWith("es");
   const href = (path: string) => buildWorkspaceHref(path, { orgId: scope.orgId, mobile });
   const calendar = href("/app/calendar");
   const canCreate = viewer.calendarAccessRole === "WORKER" && !isEndeavorPortal(scope.orgId);
@@ -200,17 +182,33 @@ export default async function WorkerOpsDashboard({ scope, viewer, mobile }: Work
     isNext: job.id === nextJob?.id,
     href: job.leadId ? href(`/app/jobs/${job.leadId}`) : calendar,
   }));
-  const tasks = repliesNeeded.slice(0, 5).map(lead => {
-    const target = href(`/app/jobs/${lead.id}?tab=messages`);
-    return {
+  const tasks = attention.preview.flatMap(item => {
+    const lead = conversationCandidates.find(row => row.id === item.id);
+    if (!lead) return [];
+    const detail = href(`/app/jobs/${lead.id}`);
+    const target = lead.phoneE164 ? href(`/app/jobs/${lead.id}?tab=messages`) : detail;
+    const canCall = canCreate && item.status === "needs_callback" && lead.phoneE164;
+    const reminder = item.reminderAt && {
+      kind: "lead" as const, dueAt: item.reminderAt, canEdit: canCreate,
+      callHref: canCreate && lead.phoneE164 ? "tel:" + lead.phoneE164 : undefined,
+    };
+    const due = reminder || item.status === "no_action";
+    const preview = due ? (es ? "Seguimiento pendiente" : "Follow-up due")
+      : item.status === "needs_callback" ? (es ? "Llamada perdida" : "Missed call")
+      : t("dashboard.worker.replyQueue.needsReply");
+    return [{
       id: lead.id,
       name: lead.contactName || lead.businessName || lead.phoneE164 || "Lead",
-      preview: lead.phoneE164 && (lead.contactName || lead.businessName) ? lead.phoneE164 : t("dashboard.worker.replyQueue.needsReply"),
-      activityLabel: lead.lastInboundAt ? formatDateLabel(lead.lastInboundAt, locale) : t("dashboard.worker.replyQueue.now"),
-      actionLabel: canCreate ? t("dashboard.focus.reply") : t("dashboard.worker.replyQueue.emptyAction"),
-      href: target,
-      actionHref: target,
-    };
+      preview,
+      activityLabel: item.at ? formatDateTimeForDisplay(item.at, {
+        month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+      }, { locale, timeZone }) : t("dashboard.worker.replyQueue.now"),
+      actionLabel: !canCreate || !lead.phoneE164 ? (es ? "Abrir" : "Open")
+        : reminder ? (es ? "Mensaje" : "Text") : canCall ? t("dashboard.focus.moveCall") : t("dashboard.focus.reply"),
+      href: reminder ? detail : target,
+      actionHref: !reminder && canCall ? "tel:" + lead.phoneE164 : target,
+      reminder: reminder || undefined,
+    }];
   });
   const steps = [
     ["capture", "/app/jobs"],
@@ -240,12 +238,15 @@ export default async function WorkerOpsDashboard({ scope, viewer, mobile }: Work
         emptyAttention: t("dashboard.worker.replyQueue.emptyTitle"), emptySchedule: t("dashboard.worker.assignedJobs.emptyTitle"),
       }}
       leads={tasks}
+      breakdown={attention.counts}
+      moreLeadsHref={href("/app/inbox?lane=attention")}
+      quotes={quoteTasks(quotes, { orgId: scope.orgId, mobile, locale, timeZone, canEdit: canCreate })}
       jobs={visitRows}
-      leadCount={repliesNeeded.length}
+      leadCount={attention.count}
       visitCount={Math.max(assignedJobsCount, visitRows.length)}
       inbox={href("/app/inbox")}
       calendar={calendar}
-      moreLeads={repliesNeeded.length > tasks.length ? t("dashboard.focus.countShown", { shown: tasks.length, count: repliesNeeded.length }) : undefined}
+      moreLeads={attention.count > tasks.length ? t("dashboard.focus.countShown", { shown: tasks.length, count: attention.count }) : undefined}
       moreVisits={assignedJobsCount > visitRows.length ? t("dashboard.focus.countShown", { shown: visitRows.length, count: assignedJobsCount }) : undefined}
     >
       <div className="day-shortcuts">

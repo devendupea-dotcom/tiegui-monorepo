@@ -13,6 +13,9 @@ function queueKey(userId: string) {
 const OUTBOX_EVENT = "tiegui:offline-outbox-updated";
 
 const outboxStore = createStore(OUTBOX_DB_NAME, OUTBOX_STORE_NAME);
+// The background sync uses a fresh signal for each signed-in session. A
+// stale tab must stop posting after an account switch or expired session.
+const pausedSessions = new WeakSet<AbortSignal>();
 
 type OutboxAction = "appendJobNote" | "updateJobStatus";
 type OutboxMethod = "POST" | "PATCH";
@@ -28,9 +31,11 @@ export type OfflineOutboxItem = {
   createdAt: string;
   attempts: number;
   lastError: string | null;
+  accessDenied?: boolean;
 };
 
 type QueueMutationInput = {
+  idempotencyKey?: string;
   action: OutboxAction;
   jobId: string;
   endpoint: string;
@@ -66,7 +71,7 @@ async function readQueue(userId: string): Promise<OfflineOutboxItem[]> {
   return raw.filter(isQueueItem);
 }
 
-async function updateQueue(userId: string, change: (items: OfflineOutboxItem[]) => OfflineOutboxItem[]) {
+async function updateQueue(userId: string, change: (items: OfflineOutboxItem[]) => OfflineOutboxItem[], syncedJobs: string[] = []) {
   let count = 0;
   await update<OfflineOutboxItem[]>(queueKey(userId), (current) => {
     const nextQueue = change(Array.isArray(current) ? current.filter(isQueueItem) : []);
@@ -77,7 +82,7 @@ async function updateQueue(userId: string, change: (items: OfflineOutboxItem[]) 
     window.dispatchEvent(
       new CustomEvent(OUTBOX_EVENT, {
         detail: {
-          pendingCount: count,
+          pendingCount: count, syncedJobs,
         },
       }),
     );
@@ -85,15 +90,15 @@ async function updateQueue(userId: string, change: (items: OfflineOutboxItem[]) 
   return count;
 }
 
-export function subscribeOfflineOutbox(listener: (pendingCount: number) => void): () => void {
+export function subscribeOfflineOutbox(listener: (pendingCount: number, syncedJobs: string[]) => void): () => void {
   if (typeof window === "undefined") {
     return () => undefined;
   }
 
   const handler = (event: Event) => {
-    const customEvent = event as CustomEvent<{ pendingCount?: unknown }>;
+    const customEvent = event as CustomEvent<{ pendingCount?: unknown; syncedJobs?: string[] }>;
     const pendingCount = Number(customEvent.detail?.pendingCount || 0);
-    listener(Number.isFinite(pendingCount) ? pendingCount : 0);
+    listener(Number.isFinite(pendingCount) ? pendingCount : 0, customEvent.detail?.syncedJobs ?? []);
   };
 
   window.addEventListener(OUTBOX_EVENT, handler);
@@ -116,18 +121,82 @@ export async function enqueueOfflineMutation(userId: string, input: QueueMutatio
     endpoint: input.endpoint,
     method: input.method,
     body: input.body,
-    idempotencyKey: createId(),
+    idempotencyKey: input.idempotencyKey ?? createId(),
     createdAt: new Date().toISOString(),
     attempts: 0,
     lastError: null,
   };
 
   if (!isQueueItem(nextItem)) throw new Error("Unsupported offline action.");
-  await updateQueue(userId, (queue) => [
-    ...queue.filter((item) => input.action !== "updateJobStatus" || item.action !== input.action || item.jobId !== input.jobId),
-    nextItem,
-  ]);
-  return nextItem;
+  let queued = nextItem;
+  await updateQueue(userId, (queue) => {
+    if (nextItem.action === "appendJobNote") {
+      const existing = queue.find(item => item.action === nextItem.action &&
+        item.jobId === nextItem.jobId && item.idempotencyKey === nextItem.idempotencyKey);
+      if (existing) {
+        if (existing.body.body !== nextItem.body.body) throw new Error("Conflicting note retry.");
+        queued = existing;
+        return queue;
+      }
+      return [...queue, nextItem];
+    }
+    return [
+      ...queue.filter(item => item.action !== nextItem.action || item.jobId !== nextItem.jobId),
+      nextItem,
+    ];
+  });
+  return queued;
+}
+
+export function newJobNote(userId: string, jobId: string, body: string, key = createId()) {
+  return { userId, jobId, body: body.trim(), key };
+}
+export type JobNote = ReturnType<typeof newJobNote>;
+
+export type NoteResult = "saved" | "queued" | "unconfirmed" | "rejected";
+
+export async function submitJobNote(note: JobNote, offline: boolean): Promise<NoteResult> {
+  const { userId, jobId, body, key } = note;
+  if (!userId || !body || body.length > 4000 || !key) return "rejected";
+  const request = {
+    action: "appendJobNote", method: "POST", endpoint: `/api/jobs/${jobId}/notes`,
+    jobId, body: { body }, idempotencyKey: key,
+  } as const;
+  // Persist the exact request before sending. A tab closed mid-request can
+  // then recover with the same receipt, even if the server already committed.
+  const queued = offline ? await enqueueOfflineMutation(userId, request).catch(() => null) : null;
+  const uncertain = queued ? "queued" : "unconfirmed";
+  if (queued && !navigator.onLine) return "queued";
+  let result: "saved" | "rejected";
+  try {
+    const response = await fetch(request.endpoint, {
+      method: request.method,
+      redirect: "error",
+      signal: AbortSignal.timeout(20_000),
+      headers: {
+        "content-type": "application/json",
+        "x-idempotency-key": key,
+        "x-offline-user-id": userId,
+      },
+      body: JSON.stringify(request.body),
+    });
+    const data = await response.json();
+    if (response.ok && data?.ok === true) result = "saved";
+    else if (data?.ok === false && [400, 401, 403, 404, 422].includes(response.status)) result = "rejected";
+    else return uncertain;
+  } catch {
+    return uncertain;
+  }
+  if (queued) {
+    // Only remove the request we confirmed, never an edit or another note.
+    await updateQueue(userId, items => items.filter(item => item.id !== queued.id)).catch(() => {});
+  }
+  return result;
+}
+
+export async function getPendingJobNotes(userId: string, jobId: string) {
+  const notes = (await readQueue(userId)).filter(item => item.action === "appendJobNote" && item.jobId === jobId);
+  return { count: notes.length, failed: notes.some(item => item.attempts > 0) };
 }
 
 function isOfflineLikeError(error: unknown): boolean {
@@ -141,7 +210,7 @@ function isOfflineLikeError(error: unknown): boolean {
   return message.includes("failed to fetch") || message.includes("networkerror");
 }
 
-export async function replayOfflineOutbox(userId: string, signal?: AbortSignal): Promise<{
+export async function replayOfflineOutbox(userId: string, signal?: AbortSignal, noteJobId?: string): Promise<{
   processed: number;
   failed: number;
   remaining: number;
@@ -151,18 +220,22 @@ export async function replayOfflineOutbox(userId: string, signal?: AbortSignal):
     return { processed: 0, failed: 0, remaining: 0 };
   }
 
-  if (typeof navigator !== "undefined" && !navigator.onLine) {
+  if ((signal && pausedSessions.has(signal)) || (typeof navigator !== "undefined" && !navigator.onLine)) {
     return { processed: 0, failed: 0, remaining: queue.length };
   }
 
   const results = new Map<string, OfflineOutboxItem | null>();
+  const syncedJobs: string[] = [];
   let processed = 0;
   let failed = 0;
 
   for (let index = 0; index < queue.length; index += 1) {
     const item = queue[index];
     if (signal?.aborted) break;
-    if (!item) continue;
+    if (!item || (noteJobId && (item.action !== "appendJobNote" || item.jobId !== noteJobId))) continue;
+    // Keep denied work available for an explicit note retry or a replacement
+    // status. Polling every 30 seconds cannot restore job permissions.
+    if (item.accessDenied && !noteJobId) continue;
 
     try {
       const response = await fetch(item.endpoint, {
@@ -177,14 +250,27 @@ export async function replayOfflineOutbox(userId: string, signal?: AbortSignal):
         body: JSON.stringify(item.body),
       });
 
-      const payload = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-      if (response.status === 401 || response.status === 403) break;
+      const payload = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; code?: string } | null;
+      if (response.status === 401 || response.status === 403) {
+        // Only a server-confirmed owner can have a job-level denial. An
+        // unknown 403 (including older servers) must stop the whole replay.
+        const denied = response.status === 403 && payload?.code === "OFFLINE_JOB_FORBIDDEN";
+        results.set(item.id, {
+          ...item, attempts: item.attempts + 1, lastError: "Access required.",
+          accessDenied: denied || item.accessDenied,
+        });
+        failed += 1;
+        if (denied) continue;
+        if (signal) pausedSessions.add(signal);
+        break;
+      }
       if (!response.ok || !payload?.ok) {
         const message = payload?.error || `Request failed with status ${response.status}.`;
         throw new Error(message);
       }
 
       results.set(item.id, null);
+      if (item.action === "appendJobNote") syncedJobs.push(item.jobId);
       processed += 1;
     } catch (error) {
       if (signal?.aborted) break;
@@ -210,7 +296,7 @@ export async function replayOfflineOutbox(userId: string, signal?: AbortSignal):
     current.flatMap((item) => {
       const result = results.get(item.id);
       return result === null ? [] : [result ?? item];
-    }),
+    }), syncedJobs,
   );
   return { processed, failed, remaining };
 }

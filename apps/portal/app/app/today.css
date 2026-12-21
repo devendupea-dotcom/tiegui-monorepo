@@ -100,6 +100,31 @@
 }
 .daily-today .day-disclosure .day-face { background: #e3edf9; color: #345c80; }
 .daily-today .day-task[data-invoice] .day-face { background: #eee9f6; color: #654e85; }
+.daily-today .day-task[data-reminder] .day-face {
+  color: var(--day-action);
+  background: var(--daily-tint, #e5f2ec);
+}
+.daily-today .day-follow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  align-items: center;
+  margin-top: 3px;
+}
+.daily-today .day-follow-actions > [data-follow-up-actions] { min-width: 0; }
+.daily-today .day-follow-actions .day-action { min-height: 44px; }
+.daily-today .day-breakdown {
+  padding: 10px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  color: var(--daily-muted, #5d7068);
+  border-bottom: var(--day-line);
+  list-style: none;
+  margin: 0;
+  font-size: 12px;
+}
+.daily-today .day-breakdown strong { font-variant-numeric: tabular-nums; color: var(--daily-ink, inherit); }
 .daily-today .day-task .day-thread {
   display: block;
   color: inherit;

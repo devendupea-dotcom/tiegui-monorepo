@@ -1,5 +1,7 @@
 import { selectWorkdayFocus } from "@/lib/workday-focus";
 import { loadTodayAttention } from "@/lib/today-attention";
+import { loadDueQuotes } from "@/lib/quote-reminders";
+import { quoteTasks } from "./quote-tasks";
 import type { CalendarAccessRole, Prisma } from "@prisma/client";
 import {
   ensureTimeZone,
@@ -55,8 +57,9 @@ export default async function OwnerCommandCenter({
     id: true, title: true, customerName: true, addressLine: true,
     startAt: true, allDay: true, status: true, leadId: true, jobId: true,
   } satisfies Prisma.EventSelect;
-  const [attention, jobCount, jobs, nextVisit, overdue, invoices] = await Promise.all([
+  const [attention, quotes, jobCount, jobs, nextVisit, overdue, invoices] = await Promise.all([
     loadTodayAttention(scope.orgId, now),
+    loadDueQuotes({ orgId: scope.orgId }, now, 3),
     prisma.event.count({ where: jobsWhere }),
     prisma.event.findMany({
       where: jobsWhere,
@@ -122,7 +125,7 @@ export default async function OwnerCommandCenter({
   const leads = attention.preview.flatMap((item) => {
     const lead = leadRows.find((row) => row.id === item.id);
     return lead
-      ? [{ ...lead, followUpStatus: item.status, activityAt: item.at }]
+      ? [{ ...lead, followUpStatus: item.status, activityAt: item.at, reminderAt: item.reminderAt }]
       : [];
   });
   const href = (path: string) =>
@@ -140,7 +143,7 @@ export default async function OwnerCommandCenter({
     formatDateTimeForDisplay(at, { hour: "numeric", minute: "2-digit" }, { locale, timeZone });
   const chosen = selectWorkdayFocus({
     nowMs: now.getTime(), nextVisitStartMs: nextVisit?.startAt.getTime(),
-    hasLead: Boolean(leads[0]), hasOverdueInvoice: Boolean(invoices[0]),
+    hasLead: Boolean(leads[0] || quotes.rows.length), hasOverdueInvoice: Boolean(invoices[0]),
   });
   const visits = nextVisit && !jobs.some((job) => job.id === nextVisit.id)
     ? [...jobs, nextVisit]
@@ -164,6 +167,8 @@ export default async function OwnerCommandCenter({
       }}
       mobile={mobile}
       locale={locale}
+      breakdown={attention.counts}
+      quotes={quoteTasks(quotes, { orgId: scope.orgId, mobile, locale, timeZone, canEdit: true })}
       prioritizeVisit={chosen === "visit"}
       pipeline={{ label: t("jobs.queueTitle"), href: href("/app/jobs") }}
       dateLabel={formatDateTimeForDisplay(
@@ -209,8 +214,9 @@ export default async function OwnerCommandCenter({
       leads={leads.map((lead) => ({
         id: lead.id,
         name: lead.contactName || lead.businessName || lead.phoneE164 || "Lead",
-        preview:
-          lead.calls[0] &&
+        preview: lead.reminderAt
+          ? (spanish ? "Seguimiento pendiente" : "Follow-up due")
+          : lead.calls[0] &&
           (!lead.messages[0] ||
             lead.calls[0].startedAt > lead.messages[0].createdAt)
             ? `${translateStatusLabel(lead.calls[0].status, t)} · ${formatDateTimeForDisplay(lead.calls[0].startedAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, { locale, timeZone })}`
@@ -218,16 +224,26 @@ export default async function OwnerCommandCenter({
               lead.conversationState?.workSummary ||
               lead.city ||
               lead.phoneE164 || (spanish ? "Sin teléfono" : "No phone number"),
-        ...leadDestination(lead),
-        statusLabel: lead.conversationState?.stage === "HUMAN_TAKEOVER"
+        ...(lead.reminderAt ? {
+          reminder: { kind: "lead" as const, dueAt: lead.reminderAt, canEdit: true,
+            callHref: lead.phoneE164 ? "tel:" + lead.phoneE164 : undefined },
+          actionLabel: lead.phoneE164 ? (spanish ? "Mensaje" : "Text") : (spanish ? "Abrir" : "Open"),
+          actionHref: href("/app/jobs/" + encodeURIComponent(lead.id) + (lead.phoneE164 ? "?tab=messages" : "")),
+        } : leadDestination(lead)),
+        statusLabel: lead.reminderAt
+          ? (lead.followUpStatus === "needs_callback" ? (spanish ? "Llamada perdida" : "Missed call")
+            : lead.followUpStatus === "waiting_reply" ? (spanish ? "Por responder" : "Reply needed") : undefined)
+          : lead.conversationState?.stage === "HUMAN_TAKEOVER"
           ? t("dashboard.focus.review")
           : lead.followUpStatus === "waiting_reply"
             ? undefined
             : lead.followUpStatus === "needs_callback"
               ? (spanish ? "Necesita devolución de llamada" : "Needs callback")
               : (spanish ? "Seguimiento pendiente" : "Follow-up due"),
-        activityLabel: activityLabel(lead.activityAt),
-        href: href(`/app/inbox?leadId=${encodeURIComponent(lead.id)}`),
+        activityLabel: lead.reminderAt
+          ? formatDateTimeForDisplay(lead.reminderAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, { locale, timeZone })
+          : activityLabel(lead.activityAt),
+        href: lead.reminderAt ? href("/app/jobs/" + encodeURIComponent(lead.id)) : href(`/app/inbox?leadId=${encodeURIComponent(lead.id)}`),
       }))}
       jobs={visits.map((job) => ({
         id: job.id,

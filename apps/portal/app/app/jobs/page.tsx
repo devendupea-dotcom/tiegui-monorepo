@@ -1,3 +1,4 @@
+import { compareDueLeads, visibleFollowUpWhere } from "@/lib/manual-follow-up";
 import { contactMethod, currentStaffStep, contactTime, latestStaffContact } from "@/lib/staff-contact";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { leadQueueOrder } from "@/lib/lead-queue-order";
@@ -5,6 +6,7 @@ import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
 import { canManageAnyOrgJobs } from "@/lib/app-api-permissions";
+import { workerLeadScope } from "@/lib/job-worker-scope";
 import { endeavorLeadCallHref } from "@/lib/endeavor-lead-actions";
 import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import Link from "next/link";
@@ -304,29 +306,15 @@ export default async function JobsPage(props: {
   const simpleInquiryQueue = endeavorInquiry && lane === "pipeline";
   const handoffs = endeavorInquiry && !viewer.internalUser && canManageAnyOrgJobs(viewer);
   const mine = handoffs && getParam(searchParams?.mine) === "1";
-  const locale = await getRequestLocale();
-  const workerScoped = isWorkerScopedPageViewer(viewer);
-  const workerId = workerScoped ? viewer.id : null;
+  const [locale, dashboard] = await Promise.all([
+    getRequestLocale(),
+    prisma.orgDashboardConfig.findUnique({ where: { orgId: scope.orgId }, select: { calendarTimezone: true } }),
+  ]);
+  const display = { locale, timeZone: dashboard?.calendarTimezone };
 
   const where: Prisma.LeadWhereInput = {
-    orgId: scope.orgId,
+    ...(isWorkerScopedPageViewer(viewer) ? workerLeadScope(scope.orgId, viewer.id) : { orgId: scope.orgId }),
     ...(mine && { assignedToUserId: viewer.id }),
-    ...(workerScoped
-      ? {
-          OR: [
-            { assignedToUserId: workerId! },
-            { createdByUserId: workerId! },
-            { events: { some: { assignedToUserId: workerId! } } },
-            {
-              events: {
-                some: {
-                  workerAssignments: { some: { workerUserId: workerId! } },
-                },
-              },
-            },
-          ],
-        }
-      : {}),
   };
 
   if (isLeadPriority(priority)) {
@@ -355,9 +343,9 @@ export default async function JobsPage(props: {
   }
   if (dueOnly) {
     filters.push({
-      nextFollowUpAt: { lte: new Date() },
+      ...visibleFollowUpWhere({ lte: new Date() }),
       events: { none: activeBooking },
-      status: { notIn: ["DNC", "NOT_INTERESTED"] },
+      status: { notIn: ["DNC", "NOT_INTERESTED", "BOOKED"] },
     });
   }
   const queueSort = leadQueueOrder(dueOnly);
@@ -385,6 +373,8 @@ export default async function JobsPage(props: {
     where,
     select: {
       ...seedReviewSelect(scope.orgId),
+      manualFollowUpAt: true,
+      nextFollowUpAt: true,
       id: true,
       phoneE164: true,
       invoices: {
@@ -407,6 +397,7 @@ export default async function JobsPage(props: {
     },
     orderBy: queueSort,
   });
+  if (dueOnly) candidates.sort(compareDueLeads);
   const seedIds = new Set(candidates.filter(isSeedReviewRow).map(({ id }) => id));
   const liveCandidates = candidates.filter(({ id }) => !seedIds.has(id));
   const canRestoreSeed = !viewer.internalUser && viewer.calendarAccessRole === "OWNER";
@@ -468,6 +459,7 @@ export default async function JobsPage(props: {
       city: true,
       intakeLocationText: true,
       businessType: true,
+      manualFollowUpAt: true,
       nextFollowUpAt: true,
       updatedAt: true,
       customer: {
@@ -573,6 +565,7 @@ export default async function JobsPage(props: {
   const returnToLeadQueue = encodeURIComponent(buildJobsHref({ page: String(pageResults.page) }));
   const leadDetailHref = (id: string, tab = "overview") =>
     scopedHref(`/app/jobs/${encodeURIComponent(id)}?tab=${tab}&fromLeads=${returnToLeadQueue}`);
+  if (dueOnly) jobs.sort(compareDueLeads);
   const hydratedJobs = jobs.map((job) => {
     const activeEvent = activeEventsByLead.get(job.id);
     const bookingProjection = deriveLeadBookingProjection({
@@ -614,13 +607,14 @@ export default async function JobsPage(props: {
     const operationalJobHref = operationalJob?.id
       ? scopedHref(`/app/jobs/records/${operationalJob.id}`)
       : null;
+    const nextFollowUpAt = ["BOOKED", "DNC", "NOT_INTERESTED"].includes(bookingProjection.derivedLeadStatus)
+      ? null
+      : job.manualFollowUpAt ?? job.nextFollowUpAt;
     const resolvedWorkflow = resolveContractorWorkflow({
       buyerInquiry: endeavorInquiry,
       hasMessagingWorkspace: job.messages.length > 0,
       latestMessageDirection: job.messages[0]?.direction || null,
-      nextFollowUpAt: bookingProjection.hasActiveBooking
-        ? null
-        : job.nextFollowUpAt,
+      nextFollowUpAt,
       latestEstimateStatus: latestEstimate?.status || null,
       hasScheduledJob: bookingProjection.hasActiveBooking,
       hasOperationalJob: Boolean(operationalJob?.id),
@@ -655,9 +649,7 @@ export default async function JobsPage(props: {
       ...job,
       displayName: endeavorDemoLeadName(scope.orgId, job),
       status: bookingProjection.derivedLeadStatus,
-      nextFollowUpAt: bookingProjection.hasActiveBooking
-        ? null
-        : job.nextFollowUpAt,
+      nextFollowUpAt,
       locationLabel,
       workTypeLabel,
       operationalJobId: operationalJob?.id || null,
@@ -1052,7 +1044,7 @@ export default async function JobsPage(props: {
                             overdue
                               ? "jobs.overdueFollowUpLabel"
                               : "jobs.followUpLabel",
-                            { value: formatDateTime(job.nextFollowUpAt) },
+                            { value: formatDateTime(job.nextFollowUpAt, display) },
                           )
                         : undefined
                     }
@@ -1079,7 +1071,7 @@ export default async function JobsPage(props: {
                         </span>
                         <span>
                           {t("jobs.updatedLabel", {
-                            value: formatDateTime(job.updatedAt),
+                            value: formatDateTime(job.updatedAt, display),
                           })}
                         </span>
                         {job.invoices[0] ? (
@@ -1286,7 +1278,7 @@ export default async function JobsPage(props: {
                             {job.nextFollowUpAt ? (
                               <span className="muted">
                                 {t("jobs.followUpLabel", {
-                                  value: formatDateTime(job.nextFollowUpAt),
+                                  value: formatDateTime(job.nextFollowUpAt, display),
                                 })}
                               </span>
                             ) : null}
@@ -1299,7 +1291,7 @@ export default async function JobsPage(props: {
                           </div>
                         </td>
                         <td className="lead-table-date">
-                          <time dateTime={job.updatedAt.toISOString()}>{formatDateTime(job.updatedAt)}</time>
+                          <time dateTime={job.updatedAt.toISOString()}>{formatDateTime(job.updatedAt, display)}</time>
                         </td>
                       </tr>
                     );

@@ -52,7 +52,8 @@ async function schedule(params, events = [], count = events.length) {
     "@/lib/calendar/dates": dates,
     "@/lib/workspace-tools": workspace,
     "@/lib/hq": { formatDateTime: String, formatLabel: String },
-    "../lead-queues": { followUpsThroughToday: () => ({}) },
+    "../lead-queues": { followUpsInRange: () => ({}) },
+    "@/lib/manual-follow-up": compile("lib/manual-follow-up.ts")(),
   }, Clock);
   const nodes = flatten(await component.default({ searchParams: Promise.resolve(params) }));
   const grid = nodes.find((node) => node?.["aria-label"] === "Choose a day");

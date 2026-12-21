@@ -77,6 +77,7 @@ export default async function ClientInboxPage(props: {
       }
       smsDisabledForWorkspace={smsDisabledForWorkspace}
       showDemo={hasEndeavorInboxDemo(scope.orgId)}
+      initialAttention={getParam(searchParams?.lane) === "attention"}
       initialLeadId={requestedLeadId}
       initialOpenContextEditor={requestedContext === "edit"}
     />

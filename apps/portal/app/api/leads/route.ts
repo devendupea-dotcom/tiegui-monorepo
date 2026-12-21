@@ -1,3 +1,11 @@
+import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import {
+  buildScopedClientMutationIdempotencyKey,
+  claimClientMutationReceipt,
+  normalizeClientMutationIdempotencyKey,
+  storeClientMutationReceiptResponse,
+} from "@/lib/client-mutation-receipts";
 import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
 import { hasLeadSeedSignal } from "@/lib/lead-seed-review";
@@ -174,7 +182,7 @@ function parseSchedule(payload: CreateLeadPayload["schedule"] | undefined): {
   };
 }
 
-async function resolveWorkerIds(input: {
+async function resolveWorkerIds(tx: Prisma.TransactionClient, input: {
   orgId: string;
   actor: Awaited<ReturnType<typeof requireAppApiActor>>;
   requestedWorkerIds: string[];
@@ -192,7 +200,7 @@ async function resolveWorkerIds(input: {
     return [input.actor.id];
   }
 
-  const users = await prisma.user.findMany({
+  const users = await tx.user.findMany({
     where: {
       id: { in: fallback },
       OR: input.actor.internalUser ? [{ orgId: input.orgId }, { role: "INTERNAL" }] : [{ orgId: input.orgId }],
@@ -227,6 +235,47 @@ function readCookieValue(req: Request, cookieName: string): string | null {
   return null;
 }
 
+const LEAD_RECEIPT_ROUTE = "quick-lead-create";
+type LeadReceipt = { leadId: string; fingerprint: string };
+
+class ReviewCustomerMatch extends Error {
+  constructor(readonly matches: { id: string }[]) {
+    super("Review the customer match before saving.");
+  }
+}
+
+function requestKey(req: Request, actorId: string) {
+  const expectedActor = req.headers.get("X-TieGui-Actor");
+  if (expectedActor !== null && expectedActor !== actorId) {
+    throw new AppApiError("Sign in to the original account to check this save.", 403);
+  }
+  const raw = req.headers.get("Idempotency-Key");
+  if (raw === null) return null;
+  const key = normalizeClientMutationIdempotencyKey(raw);
+  if (!key) throw new AppApiError("Invalid save identifier.", 400);
+  return buildScopedClientMutationIdempotencyKey(`quick-lead:${actorId}`, key);
+}
+
+// A reloaded tab can check its opaque save token without keeping customer details on disk.
+export async function GET(req: Request) {
+  const headers = { "Cache-Control": "private, no-store" };
+  try {
+    const actor = await requireAppApiActor();
+    const orgId = await resolveActorOrgId({ actor, requestedOrgId: new URL(req.url).searchParams.get("orgId") });
+    await assertCanCreateOrganicLead(actor, orgId);
+    const key = requestKey(req, actor.id);
+    if (!key) throw new AppApiError("Save identifier is required.", 400);
+    const receipt = await prisma.clientMutationReceipt.findUnique({
+      where: { orgId_idempotencyKey: { orgId, idempotencyKey: key } },
+      select: { route: true, responseJson: true },
+    });
+    const saved = receipt?.route === LEAD_RECEIPT_ROUTE ? receipt.responseJson as LeadReceipt | null : null;
+    return NextResponse.json({ ok: true, lead: saved ? { id: saved.leadId } : null }, { headers });
+  } catch (error) {
+    return NextResponse.json({ ok: false }, { status: error instanceof AppApiError ? error.status : 500, headers });
+  }
+}
+
 export async function POST(req: Request) {
   try {
     const actor = await requireAppApiActor();
@@ -246,6 +295,7 @@ export async function POST(req: Request) {
 
     await assertCanCreateOrganicLead(actor, orgId);
 
+    const key = requestKey(req, actor.id);
     const name = typeof payload.name === "string" ? payload.name.trim() : "";
     if (payload.phone != null && typeof payload.phone !== "string") {
       throw new AppApiError("Phone must be a valid number or left blank.", 400);
@@ -292,58 +342,74 @@ export async function POST(req: Request) {
     if (payload.scheduleNow && !schedule) {
       throw new AppApiError("Schedule start time is required when scheduleNow is enabled.", 400);
     }
-    const workerIds = schedule
-      ? await resolveWorkerIds({
-          orgId,
-          actor,
-          requestedWorkerIds: schedule.workerIds,
-        })
-      : [];
-
     const linkCustomerId = (payload.linkCustomerId || "").trim() || null;
     // A missing phone is not an identity. Neither a shared email nor the first
     // customer with a null phone is a safe implicit link.
     if (linkCustomerId && !phoneE164) {
       throw new AppApiError("A phone number is needed to confirm the selected customer.", 400);
     }
-    const existingMatches = phoneE164 && !linkCustomerId && !payload.ignorePossibleMatch
-      ? await prisma.customer.findMany({
-          where: { orgId, phoneE164 },
-          orderBy: [{ updatedAt: "desc" }],
-          take: 5,
-          select: { id: true, name: true, phoneE164: true, email: true, addressLine: true },
-        })
-      : [];
-    // The quick-add form can be submitted before its debounced lookup returns.
-    // Older callers retain their existing exact-phone matching behavior.
-    if (req.headers.get("X-TieGui-Review-Matches") === "1" && existingMatches.length) {
-      return NextResponse.json(
-        { ok: false, error: "Review the customer match before saving.", possibleMatches: existingMatches },
-        { status: 409 },
-      );
-    }
-    const autoLinkedCustomerId = existingMatches[0]?.id ?? null;
-
-    const targetCustomerId = linkCustomerId || autoLinkedCustomerId;
-    const linkedCustomer = targetCustomerId
-      ? await prisma.customer.findFirst({
-          where: {
-            id: targetCustomerId,
-            orgId,
-            phoneE164,
-          },
-          select: {
-            id: true,
-            name: true,
-          },
-        })
-      : null;
-
-    if (targetCustomerId && !linkedCustomer) {
-      throw new AppApiError("Selected customer was not found in this organization.", 404);
-    }
-
+    const fingerprint = key ? createHash("sha256").update(JSON.stringify([
+      name, phoneE164, preferredLanguage, email, address, note, sourceType, sourceDetail,
+      utmSource, utmMedium, utmCampaign, schedule, linkCustomerId, !!payload.ignorePossibleMatch,
+    ])).digest("hex") : "";
     const created = await prisma.$transaction(async (tx) => {
+      // Claim before rechecking matches. The first attempt may itself have created the match.
+      const receipt = key ? await claimClientMutationReceipt(tx, {
+        orgId, route: LEAD_RECEIPT_ROUTE, idempotencyKey: key,
+      }) : null;
+      if (receipt?.status === "completed") {
+        const saved = receipt.responseJson as LeadReceipt;
+        if (saved.fingerprint !== fingerprint) {
+          throw new AppApiError("This save identifier belongs to a different lead request.", 409);
+        }
+        return { replayed: true as const, lead: { id: saved.leadId } };
+      }
+      if (receipt?.status === "in_flight") {
+        throw new AppApiError("This lead is already saving. Please retry.", 409);
+      }
+
+      const workerIds = schedule
+        ? await resolveWorkerIds(tx, {
+            orgId,
+            actor,
+            requestedWorkerIds: schedule.workerIds,
+          })
+        : [];
+
+      const existingMatches = phoneE164 && !linkCustomerId && !payload.ignorePossibleMatch
+        ? await tx.customer.findMany({
+            where: { orgId, phoneE164 },
+            orderBy: [{ updatedAt: "desc" }],
+            take: 5,
+            select: { id: true, name: true, phoneE164: true, email: true, addressLine: true },
+          })
+        : [];
+      // The quick-add form can be submitted before its debounced lookup returns.
+      // Older callers retain their existing exact-phone matching behavior.
+      if (req.headers.get("X-TieGui-Review-Matches") === "1" && existingMatches.length) {
+        throw new ReviewCustomerMatch(existingMatches);
+      }
+      const autoLinkedCustomerId = existingMatches[0]?.id ?? null;
+
+      const targetCustomerId = linkCustomerId || autoLinkedCustomerId;
+      const linkedCustomer = targetCustomerId
+        ? await tx.customer.findFirst({
+            where: {
+              id: targetCustomerId,
+              orgId,
+              phoneE164,
+            },
+            select: {
+              id: true,
+              name: true,
+            },
+          })
+        : null;
+
+      if (targetCustomerId && !linkedCustomer) {
+        throw new AppApiError("Selected customer was not found in this organization.", 404);
+      }
+
       const customer =
         linkedCustomer ||
         (await tx.customer.create({
@@ -472,13 +538,18 @@ export async function POST(req: Request) {
         await scheduleWorkspacePush({ orgId, kind: "lead", eventId: lead.id, actorUserId: actor.id }, tx);
         if (event) await scheduleBookingPush({ orgId, event, actorUserId: actor.id }, tx);
       }
-      return {
-        customer,
-        lead,
-        event,
-      };
+      if (receipt?.status === "acquired") {
+        await storeClientMutationReceiptResponse(tx, {
+          receiptId: receipt.receiptId,
+          responseJson: { leadId: lead.id, fingerprint },
+        });
+      }
+      return { replayed: false as const, customer, lead, event, autoLinkedCustomerId };
     });
 
+    if (created.replayed) {
+      return NextResponse.json({ ok: true, lead: created.lead, replayed: true });
+    }
     if (created.event?.assignedToUserId) {
       void enqueueGoogleSyncJob({
         orgId,
@@ -500,9 +571,16 @@ export async function POST(req: Request) {
       lead: created.lead,
       customer: created.customer,
       event: created.event,
-      linkedCustomerId: autoLinkedCustomerId,
+      linkedCustomerId: created.autoLinkedCustomerId,
     });
   } catch (error) {
+    if (error instanceof ReviewCustomerMatch) {
+      // Throwing out of the transaction also rolls back the uncompleted receipt.
+      return NextResponse.json(
+        { ok: false, error: error.message, possibleMatches: error.matches },
+        { status: 409 },
+      );
+    }
     await capturePortalError(error, {
       route: "POST /api/leads",
     });

@@ -3,12 +3,14 @@ import type { ReactNode } from "react";
 import { buildDirectionsHref } from "@/lib/lead-location";
 import type { TodayWorkspace } from "@/lib/today-actions";
 import TodayActions from "./today-actions";
+import TodayRefresh from "./today-refresh";
 import DailyCreateButton from "./daily-create-button";
 import DailyTodayDisclosure from "./daily-today-disclosure";
+import FollowUpActions from "./follow-up-actions";
 import { splitTodayVisits, uniqueTodayItems } from "./daily-today-items";
 import "./today.css";
 
-type Task = {
+export type Task = {
   id: string;
   name: string;
   preview: string;
@@ -17,7 +19,11 @@ type Task = {
   actionHref: string;
   activityLabel: string;
   statusLabel?: string;
+  reminder?: { kind: "lead" | "estimate"; dueAt: string; canEdit: boolean; callHref?: string };
 };
+
+type Quotes = { rows: Task[]; count: number; href: string };
+type Breakdown = { calls: number; replies: number; reminders: number };
 type Visit = {
   id: string;
   name: string;
@@ -59,6 +65,8 @@ export type OwnerTodayProps = {
   leads: Task[];
   jobs: Visit[];
   invoices: Invoice[];
+  quotes: Quotes;
+  breakdown: Breakdown;
 };
 
 const icons = {
@@ -66,6 +74,7 @@ const icons = {
   next: "m9 5 7 7-7 7",
   reply: "m10 5-7 7 7 7v-4c5 0 8 0 11 4 0-7-4-10-11-10V5Z",
   invoice: "M5 3h14v19l-4-3-3 3-3-3-4 3V3Zm4 5h6m-6 4h6m-6 4h3",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2",
   pin: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
   directions: "m3 11 18-8-8 18-2-8-8-2Z",
 };
@@ -79,10 +88,12 @@ function Icon({ name }: { name: keyof typeof icons }) {
   );
 }
 
-function TaskRow({ task, primary, invoice = false }: { task: Task; primary: boolean; invoice?: boolean }) {
+export function TaskRow({ task, primary, invoice = false, orgId, spanish }: {
+  task: Task; primary: boolean; invoice?: boolean; orgId: string; spanish: boolean;
+}) {
   const initials = task.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toLocaleUpperCase();
   const phone = task.actionHref.startsWith("tel:");
-  const label = primary && !invoice && !phone
+  const label = primary && !invoice && !phone && !task.reminder
     ? <><Icon name="reply" />{task.actionLabel}</>
     : <>{task.actionLabel}<Icon name="arrow" /></>;
   const action = primary ? "day-action day-primary" : "day-action";
@@ -94,9 +105,21 @@ function TaskRow({ task, primary, invoice = false }: { task: Task; primary: bool
     </span>
   );
   return (
-    <article className="day-task" data-invoice={invoice || undefined}>
-      <span aria-hidden="true" className="day-face">{invoice ? <Icon name="invoice" /> : initials}</span>
-      {phone ? (
+    <article className="day-task" data-invoice={invoice || undefined} data-reminder={task.reminder?.kind}>
+      <span aria-hidden="true" className="day-face">{invoice ? <Icon name="invoice" /> : task.reminder ? <Icon name="clock" /> : initials}</span>
+      {task.reminder ? (
+        <div>
+          <Link className="day-thread" href={task.href} prefetch={false}>{record}</Link>
+          <div className="day-follow-actions">
+            <Link className={action} href={task.actionHref} prefetch={false}>{label}</Link>
+            {task.reminder.callHref && <a className="day-action" href={task.reminder.callHref}>{spanish ? "Llamar" : "Call"}</a>}
+            {task.reminder.canEdit && (
+              <FollowUpActions key={task.reminder.dueAt} orgId={orgId} spanish={spanish} dueAt={task.reminder.dueAt}
+                {...(task.reminder.kind === "lead" ? { leadId: task.id } : { estimateId: task.id })} />
+            )}
+          </div>
+        </div>
+      ) : phone ? (
         <div>
           <Link className="day-thread" href={task.href} prefetch={false}>{record}</Link>
           <a className={action} href={task.actionHref} aria-label={task.actionLabel + " · " + task.name}>{label}</a>
@@ -160,6 +183,9 @@ type DailyListProps = Pick<OwnerTodayProps, "orgName" | "locale" | "dateLabel" |
   calendar: string;
   moreLeads?: string;
   moreVisits?: string;
+  moreLeadsHref?: string;
+  quotes?: Quotes;
+  breakdown?: Breakdown;
   billing?: {
     rows: Invoice[];
     count: number;
@@ -174,14 +200,15 @@ type DailyListProps = Pick<OwnerTodayProps, "orgName" | "locale" | "dateLabel" |
 
 export function DailyTodayList({
   orgName, locale, dateLabel, workspace, mobile, workQueueHref, createOrgId, canInvoice = false, prioritizeVisit, labels, leads, jobs,
-  leadCount, visitCount, inbox, calendar, moreLeads, moreVisits, billing, children,
+  leadCount, visitCount, inbox, calendar, moreLeads, moreLeadsHref, moreVisits, billing, children, quotes, breakdown,
 }: DailyListProps) {
   const spanish = locale.startsWith("es");
   const messages = uniqueTodayItems(leads);
   const invoices = uniqueTodayItems(billing?.rows ?? []);
   const { next, rest } = splitTodayVisits(jobs);
-  const tasks = [
+  const tasks: { task: Task; invoice: boolean }[] = [
     ...messages.map(task => ({ task, invoice: false })),
+    ...(quotes?.rows ?? []).map(task => ({ task, invoice: false })),
     ...invoices.map(row => ({
       invoice: true,
       task: {
@@ -192,13 +219,22 @@ export function DailyTodayList({
     })),
   ];
   const [first, ...remaining] = tasks;
-  const remainingLeads = Math.max(0, leadCount - (first && !first.invoice ? 1 : 0));
+  const attentionCount = leadCount + (quotes?.count ?? 0) + (billing?.count ?? 0);
+  const remainingCount = attentionCount - 1;
+  const categories = [
+    [breakdown?.reminders, spanish ? "Seguimientos" : "Follow-ups"],
+    [breakdown?.calls, spanish ? "Llamadas perdidas" : "Missed calls"],
+    [breakdown?.replies, spanish ? "Por responder" : "Replies needed"],
+    [quotes?.count, spanish ? "Presupuestos" : "Estimates"],
+    [billing?.count, spanish ? "Facturas vencidas" : "Overdue invoices"],
+  ].filter(([count]) => count);
   const summary = [
-    remainingLeads > 0 && (spanish ? remainingLeads + " más por revisar" : remainingLeads + " more to review"),
+    remainingCount > 0 && (spanish ? remainingCount + " más por revisar" : remainingCount + " more to review"),
     billing && billing.count > 0 && (spanish ? "Vencido: " + billing.total : billing.total + " overdue"),
   ].filter(Boolean).join(" · ");
   return (
     <div className="daily-today" data-workspace-no-fade>
+      <TodayRefresh />
       <header className="day-heading">
         <div><h1>{labels.title}</h1><p>{dateLabel}</p></div>
         {createOrgId && <DailyCreateButton orgId={createOrgId} canInvoice={canInvoice} canAddLead={canInvoice || workspace.allowWorkerLeadCreate !== false} />}
@@ -208,22 +244,28 @@ export function DailyTodayList({
       <div className="day-columns" data-priority-visit={prioritizeVisit || undefined}>
         <section id="today-attention" aria-labelledby="day-needs-title">
           <div className="day-subhead">
-            <h2 id="day-needs-title">{labels.attention}<span>{leadCount + (billing?.count ?? 0)}</span></h2>
+            <h2 id="day-needs-title">{labels.attention}<span>{attentionCount}</span></h2>
           </div>
+          {categories.length > 1 && <ul className="day-breakdown">
+            {categories.map(([count, text]) => <li key={text}>{text} <strong>{count}</strong></li>)}
+          </ul>}
           {first ? (
-            <TaskRow task={first.task} primary={!prioritizeVisit} invoice={first.invoice} />
+            <TaskRow key={first.task.id} task={first.task} primary={!prioritizeVisit} invoice={first.invoice} orgId={workspace.orgId} spanish={spanish} />
           ) : (
             <div className="day-empty">
               <strong>{labels.emptyAttention}</strong>
               <Link href={inbox} prefetch={false}>{labels.inbox}<Icon name="arrow" /></Link>
             </div>
           )}
-          {(remaining.length > 0 || moreLeads || (billing && billing.count > invoices.length)) && (
+          {(remaining.length > 0 || moreLeads || (billing && billing.count > invoices.length) || (quotes && quotes.count > quotes.rows.length)) && (
             <DailyTodayDisclosure summary={summary} less={spanish ? "Mostrar menos" : "Show less"}>
               {remaining.map(({ task, invoice }) => (
-                <TaskRow key={(invoice ? "invoice-" : "lead-") + task.id} task={task} invoice={invoice} primary={false} />
+                <TaskRow key={(invoice ? "invoice-" : task.reminder?.kind ?? "lead") + task.id} task={task} invoice={invoice} primary={false} orgId={workspace.orgId} spanish={spanish} />
               ))}
-              {moreLeads && <Link className="day-more" href={inbox} prefetch={false}>{moreLeads}<Icon name="arrow" /></Link>}
+              {moreLeads && <Link className="day-more" href={moreLeadsHref ?? inbox} prefetch={false}>{moreLeads}<Icon name="arrow" /></Link>}
+              {quotes && quotes.count > quotes.rows.length && <Link className="day-more" href={quotes.href} prefetch={false}>
+                {spanish ? "Seguimientos de presupuestos" : "All estimate follow-ups"} ({quotes.count})<Icon name="arrow" />
+              </Link>}
             </DailyTodayDisclosure>
           )}
           {billing && billing.count > 0 && (
@@ -255,11 +297,12 @@ export function DailyTodayList({
 }
 
 export default function OwnerTodayView({
-  workspace, mobile, orgName, workQueueHref, locale, dateLabel, prioritizeVisit, pipeline, copy, counts, links, leads, jobs, invoices,
+  workspace, mobile, orgName, workQueueHref, locale, dateLabel, prioritizeVisit, pipeline, copy, counts, links, leads, jobs, invoices, quotes, breakdown,
 }: OwnerTodayProps) {
   return (
     <DailyTodayList orgName={orgName} locale={locale} dateLabel={dateLabel} createOrgId={workspace.orgId} canInvoice={true}
       workspace={workspace} mobile={mobile} workQueueHref={workQueueHref}
+      quotes={quotes} breakdown={breakdown} moreLeadsHref={links.inbox + "&lane=attention"}
       prioritizeVisit={prioritizeVisit} labels={copy} leads={leads} jobs={jobs}
       leadCount={counts.attention} visitCount={counts.jobs} inbox={links.inbox} calendar={links.calendar}
       moreLeads={counts.attention > leads.length ? copy.countShown : undefined}

@@ -16,11 +16,16 @@ export function deriveInboxFollowUp(input: {
 export function needsInboxAttention(input: {
   followUp: { status: FollowUpStatus };
   nextFollowUpAt?: string | Date | null;
+  manualFollowUpAt?: string | Date | null;
   leadStatus?: string;
 }, now = new Date()): boolean {
   if (["DNC", "NOT_INTERESTED"].includes(input.leadStatus || "")) return false;
+  // Only an explicit staff reminder survives a handled or answered thread.
+  // A reply does not complete a separate promise to call the customer later.
+  const booked = input.leadStatus === "BOOKED";
+  if (!booked && input.manualFollowUpAt && new Date(input.manualFollowUpAt) <= now) return true;
   const status = input.followUp.status;
   if (status === "handled" || status === "replied") return false;
   return status === "needs_callback" || status === "waiting_reply" ||
-    Boolean(input.nextFollowUpAt && new Date(input.nextFollowUpAt) < now);
+    Boolean(!booked && !input.manualFollowUpAt && input.nextFollowUpAt && new Date(input.nextFollowUpAt) < now);
 }

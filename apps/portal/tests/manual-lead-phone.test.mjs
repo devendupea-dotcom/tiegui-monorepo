@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import * as receipts from "../lib/client-mutation-receipts.ts";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -15,6 +17,23 @@ class AppApiError extends Error {
 }
 
 function fixture(allow = true, secondaryOwner = false) {
+  let actorId = "owner", orgId = "local";
+  const saved = new Map(), sideEffects = [];
+  const dbKey = ({ orgId, idempotencyKey }) => JSON.stringify([orgId, idempotencyKey]);
+  const clientMutationReceipt = {
+    async createMany({ data }) {
+      const id = dbKey(data);
+      if (saved.has(id)) return { count: 0 };
+      saved.set(id, { ...data, id, responseJson: null });
+      return { count: 1 };
+    },
+    async findUnique({ where }) {
+      return saved.get(dbKey(where.orgId_idempotencyKey)) ?? null;
+    },
+    async update({ where, data }) {
+      Object.assign(saved.get(where.id), data);
+    },
+  };
   const customers = [
     { id: "blank", orgId: "local", name: "Sample", phoneE164: null, email: "sample@example.test" },
     { id: "other", orgId: "other", name: "Other", phoneE164: "+12065550123" },
@@ -32,39 +51,51 @@ function fixture(allow = true, secondaryOwner = false) {
     return customers.filter(customer => Object.entries(where).every(([key, value]) => customer[key] === value));
   }
   const tx = {
-    customer: { create: save("customer") }, lead: { create: save("lead") },
+    clientMutationReceipt,
+    user: { findMany: async () => [] },
+    customer: { create: save("customer"), findMany: find, findFirst: params => find(params)[0] },
+    lead: { create: save("lead") },
     leadNote: { create: save("note") }, event: { create: save("event") },
   };
   const deps = {
-    AppApiError, normalizeManualLeadPhone, NextResponse: { json: Response.json },
+    ...receipts, createHash, AppApiError, normalizeManualLeadPhone, NextResponse: { json: Response.json },
     prisma: {
-      user: { findMany: async () => [] },
-      customer: { findMany: find, findFirst: params => find(params)[0] },
-      $transaction: run => run(tx),
+      clientMutationReceipt,
+      async $transaction(run) {
+        const snapshot = new Map(saved);
+        try { return await run(tx); }
+        catch (error) {
+          saved.clear();
+          for (const [k, v] of snapshot) saved.set(k, v);
+          throw error;
+        }
+      },
     },
     requireAppApiActor: async () => ({
-      id: "owner", internalUser: false, orgId: "local", defaultOrgId: secondaryOwner ? "primary" : "local",
+      id: actorId, internalUser: false, orgId, defaultOrgId: secondaryOwner ? "primary" : "local",
       accessSource: "organization_membership",
     }),
     assertCanCreateOrganicLead: async () => { if (!allow) throw new AppApiError("Denied", 403); },
-    resolveActorOrgId: async () => "local", canManageAnyOrgJobs: () => secondaryOwner,
+    resolveActorOrgId: async () => orgId, canManageAnyOrgJobs: () => secondaryOwner,
     addMinutes: (time, minutes) => new Date(time.getTime() + minutes * 60_000),
     parseUtcDateTime: input => new Date(input), syncLeadBookingState: () => "job",
-    trackPortalEvent() {}, enqueueGoogleSyncJob() {}, hasLeadSeedSignal: () => false,
+    trackPortalEvent() { sideEffects.push("track"); }, enqueueGoogleSyncJob() { sideEffects.push("sync"); }, hasLeadSeedSignal: () => false,
     capturePortalError(error) { if (!(error instanceof AppApiError)) throw error; },
     scheduleWorkspacePush(data, client) { assert.equal(client, tx); alerts.push(data.kind); },
     scheduleBookingPush(data, client) { assert.equal(client, tx); alerts.push("booking"); },
   };
   const exports = {};
-  runInNewContext(route, { exports, require: () => deps });
-  async function create(fields, manual = true) {
+  runInNewContext(route, { exports, require: () => deps, URL });
+  async function create(fields, manual = true, headers = {}) {
     const response = await exports.POST(new Request("https://example.test/api/leads", {
-      method: "POST", headers: manual ? { "X-TieGui-Review-Matches": "1" } : {},
+      method: "POST", headers: { ...(manual ? { "X-TieGui-Review-Matches": "1" } : {}), ...headers },
       body: JSON.stringify({ orgId: "ignored", name: " Sample ", ...fields }),
     }));
     return { status: response.status, ...await response.json() };
   }
-  return { create, writes, matches, alerts };
+  const check = headers => exports.GET(new Request("https://example.test/api/leads?orgId=" + orgId, { headers }));
+  const changeScope = (actor, org) => { actorId = actor; orgId = org; };
+  return { create, writes, matches, alerts, saved, check, changeScope, sideEffects };
 }
 
 test("name-only and email-only contact details create distinct records without a null phone lookup", async () => {
@@ -148,4 +179,70 @@ test("an authorized owner can self-schedule in a secondary workspace without ope
     assert.equal(result.event.assignedToUserId, "owner");
     assert.equal(result.event.orgId, "local");
   }
+});
+
+test("lost Quick Add responses can be retried with and without a phone, even after the save creates a match", async () => {
+  for (const phone of [null, "+12065550140"]) {
+    const f = fixture();
+    const payload = { name: "Same name", phone, note: "Measure deck", scheduleNow: true,
+      schedule: { type: "JOB", startAt: "2027-01-01T12:00:00Z" } };
+    const headers = { "Idempotency-Key": "first", "X-TieGui-Actor": "owner" };
+    assert.deepEqual(await (await f.check(headers)).json(), { ok: true, lead: null });
+    const first = await f.create(payload, true, headers);
+    assert.equal(first.status, 200);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const retry = await f.create(payload, true, headers);
+      assert.equal(retry.status, 200);
+      assert.equal(retry.lead.id, first.lead.id);
+      assert.equal(retry.replayed, true);
+    }
+    const result = await f.check(headers);
+    assert.equal(result.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(await result.json(), { ok: true, lead: { id: first.lead.id } });
+    assert.deepEqual(f.alerts, ["lead", "booking"]);
+    assert.deepEqual(f.sideEffects, ["sync", "track"]);
+    assert.equal(f.writes.length, 4);
+    assert.equal(f.saved.size, 1);
+    assert.equal((await f.create({ ...payload, note: "Different" }, true, headers)).status, 409);
+    assert.equal(f.writes.length, 4);
+    if (!phone) {
+      const separate = await f.create(payload, true, { "Idempotency-Key": "second" });
+      assert.notEqual(separate.lead.id, first.lead.id);
+    }
+  }
+});
+
+test("reviewing an existing customer rolls back the receipt and permits a confirmed match", async () => {
+  const f = fixture();
+  const headers = { "Idempotency-Key": "link" };
+  const fields = { phone: "+12065550123" };
+  assert.equal((await f.create(fields, true, headers)).status, 409);
+  assert.equal(f.saved.size, 0);
+  const linked = { ...fields, linkCustomerId: "match" };
+  const first = await f.create(linked, true, headers);
+  assert.equal(first.customer.id, "match");
+  assert.equal((await f.create(linked, true, headers)).lead.id, first.lead.id);
+  assert.equal(f.writes.length, 1);
+});
+
+test("Quick Add keys are isolated by user and workspace and cannot replay as a changed account", async () => {
+  const f = fixture();
+  const headers = { "Idempotency-Key": "one" };
+  for (const key of ["", "bad key", "x".repeat(161)]) {
+    assert.equal((await f.create({}, true, { "Idempotency-Key": key })).status, 400);
+  }
+  assert.equal(f.writes.length, 0);
+  for (const [actor, org] of [["owner", "local"], ["owner", "other"], ["manager", "other"]]) {
+    f.changeScope(actor, org);
+    assert.equal((await (await f.check(headers)).json()).lead, null);
+    const result = await f.create({}, true, headers);
+    assert.equal(result.status, 200);
+    assert.equal((await (await f.check(headers)).json()).lead.id, result.lead.id);
+  }
+  assert.equal(f.saved.size, 3);
+  const stale = { ...headers, "X-TieGui-Actor": "owner" };
+  assert.equal((await f.create({}, true, stale)).status, 403);
+  assert.equal((await f.check(stale)).status, 403);
+  assert.equal((await fixture(false).check(headers)).status, 403);
+  assert.equal(f.writes.length, 6);
 });

@@ -229,6 +229,7 @@ export default async function ClientPortalLayout({
                 {!endeavorBrand && <LocaleToggle quickSwitch />}
                 <WorkspacePreferences accountId={user.id} />
                 <QuickAddLeadButton
+                  accountId={user.id ?? ""}
                   dailyMenu={!endeavorBrand}
                   workspaceRoles={workspaces}
                   defaultOrgId={defaultOrgId}

@@ -1,10 +1,11 @@
+import { withDisplayFollowUp } from "@/lib/manual-follow-up";
 import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireInternalUser } from "@/lib/session";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { addDaysToDateKey, DEFAULT_CALENDAR_TIMEZONE, getUtcRangeForDate, localDateFromUtc } from "@/lib/calendar/dates";
-import { followUpsThroughToday } from "../lead-queues";
+import { followUpsInRange } from "../lead-queues";
 import styles from "../hq.module.css";
 import calendar from "./calendar.module.css";
 import { formatDateTime, formatLabel, isOverdueFollowUp } from "@/lib/hq";
@@ -60,10 +61,7 @@ export default async function HqCalendarPage(
   const end = getUtcRangeForDate({ date: endDate, timeZone: DEFAULT_CALENDAR_TIMEZONE }).endUtc;
   const dateRange = { gte: start, lt: end };
   const listLimit = 100;
-  const leadWhere: Prisma.LeadWhereInput = {
-    ...followUpsThroughToday(),
-    nextFollowUpAt: dateRange,
-  };
+  const leadWhere = followUpsInRange(dateRange);
   const eventWhere: Prisma.EventWhereInput = { startAt: dateRange, status: { not: "CANCELLED" } };
 
   if (orgId) {
@@ -100,9 +98,10 @@ export default async function HqCalendarPage(
         phoneE164: true,
         notes: true,
         nextFollowUpAt: true,
+        manualFollowUpAt: true,
         assignedTo: { select: { name: true, email: true } },
       },
-      orderBy: [{ nextFollowUpAt: "asc" }, { id: "asc" }],
+      orderBy: [{ manualFollowUpAt: "asc" }, { nextFollowUpAt: "asc" }, { id: "asc" }],
       take: listLimit,
     }),
     prisma.event.findMany({
@@ -128,7 +127,7 @@ export default async function HqCalendarPage(
   ]);
 
   const items: CalendarItem[] = [
-    ...followUpLeads
+    ...followUpLeads.map(withDisplayFollowUp)
       .filter((lead): lead is typeof lead & { nextFollowUpAt: Date } => Boolean(lead.nextFollowUpAt))
       .map((lead) => ({
         id: `followup-${lead.id}`,

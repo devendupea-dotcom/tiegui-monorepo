@@ -4,8 +4,9 @@ import { resolveDirectionsAddress } from "@/lib/lead-location";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
-import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
-import { DEFAULT_CALENDAR_TIMEZONE, toUtcFromLocalDateTime } from "@/lib/calendar/dates";
+import { activeBookingEventStatuses, bookingEventTypes, deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { fromDateTimeLocalInputValue, toDateTimeLocalInputValue } from "@/lib/inbox-ui";
+import { editedReminder } from "@/lib/manual-follow-up";
 import { prisma } from "@/lib/prisma";
 import {
   formatDateTime,
@@ -13,7 +14,6 @@ import {
   isOverdueFollowUp,
   leadPriorityOptions,
   leadStatusOptions,
-  toDateTimeLocalValue,
 } from "@/lib/hq";
 import { requireInternalUser } from "@/lib/session";
 import LeadMessageThread from "@/app/_components/lead-message-thread";
@@ -61,7 +61,6 @@ async function updateLeadAction(formData: FormData) {
     status?: (typeof leadStatusOptions)[number];
     priority?: (typeof leadPriorityOptions)[number];
     assignedToUserId?: string | null;
-    nextFollowUpAt?: Date | null;
     notes?: string | null;
   } = {};
 
@@ -92,38 +91,48 @@ async function updateLeadAction(formData: FormData) {
     data.assignedToUserId = assignee.id;
   }
 
-  if (!nextFollowUpAtValue) {
-    data.nextFollowUpAt = null;
-  } else {
-    const [date, timeWithMaybeSeconds] = nextFollowUpAtValue.split("T");
-    const time = (timeWithMaybeSeconds || "").slice(0, 5);
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
+  const lead = await prisma.lead.findUnique({
+    where: { id: leadId },
+    select: {
+      orgId: true, status: true, nextFollowUpAt: true, manualFollowUpAt: true,
+      org: { select: { dashboardConfig: { select: { calendarTimezone: true } } } },
+    },
+  });
+  if (!lead) notFound();
+
+  const timeZone = lead.org.dashboardConfig?.calendarTimezone;
+  const expected = String(formData.get("originalFollowUpAt") ?? "");
+  let reminder: ReturnType<typeof editedReminder> = null;
+  if (formData.has("nextFollowUpAt") && nextFollowUpAtValue !== toDateTimeLocalInputValue(expected, timeZone)) {
+    const current = lead.manualFollowUpAt ?? lead.nextFollowUpAt;
+    if (expected !== (current?.toISOString() ?? "")) {
+      redirect(hqLeadDetailHref(leadId, inboxReturn, { error: "changed-followup" }));
+    }
+    const iso = fromDateTimeLocalInputValue(nextFollowUpAtValue, timeZone);
+    if (nextFollowUpAtValue && (!iso || ["BOOKED", "DNC", "NOT_INTERESTED"].includes(data.status ?? lead.status))) {
       redirect(hqLeadDetailHref(leadId, inboxReturn, { error: "invalid-followup" }));
     }
-    try {
-      data.nextFollowUpAt = toUtcFromLocalDateTime({
-        date,
-        time,
-        timeZone: DEFAULT_CALENDAR_TIMEZONE,
-      });
-    } catch {
-      redirect(hqLeadDetailHref(leadId, inboxReturn, { error: "invalid-followup" }));
-    }
+    reminder = editedReminder(lead, iso ? new Date(iso) : null);
   }
 
   data.notes = notesValue.trim() ? notesValue.trim() : null;
-
-  const updated = await prisma.lead.update({
-    where: { id: leadId },
-    data,
-    select: { orgId: true },
+  const updated = await prisma.lead.updateMany({
+    where: {
+      id: leadId, orgId: lead.orgId, deletedAt: null,
+      ...(reminder && {
+        status: lead.status, ...reminder.where,
+        events: { none: { orgId: lead.orgId, type: { in: bookingEventTypes }, status: { in: activeBookingEventStatuses } } },
+      }),
+    },
+    data: { ...data, ...reminder?.data },
   });
+  if (!updated.count) redirect(hqLeadDetailHref(leadId, inboxReturn, { error: "changed-followup" }));
 
   revalidatePath(`/hq/leads/${leadId}`);
   revalidatePath("/hq/inbox");
   revalidatePath("/hq/calendar");
   revalidatePath("/hq/businesses");
-  revalidatePath(`/hq/businesses/${updated.orgId}`);
+  revalidatePath(`/hq/businesses/${lead.orgId}`);
 
   redirect(hqLeadDetailHref(leadId, inboxReturn, { saved: "1" }));
 }
@@ -152,6 +161,7 @@ export default async function LeadDetailPage(
             id: true,
             name: true,
             smsFromNumberE164: true,
+            dashboardConfig: { select: { calendarTimezone: true } },
             twilioConfig: {
               select: {
                 phoneNumber: true,
@@ -234,7 +244,7 @@ export default async function LeadDetailPage(
     lead.intakeLocationText,
   );
   const displayedLeadStatus = bookingProjection.derivedLeadStatus;
-  const displayedNextFollowUpAt = bookingProjection.hasActiveBooking ? null : lead.nextFollowUpAt;
+  const displayedNextFollowUpAt = bookingProjection.hasActiveBooking ? null : lead.manualFollowUpAt ?? lead.nextFollowUpAt;
 
   const timeline: TimelineItem[] = [
     ...lead.calls.map((call) => ({
@@ -391,10 +401,12 @@ export default async function LeadDetailPage(
 
                 <label>
                   Next Follow-up
+                  <input type="hidden" name="originalFollowUpAt" value={displayedNextFollowUpAt?.toISOString() ?? ""} />
                   <input
                     type="datetime-local"
                     name="nextFollowUpAt"
-                    defaultValue={toDateTimeLocalValue(displayedNextFollowUpAt)}
+                    disabled={bookingProjection.hasActiveBooking}
+                    defaultValue={toDateTimeLocalInputValue(displayedNextFollowUpAt?.toISOString(), lead.org.dashboardConfig?.calendarTimezone)}
                   />
                 </label>
 
@@ -411,6 +423,7 @@ export default async function LeadDetailPage(
                 {error === "invalid-assignee" ? (
                   <p className="form-status">Select a valid internal assignee.</p>
                 ) : null}
+                {error === "changed-followup" ? <p className="form-status" role="alert">The reminder changed. Review the latest date before saving.</p> : null}
                 {error === "invalid-followup" ? (
                   <p className="form-status">Follow-up date is invalid.</p>
                 ) : null}

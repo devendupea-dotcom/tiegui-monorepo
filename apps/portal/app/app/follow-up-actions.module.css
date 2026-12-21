@@ -1,0 +1,29 @@
+.controls, .choices:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.controls { font-size: 13px; line-height: 1.4; color: var(--daily-muted, #53675e); }
+.controls button {
+  border: 0;
+  background: transparent;
+  color: var(--daily-accent, #115e48);
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  min-height: 44px;
+  min-width: 44px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.controls button:is(:hover, [aria-expanded="true"]) { background: var(--daily-soft, #eef4f1); }
+.controls button:disabled { opacity: .6; cursor: wait; }
+.controls button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.controls svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.choices { width: 100%; padding-inline: 4px; border-top: 1px solid var(--daily-rule, #dfe7e3); }
+.controls span:empty { display: none; }

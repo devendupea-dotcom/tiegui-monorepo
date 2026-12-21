@@ -19,11 +19,33 @@ import { trapDialogFocus } from "@/lib/dialog-focus";
 import { validateImageUpload } from "@/lib/image-upload-validation";
 import { fitPhotoForDirectUpload } from "@/lib/direct-photo-upload";
 
+type SaveAttempt = { key: string; body?: string; scheduledStartAt?: string | null };
+
+// Keep personal details and files in memory. A tab reload only needs an opaque token
+// to ask whether the original request committed.
+function readPendingKey(slot: string) {
+  try {
+    const key = sessionStorage.getItem(slot);
+    return key && /^[a-f0-9-]{32,36}$/.test(key) ? key : null;
+  } catch { return null; }
+}
+
+function rememberPendingKey(slot: string, key: string) {
+  try { sessionStorage.setItem(slot, key); } catch { /* Private storage may be unavailable. */ }
+}
+
+function forgetPendingKey(slot: string, key: string) {
+  try {
+    if (sessionStorage.getItem(slot) === key) sessionStorage.removeItem(slot);
+  } catch { /* In-memory retry still works. */ }
+}
+
 type QuickPhoto = { key: string; file: File };
-type SavedQuickLead = { id: string; href: string; bookedLabel: string | null };
+type SavedQuickLead = { id: string; key: string; href: string; bookedLabel: string | null };
 const MAX_QUICK_PHOTOS = 5;
 
 type QuickAddLeadButtonProps = {
+  accountId: string;
   defaultOrgId: string | null;
   internalUser: boolean;
   calendarAccessRole: CalendarAccessRole;
@@ -130,17 +152,18 @@ export default function QuickAddLeadButton({
       ? <DailyCreateButton key={resolvedOrgId} orgId={resolvedOrgId} canAddLead={false} />
       : null;
   }
-  return <QuickAddLeadForm key={resolvedOrgId} {...button} resolvedOrgId={resolvedOrgId} canInvoice={canInvoice} />;
+  return <QuickAddLeadForm key={JSON.stringify([button.accountId, resolvedOrgId])} {...button} resolvedOrgId={resolvedOrgId} canInvoice={canInvoice} />;
 }
 
 function QuickAddLeadForm({
+  accountId,
   resolvedOrgId,
   canInvoice,
   label = "Add Lead",
   compactLabel,
   dailyMenu = false,
   className,
-}: Pick<QuickAddLeadButtonProps, "label" | "compactLabel" | "dailyMenu" | "className"> & {
+}: Pick<QuickAddLeadButtonProps, "accountId" | "label" | "compactLabel" | "dailyMenu" | "className"> & {
   resolvedOrgId: string;
   canInvoice: boolean;
 }) {
@@ -153,6 +176,18 @@ function QuickAddLeadForm({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const submitLock = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const saveSlot = "tiegui:pending-lead:" + JSON.stringify([accountId, resolvedOrgId]);
+  const [unconfirmed, setUnconfirmed] = useState<SaveAttempt | null>(null);
+  const [discardPrompt, setDiscardPrompt] = useState(false);
+  const recoveryRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (open && unconfirmed) recoveryRef.current?.focus();
+  }, [open, unconfirmed, discardPrompt]);
   const dialogTitle = useId();
   const formId = useId();
   const phoneHintId = useId();
@@ -295,8 +330,15 @@ function QuickAddLeadForm({
   function openModal(trigger?: HTMLElement) {
     returnFocusRef.current = trigger ?? null;
     setSuppressQuickAddAutoOpen(false);
-    resetDraft();
+    setDiscardPrompt(false);
     setOpen(true);
+    if (unconfirmed) return;
+    resetDraft();
+    const key = readPendingKey(saveSlot);
+    if (key) {
+      setUnconfirmed({ key });
+      return;
+    }
     if (quickAddRequested) {
       primeFromQuery();
     }
@@ -304,7 +346,7 @@ function QuickAddLeadForm({
 
   function closeModal() {
     setOpen(false);
-    resetDraft();
+    if (!unconfirmed || savedLeadRef.current) resetDraft();
     if (quickAddRequested) {
       setSuppressQuickAddAutoOpen(true);
       clearQuickAddParams();
@@ -321,7 +363,7 @@ function QuickAddLeadForm({
     return () => window.removeEventListener(QUICK_ADD_LEAD_EVENT, openFromDock);
     // The modal already resets and reads current scheduling parameters when opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, quickAddRequested, searchParams]);
+  }, [open, quickAddRequested, searchParams, unconfirmed]);
 
   useEffect(() => {
     if (!quickAddRequested) {
@@ -359,7 +401,7 @@ function QuickAddLeadForm({
     canSaveLead && scheduleNow && Boolean(startLocal);
 
   useEffect(() => {
-    if (!open || savedLead) {
+    if (!open || savedLead || unconfirmed) {
       return;
     }
 
@@ -441,7 +483,7 @@ function QuickAddLeadForm({
       controller.abort();
       clearTimeout(timeoutId);
     };
-  }, [open, normalizedPhone, resolvedOrgId, savedLead]);
+  }, [open, normalizedPhone, resolvedOrgId, savedLead, unconfirmed]);
 
   function pickPhotos(files: File[]) {
     if (submitLock.current || savedLeadRef.current) return;
@@ -468,10 +510,12 @@ function QuickAddLeadForm({
   }
 
   function finishSavedLead(lead: SavedQuickLead, openNow = false) {
+    if (!mounted.current) return;
+    forgetPendingKey(saveSlot, lead.key);
     closeModal();
     router.refresh();
     if (!openNow && lead.bookedLabel) {
-      setToast({ message: `Booked for ${lead.bookedLabel}`, href: lead.href });
+      setToast({ message: es ? `Agendado para ${lead.bookedLabel}` : `Booked for ${lead.bookedLabel}`, href: lead.href });
     } else {
       router.push(lead.href);
     }
@@ -480,7 +524,8 @@ function QuickAddLeadForm({
   async function uploadQuickPhotos(lead: SavedQuickLead, photos: QuickPhoto[]) {
     let failure: unknown;
     for (const [index, photo] of photos.entries()) {
-      setPhotoProgress(`Adding photos… ${index + 1} of ${photos.length}`);
+      if (!mounted.current) return;
+      setPhotoProgress(es ? `Subiendo fotos… ${index + 1} de ${photos.length}` : `Adding photos… ${index + 1} of ${photos.length}`);
       try {
         const file = await fitPhotoForDirectUpload(photo.file);
         const body = new FormData();
@@ -489,7 +534,7 @@ function QuickAddLeadForm({
           `/api/jobs/${encodeURIComponent(lead.id)}/photos`,
           {
             method: "POST",
-            headers: { "Idempotency-Key": photo.key },
+            headers: { "Idempotency-Key": photo.key, "X-TieGui-Actor": accountId },
             body,
             signal: AbortSignal.timeout(30_000),
           },
@@ -508,6 +553,10 @@ function QuickAddLeadForm({
     finishSavedLead(lead);
   }
 
+  const photoRetryMessage = es
+    ? "No se confirmaron todas las fotos. Vuelve a intentarlo o abre el lead guardado."
+    : "Some photos weren’t confirmed. Retry or open the saved lead.";
+
   async function retryQuickPhotos() {
     const lead = savedLeadRef.current;
     if (!lead || submitLock.current || !pendingPhotos.length) return;
@@ -521,7 +570,7 @@ function QuickAddLeadForm({
         uploadError instanceof Error &&
           uploadError.message.includes("too large")
           ? uploadError.message
-          : "Some photos weren’t confirmed. Retry or open the saved lead.",
+          : photoRetryMessage,
       );
     } finally {
       setPhotoProgress(null);
@@ -531,7 +580,7 @@ function QuickAddLeadForm({
   }
 
   async function submitLead() {
-    if (submitLock.current || savedLeadRef.current) return;
+    if (submitLock.current || savedLeadRef.current || unconfirmed) return;
 
     if (!name.trim()) {
       setError(es ? "Se requiere un nombre." : "Name is required.");
@@ -559,58 +608,70 @@ function QuickAddLeadForm({
 
     const selectedLinkCustomerId = possibleMatches.find(match => match.id === selectedMatchId)?.id;
 
+    const scheduledStartAt = scheduleNow
+      ? toPacificIsoString(startLocal)
+      : null;
+    if (scheduleNow && !scheduledStartAt) {
+      setError("Pick a valid Pacific Time start.");
+      return;
+    }
+
+    const payload: Record<string, unknown> = {
+      orgId: resolvedOrgId || undefined,
+      name: name.trim(),
+      phone: normalizedPhone,
+      email: email.trim() || undefined,
+      address: address.trim() || undefined,
+      note: note.trim() || undefined,
+      sourceType,
+      sourceDetail: sourceDetail.trim() || undefined,
+      scheduleNow,
+      ignorePossibleMatch: hasPossibleMatch && forceCreateDuplicate,
+    };
+
+    if (hasPossibleMatch && !forceCreateDuplicate && selectedLinkCustomerId) {
+      payload.linkCustomerId = selectedLinkCustomerId;
+    }
+
+    if (scheduleNow) {
+      payload.schedule = {
+        startAt: scheduledStartAt,
+        durationMinutes,
+        type: "JOB",
+        status: "SCHEDULED",
+        workerIds: quickWorkerId ? [quickWorkerId] : undefined,
+      };
+    }
+
+    const key = crypto.randomUUID?.() ??
+      Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+    await sendLead({ key, body: JSON.stringify(payload), scheduledStartAt });
+  }
+
+  async function sendLead(attempt: SaveAttempt) {
+    if (submitLock.current || savedLeadRef.current) return;
     submitLock.current = true;
     setSubmitting(true);
     setError(null);
-
+    rememberPendingKey(saveSlot, attempt.key);
     try {
-      const scheduledStartAt = scheduleNow
-        ? toPacificIsoString(startLocal)
-        : null;
-      if (scheduleNow && !scheduledStartAt) {
-        setError("Pick a valid Pacific Time start.");
-        setSubmitting(false);
-        return;
-      }
-
-      const payload: Record<string, unknown> = {
-        orgId: resolvedOrgId || undefined,
-        name: name.trim(),
-        phone: normalizedPhone,
-        email: email.trim() || undefined,
-        address: address.trim() || undefined,
-        note: note.trim() || undefined,
-        sourceType,
-        sourceDetail: sourceDetail.trim() || undefined,
-        scheduleNow,
-        ignorePossibleMatch: hasPossibleMatch && forceCreateDuplicate,
-      };
-
-      if (hasPossibleMatch && !forceCreateDuplicate && selectedLinkCustomerId) {
-        payload.linkCustomerId = selectedLinkCustomerId;
-      }
-
-      if (scheduleNow) {
-        payload.schedule = {
-          startAt: scheduledStartAt,
-          durationMinutes,
-          type: "JOB",
-          status: "SCHEDULED",
-          workerIds: quickWorkerId ? [quickWorkerId] : undefined,
-        };
-      }
-
-      const response = await fetch("/api/leads", {
-        method: "POST",
-        headers: { "content-type": "application/json", "X-TieGui-Review-Matches": "1" },
-        body: JSON.stringify(payload),
-      });
-
-      const result = (await response
-        .json()
-        .catch(() => null)) as LeadCreateResult | null;
+      const headers = { "Idempotency-Key": attempt.key, "X-TieGui-Actor": accountId };
+      const response = attempt.body
+        ? await fetch("/api/leads", {
+            method: "POST",
+            headers: { ...headers, "content-type": "application/json", "X-TieGui-Review-Matches": "1" },
+            body: attempt.body,
+            signal: AbortSignal.timeout(20_000),
+          })
+        : await fetch(`/api/leads?orgId=${encodeURIComponent(resolvedOrgId)}`, {
+            headers, cache: "no-store", signal: AbortSignal.timeout(15_000),
+          });
+      const result = (await response.json().catch(() => null)) as LeadCreateResult | null;
+      if (!mounted.current) return;
 
       if (response.status === 409 && result?.possibleMatches?.length) {
+        forgetPendingKey(saveSlot, attempt.key);
+        setUnconfirmed(null);
         setPossibleMatches(result.possibleMatches);
         setSelectedMatchId(result.possibleMatches[0]?.id || "");
         setError(es ? "Revisa el cliente encontrado antes de guardar." : "Review the customer match before saving.");
@@ -618,21 +679,36 @@ function QuickAddLeadForm({
       }
 
       if (!response.ok || !result?.ok || !result.lead?.id) {
-        setError(result?.error || "Failed to save lead.");
+        if (!unconfirmed && result?.ok === false && [400, 401, 403, 404, 422].includes(response.status)) {
+          forgetPendingKey(saveSlot, attempt.key);
+          setError(result.error || (es ? "No se pudo guardar el lead." : "Couldn’t save the lead."));
+          return;
+        }
+        setUnconfirmed(attempt);
+        if (!attempt.body && response.ok && result?.ok) {
+          setError(es ? "Aún no hay confirmación. Vuelve a comprobarlo en unos segundos."
+            : "No confirmation yet. Check again in a few seconds.");
+        } else if (unconfirmed) {
+          setError(es ? "No se pudo confirmar. Comprueba tu conexión y vuelve a intentarlo."
+            : "Still unconfirmed. Check your connection and try again.");
+        }
         return;
       }
 
+      setUnconfirmed(null);
+      const scheduledStartAt = attempt.scheduledStartAt;
       const route = `/app/jobs/${encodeURIComponent(result.lead.id)}`;
       const nextPath = pendingPhotos.length ? `${route}?tab=photos` : route;
       const bookedAt =
-        scheduleNow && scheduledStartAt ? new Date(scheduledStartAt) : null;
+        scheduledStartAt ? new Date(scheduledStartAt) : null;
       const lead: SavedQuickLead = {
         id: result.lead.id,
+        key: attempt.key,
         href: buildWorkspaceHref(nextPath, {
           orgId: resolvedOrgId,
           mobile: searchParams.get("mobile") === "1",
         }),
-        bookedLabel: !scheduleNow
+        bookedLabel: !scheduledStartAt
           ? null
           : bookedAt && !Number.isNaN(bookedAt.getTime())
             ? formatDateTimeForDisplay(bookedAt, {
@@ -642,22 +718,24 @@ function QuickAddLeadForm({
               })
             : "scheduled time",
       };
+      savedLeadRef.current = lead;
       if (pendingPhotos.length) {
-        savedLeadRef.current = lead;
         setSavedLead(lead);
         await uploadQuickPhotos(lead, pendingPhotos);
       } else {
         finishSavedLead(lead);
       }
     } catch (submitError) {
-      const message =
-        submitError instanceof Error
-          ? submitError.message
-          : "Failed to save lead.";
+      if (!mounted.current) return;
+      if (!savedLeadRef.current) {
+        setUnconfirmed(attempt);
+        if (unconfirmed) setError(es ? "Comprueba tu conexión y vuelve a intentarlo." : "Check your connection and try again.");
+        return;
+      }
       setError(
-        savedLeadRef.current && !message.includes("too large")
-          ? "Some photos weren’t confirmed. Retry or open the saved lead."
-          : message,
+        submitError instanceof Error && submitError.message.includes("too large")
+          ? submitError.message
+          : photoRetryMessage,
       );
     } finally {
       setPhotoProgress(null);
@@ -717,25 +795,39 @@ function QuickAddLeadForm({
             <form
               id={formId}
               className="auth-form quicklead-scroll"
+              inert={submitting && !savedLead && !unconfirmed}
               onSubmit={(event) => {
                 event.preventDefault();
                 void submitLead();
               }}
             >
               <header>
-                <h3 id={dialogTitle}>{es ? "Nuevo lead" : "New lead"}</h3>
-                <p className="muted">
+                <h3 id={dialogTitle}>{unconfirmed
+                  ? (es ? "Guardado sin confirmar" : "Save not confirmed")
+                  : (es ? "Nuevo lead" : "New lead")}</h3>
+                {!unconfirmed && !savedLead && <p className="muted">
                   {es ? "Solo necesitas un nombre. El teléfono y el correo son opcionales."
                     : "Only a name is required. Phone and email are optional."}
-                </p>
+                </p>}
               </header>
 
-              {savedLead ? (
+              {unconfirmed ? (
+                <p role="status" tabIndex={-1} ref={recoveryRef}>
+                  {discardPrompt
+                    ? (es ? "El lead anterior podría haberse guardado. Revisa tus leads antes de volver a ingresarlo."
+                      : "Your last lead may already be saved. Check your leads before entering it again.")
+                    : unconfirmed.body
+                      ? (es ? "Puedes reintentar sin crear otro lead ni duplicar la cita. Mantén esta pestaña abierta para conservar los datos."
+                        : "Retry safely without duplicating the lead or booking. Keep this tab open to retain your entries.")
+                      : (es ? "Comprueba si se guardó el último lead. Tras recargar, los datos sin guardar y las fotos no se conservan."
+                        : "Check whether your last lead was saved. Unsaved entries and photos aren’t kept after a reload.")}
+                </p>
+              ) : savedLead ? (
                 <>
                   <p ref={photoStatusRef} tabIndex={-1} role="status">
-                    Lead saved
+                    {es ? "Lead guardado" : "Lead saved"}
                     {savedLead.bookedLabel
-                      ? ` and booked for ${savedLead.bookedLabel}`
+                      ? (es ? ` y agendado para ${savedLead.bookedLabel}` : ` and booked for ${savedLead.bookedLabel}`)
                       : ""}
                     .
                   </p>
@@ -1077,7 +1169,34 @@ function QuickAddLeadForm({
 
             <div className="quicklead-footer">
               <div className="quicklead-actions">
-                {savedLead ? (
+                {unconfirmed ? (
+                  <>
+                    <button type="button" className="btn secondary" disabled={submitting}
+                      onClick={() => discardPrompt ? setDiscardPrompt(false) : closeModal()}>
+                      {discardPrompt ? (es ? "Volver" : "Back") : (es ? "Cerrar" : "Close")}
+                    </button>
+                    <button type="button" className="btn secondary" disabled={submitting} onClick={() => {
+                      if (!discardPrompt) {
+                        setDiscardPrompt(true);
+                        setError(null);
+                        return;
+                      }
+                      forgetPendingKey(saveSlot, unconfirmed.key);
+                      setUnconfirmed(null);
+                      setDiscardPrompt(false);
+                      resetDraft();
+                      if (quickAddRequested) primeFromQuery();
+                    }}>
+                      {discardPrompt ? (es ? "Descartar y continuar" : "Discard and continue") : (es ? "Otro lead" : "Start another lead")}
+                    </button>
+                    {!discardPrompt && (
+                      <button type="button" className="btn primary" disabled={submitting} onClick={() => void sendLead(unconfirmed)}>
+                        {submitting ? (es ? "Comprobando…" : "Checking…")
+                          : unconfirmed.body ? (es ? "Reintentar" : "Retry save") : (es ? "Comprobar" : "Check save")}
+                      </button>
+                    )}
+                  </>
+                ) : savedLead ? (
                   <>
                     <button
                       type="button"
@@ -1085,7 +1204,7 @@ function QuickAddLeadForm({
                       disabled={submitting}
                       onClick={() => finishSavedLead(savedLead, true)}
                     >
-                      Open lead without remaining photos
+                      {es ? "Abrir lead sin las fotos restantes" : "Open lead without remaining photos"}
                     </button>
                     <button
                       type="button"
@@ -1093,7 +1212,7 @@ function QuickAddLeadForm({
                       disabled={submitting || !pendingPhotos.length}
                       onClick={() => void retryQuickPhotos()}
                     >
-                      {submitting ? "Adding photos…" : "Retry photos"}
+                      {submitting ? (es ? "Subiendo fotos…" : "Adding photos…") : (es ? "Reintentar fotos" : "Retry photos")}
                     </button>
                   </>
                 ) : (
@@ -1140,10 +1259,10 @@ function QuickAddLeadForm({
               className="btn secondary"
               onClick={() => setToast(null)}
             >
-              Dismiss
+              {es ? "Cerrar" : "Dismiss"}
             </button>
             <Link className="btn primary" href={toast.href}>
-              Open job
+              {es ? "Abrir trabajo" : "Open job"}
             </Link>
           </div>
         </aside>

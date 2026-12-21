@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import FollowUpActions from "../follow-up-actions";
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { useLocale } from "next-intl";
@@ -33,6 +34,7 @@ const LEAD_PRIORITY_OPTIONS = ["HIGH", "MEDIUM", "LOW"] as const;
 export type InboxLeadContext = {
   id: string;
   orgId: string;
+  timeZone?: string;
   isDemo?: boolean;
   contactName: string | null;
   businessName: string | null;
@@ -42,6 +44,7 @@ export type InboxLeadContext = {
   status: string;
   priority: string;
   nextFollowUpAt: string | null;
+  manualFollowUpAt?: string | null;
   estimatedRevenueCents: number | null;
   notes: string | null;
   isBlockedCaller?: boolean;
@@ -67,6 +70,7 @@ type InboxLeadUpdate = {
   priority: string;
   notes: string | null;
   nextFollowUpAt: string | null;
+  manualFollowUpAt?: string | null;
   estimatedRevenueCents: number | null;
 };
 
@@ -88,6 +92,7 @@ type ContextFormState = {
   status: string;
   priority: string;
   nextFollowUpAt: string;
+  originalFollowUpAt: string | null;
   estimatedRevenue: string;
   notes: string;
 };
@@ -242,6 +247,7 @@ function createEmptyFormState(): ContextFormState {
     status: "NEW",
     priority: "MEDIUM",
     nextFollowUpAt: "",
+    originalFollowUpAt: null,
     estimatedRevenue: "",
     notes: "",
   };
@@ -262,7 +268,8 @@ function buildFormState(
     businessType: sanitizeLeadBusinessTypeLabel(leadContext.businessType) || "",
     status: leadContext.status || "NEW",
     priority: leadContext.priority || "MEDIUM",
-    nextFollowUpAt: toDateTimeLocalInputValue(leadContext.nextFollowUpAt),
+    nextFollowUpAt: toDateTimeLocalInputValue(leadContext.nextFollowUpAt, leadContext.timeZone),
+    originalFollowUpAt: leadContext.nextFollowUpAt,
     estimatedRevenue: formatRevenueInputCents(
       leadContext.estimatedRevenueCents,
     ),
@@ -326,7 +333,8 @@ export default function InboxContextPanel({
       return;
     }
 
-    const nextFollowUpAt = fromDateTimeLocalInputValue(form.nextFollowUpAt);
+    const reminderEdited = form.nextFollowUpAt !== toDateTimeLocalInputValue(form.originalFollowUpAt, currentLeadContext.timeZone);
+    const nextFollowUpAt = fromDateTimeLocalInputValue(form.nextFollowUpAt, currentLeadContext.timeZone);
     if (form.nextFollowUpAt.trim() && !nextFollowUpAt) {
       setError(copy.followUpInvalid);
       return;
@@ -350,7 +358,7 @@ export default function InboxContextPanel({
           businessType: form.businessType || null,
           ...(form.status !== "BOOKED" ? { status: form.status } : {}),
           priority: form.priority,
-          nextFollowUpAt,
+          ...(reminderEdited ? { nextFollowUpAt, expectedFollowUpAt: form.originalFollowUpAt } : {}),
           estimatedRevenueCents,
           notes: form.notes || null,
         }),
@@ -373,6 +381,7 @@ export default function InboxContextPanel({
         status: payload.lead.status,
         priority: payload.lead.priority,
         nextFollowUpAt: payload.lead.nextFollowUpAt,
+        manualFollowUpAt: payload.lead.manualFollowUpAt,
         estimatedRevenueCents: payload.lead.estimatedRevenueCents,
         notes: payload.lead.notes || null,
       });
@@ -426,6 +435,7 @@ export default function InboxContextPanel({
     }
   }
 
+  const closed = ["DNC", "NOT_INTERESTED", "BOOKED"].includes(currentLeadContext.status);
   const leadTitle =
     currentLeadContext.contactName?.trim() ||
     currentLeadContext.businessName?.trim() ||
@@ -462,7 +472,7 @@ export default function InboxContextPanel({
         >
           {formatLabel(currentLeadContext.priority)}
         </span>
-        {currentLeadContext.nextFollowUpAt &&
+        {!closed && currentLeadContext.nextFollowUpAt &&
         new Date(currentLeadContext.nextFollowUpAt).getTime() < Date.now() ? (
           <span className="badge status-overdue">{copy.overdue}</span>
         ) : null}
@@ -496,7 +506,7 @@ export default function InboxContextPanel({
         </div>
       ) : null}
 
-      {currentLeadContext.nextFollowUpAt ? (
+      {!closed && currentLeadContext.nextFollowUpAt ? (
         <div className="stack-cell">
           <span className="muted">{copy.followUp}</span>
           <span>
@@ -506,8 +516,24 @@ export default function InboxContextPanel({
               year: "numeric",
               hour: "numeric",
               minute: "2-digit",
-            })}
+              timeZoneName: "short",
+            }, { locale, timeZone: currentLeadContext.timeZone })}
           </span>
+          {!editing && canManage && currentLeadContext.manualFollowUpAt &&
+            new Date(currentLeadContext.manualFollowUpAt).getTime() <= Date.now() ? (
+              <FollowUpActions
+                key={currentLeadContext.manualFollowUpAt}
+                orgId={currentLeadContext.orgId}
+                leadId={currentLeadContext.id}
+                dueAt={currentLeadContext.manualFollowUpAt}
+                spanish={locale.startsWith("es")}
+                onChange={(value) => {
+                  onSaved({ ...currentLeadContext, manualFollowUpAt: value, nextFollowUpAt: value });
+                  setNotice(value ? (locale.startsWith("es") ? "Seguimiento pospuesto." : "Follow-up snoozed.")
+                    : (locale.startsWith("es") ? "Seguimiento completado." : "Follow-up completed."));
+                }}
+              />
+            ) : null}
         </div>
       ) : null}
 
@@ -707,6 +733,7 @@ export default function InboxContextPanel({
               {copy.followUp}
               <input
                 type="datetime-local"
+                disabled={["DNC", "NOT_INTERESTED", "BOOKED"].includes(form.status)}
                 value={form.nextFollowUpAt}
                 onChange={(event) =>
                   updateFormField(

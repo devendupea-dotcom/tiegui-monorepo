@@ -3,13 +3,14 @@ import StaffContact from "./staff-contact";
 import AddLeadPhone from "./add-lead-phone";
 import { LeadConversationLinks, LeadConversationPanel, LeadReturnPath } from "./lead-conversation-tabs";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
-import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
+import { endeavorDemoLeadName, isEndeavorInboxDemo } from "@/lib/endeavor-demo";
+import { workerLeadScope } from "@/lib/job-worker-scope";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
 import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-block-confirmation";
 import DirectionsLink from "@/app/_components/directions-link";
 import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import { canManageAnyOrgJobs } from "@/lib/app-api-permissions";
-import { getRequestTranslator } from "@/lib/i18n";
+import { getRequestLocale, getRequestTranslator } from "@/lib/i18n";
 import DeleteLeadDialog from "../delete-lead-dialog";
 import { deleteLeadAction } from "../lead-recovery-actions";
 import { endeavorLeadCallHref, endeavorLeadNextAction } from "@/lib/endeavor-lead-actions";
@@ -18,7 +19,7 @@ import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
-import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { activeBookingEventStatuses, bookingEventTypes, deriveLeadBookingProjection } from "@/lib/booking-read-model";
 import { dispatchStatusFromDb } from "@/lib/dispatch";
 import { prisma } from "@/lib/prisma";
 import { formatDateTime, formatLabel, isOverdueFollowUp } from "@/lib/hq";
@@ -61,7 +62,11 @@ import {
   resolveAppScope,
   withOrgQuery,
 } from "../../_lib/portal-scope";
-import { requireAppPageViewer } from "../../_lib/portal-viewer";
+import { isWorkerScopedPageViewer, requireAppPageViewer } from "../../_lib/portal-viewer";
+import { randomUUID } from "node:crypto";
+import { normalizeClientMutationIdempotencyKey } from "@/lib/client-mutation-receipts";
+import { saveJobNote } from "@/lib/save-job-note";
+import { JobNoteForm } from "../job-note-editor";
 import JobFieldActions from "../job-field-actions";
 import JobPhotoUploader from "../job-photo-uploader";
 import JobStatusControls from "../job-status-controls";
@@ -162,32 +167,11 @@ async function requireLeadActionAccess(formData: FormData) {
     redirect("/app/jobs");
   }
 
-  if (!actor.internalUser && actor.calendarAccessRole === "WORKER") {
-    const workerAllowed = await prisma.lead.findFirst({
-      where: {
-        id: leadId,
-        orgId,
-        OR: [
-          { assignedToUserId: actor.id },
-          { createdByUserId: actor.id },
-          { events: { some: { assignedToUserId: actor.id } } },
-          {
-            events: {
-              some: { workerAssignments: { some: { workerUserId: actor.id } } },
-            },
-          },
-        ],
-      },
-      select: { id: true },
-    });
-
-    if (!workerAllowed) {
-      redirect("/app/jobs");
-    }
-  }
-
   const lead = await prisma.lead.findFirst({
-    where: { id: leadId, orgId },
+    where: {
+      id: leadId,
+      ...(!actor.internalUser && actor.calendarAccessRole === "WORKER" ? workerLeadScope(orgId, actor.id) : { orgId }),
+    },
     select: {
       id: true,
       orgId: true,
@@ -225,17 +209,13 @@ async function addJobNoteAction(formData: FormData) {
   const scoped = await requireLeadActionAccess(formData);
   const body = String(formData.get("body") || "").trim();
 
-  if (!body || body.length > 4000) {
+  const key = normalizeClientMutationIdempotencyKey(String(formData.get("noteKey") || ""));
+  if (!body || body.length > 4000 || !key || formData.get("noteOwner") !== scoped.actor.id) {
     redirect(appendQuery(scoped.returnPath, "error", "note"));
   }
 
-  await prisma.leadNote.create({
-    data: {
-      orgId: scoped.lead.orgId,
-      leadId: scoped.lead.id,
-      createdByUserId: scoped.actor.id ?? null,
-      body,
-    },
+  await saveJobNote({
+    orgId: scoped.lead.orgId, leadId: scoped.lead.id, userId: scoped.actor.id, body, key,
   });
 
   revalidatePath(`/app/jobs/${scoped.lead.id}`);
@@ -596,43 +576,22 @@ export default async function ClientJobDetailPage(
       saved={saved} error={error} page={getParam(searchParams?.historyPage)} mobile={getParam(searchParams?.mobile) === "1"} />;
   }
 
-  if (!viewer.internalUser && viewer.calendarAccessRole === "WORKER") {
-    const workerAllowed = await prisma.lead.findFirst({
-      where: {
-        id: params.jobId,
-        orgId: scope.orgId,
-        OR: [
-          { assignedToUserId: viewer.id },
-          { createdByUserId: viewer.id },
-          { events: { some: { assignedToUserId: viewer.id } } },
-          {
-            events: {
-              some: {
-                workerAssignments: { some: { workerUserId: viewer.id } },
-              },
-            },
-          },
-        ],
-      },
-      select: { id: true },
-    });
-
-    if (!workerAllowed) {
-      notFound();
-    }
-  }
-
   const lead = await prisma.lead.findFirst({
     where: {
       id: params.jobId,
-      orgId: scope.orgId,
+      ...(isWorkerScopedPageViewer(viewer) ? workerLeadScope(scope.orgId, viewer.id) : { orgId: scope.orgId }),
     },
     include: {
+      // The limited history below can omit an active booking.
+      _count: { select: { events: { where: {
+        orgId: scope.orgId, type: { in: bookingEventTypes }, status: { in: activeBookingEventStatuses },
+      } } } },
       buyerProject: { select: { id: true, orgId: true } },
       org: {
         select: {
           id: true,
           name: true,
+          dashboardConfig: { select: { calendarTimezone: true } },
           smsFromNumberE164: true,
           twilioConfig: {
             select: {
@@ -684,6 +643,7 @@ export default async function ClientJobDetailPage(
         take: conversationTab ? messagePageSize + 1 : 1,
       },
       events: {
+        where: { orgId: scope.orgId },
         select: {
           id: true,
           jobId: true,
@@ -937,9 +897,12 @@ export default async function ClientJobDetailPage(
   const hasPaidInvoice = latestInvoice ? isInvoiceSettled(latestInvoice) : false;
   const displayCity = normalizeLeadCity(lead.city) || "-";
   const displayBusinessType = sanitizeLeadBusinessTypeLabel(lead.businessType);
-  const effectiveNextFollowUpAt = bookingProjection.hasActiveBooking
+  const openForFollowUp = !lead._count.events && !["DNC", "NOT_INTERESTED", "BOOKED"].includes(lead.status);
+  const canEditFollowUp = openForFollowUp && (viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY")
+    && !isEndeavorInboxDemo(scope.orgId, lead);
+  const effectiveNextFollowUpAt = !openForFollowUp
     ? null
-    : lead.nextFollowUpAt;
+    : lead.manualFollowUpAt ?? lead.nextFollowUpAt;
   const locationLabel = resolveLeadLocationLabel({
     customerAddressLine: lead.customer?.orgId === lead.orgId ? lead.customer.addressLine : null,
     intakeLocationText: lead.intakeLocationText,
@@ -1008,7 +971,11 @@ export default async function ClientJobDetailPage(
   const inquiryAction = endeavorInquiry
     ? endeavorLeadNextAction(workflow.stage, { messages: messagesHref, project: inquiryProjectHref })
     : null;
-  const t = await getRequestTranslator();
+  const [t, noteLocale] = await Promise.all([getRequestTranslator(), getRequestLocale()]);
+  const display = { locale: noteLocale, timeZone: lead.org.dashboardConfig?.calendarTimezone };
+  const followUpLabel = noteLocale.startsWith("es")
+    ? (effectiveNextFollowUpAt ? "Editar seguimiento" : "Programar seguimiento")
+    : (effectiveNextFollowUpAt ? "Edit follow-up" : "Set follow-up");
   const nextAction: WorkflowAction = inquiryAction
     ? { label: t(inquiryAction.kind === "project" ? "endeavor.inquiry.homeProject" : "endeavor.inquiry.messages"), href: inquiryAction.href }
     : {
@@ -1027,9 +994,9 @@ export default async function ClientJobDetailPage(
       ? "Customer replied. You owe the next response."
       : effectiveNextFollowUpAt
         ? isOverdueFollowUp(effectiveNextFollowUpAt)
-          ? `Follow-up overdue since ${formatDateTime(effectiveNextFollowUpAt)}.`
-          : `Follow-up set for ${formatDateTime(effectiveNextFollowUpAt)}.`
-        : `Last outbound contact ${formatDateTime(latestMessage.createdAt)}.`
+          ? `Follow-up overdue since ${formatDateTime(effectiveNextFollowUpAt, display)}.`
+          : `Follow-up set for ${formatDateTime(effectiveNextFollowUpAt, display)}.`
+        : `Last outbound contact ${formatDateTime(latestMessage.createdAt, display)}.`
     : lead.calls.length > 0
       ? "Call activity exists, but no message thread is started yet."
       : "No contact logged yet.";
@@ -1037,7 +1004,7 @@ export default async function ClientJobDetailPage(
     ? `${formatLabel(latestEstimate.status)} • ${latestEstimate.estimateNumber}`
     : "No estimate yet.";
   const scheduleSummary = scheduledJobEvent
-    ? `${formatLabel(scheduledJobEvent.status)} • ${formatDateTime(scheduledJobEvent.startAt)}`
+    ? `${formatLabel(scheduledJobEvent.status)} • ${formatDateTime(scheduledJobEvent.startAt, display)}`
     : operationalJobHref
       ? "Operational job created and ready to run."
       : "No job scheduled yet.";
@@ -1102,18 +1069,21 @@ export default async function ClientJobDetailPage(
             <summary className="btn secondary">More</summary>
             <div className="compact-lead-tools">
               {lead.phoneE164 ? <a className="btn secondary" href={`sms:${lead.phoneE164}`}>Text on phone</a> : null}
-              <JobFieldActions
-                jobId={lead.id}
-                voiceNotesEnabled={lead.org.voiceNotesEnabled}
-                offlineModeEnabled={lead.org.offlineModeEnabled}
-              />
+              {(viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY") && (
+                <JobFieldActions
+                  key={conversationKey}
+                  jobId={lead.id}
+                  voiceNotesEnabled={lead.org.voiceNotesEnabled}
+                  offlineModeEnabled={lead.org.offlineModeEnabled}
+                />
+              )}
 
               <article className="job-schedule-card">
                 <h3>Schedule Snapshot</h3>
                 {primaryJobEvent ? (
                   <div className="stack-cell">
                     <p>
-                      <strong>{formatDateTime(primaryJobEvent.startAt)}</strong>
+                      <strong>{formatDateTime(primaryJobEvent.startAt, display)}</strong>
                       {primaryDurationMinutes
                         ? ` • ${primaryDurationMinutes} min`
                         : ""}
@@ -1265,8 +1235,16 @@ export default async function ClientJobDetailPage(
                 <dd>{formatLabel(lead.leadSource)}</dd>
               </div>
               <div>
-                <dt>Next Follow-up</dt>
-                <dd>{formatDateTime(effectiveNextFollowUpAt)}</dd>
+                <dt>{noteLocale.startsWith("es") ? "Próximo seguimiento" : "Next Follow-up"}</dt>
+                <dd className="stack-cell">
+                  {effectiveNextFollowUpAt ? formatDateTime(effectiveNextFollowUpAt, display) : !canEditFollowUp && "—"}
+                  {canEditFollowUp && (
+                    <Link className="btn secondary" prefetch={false}
+                      href={scopedHref(`/app/inbox?leadId=${encodeURIComponent(lead.id)}&context=edit`)}>
+                      {followUpLabel}
+                    </Link>
+                  )}
+                </dd>
               </div>
               {!endeavorInquiry && <div>
                 <dt>Estimated Value</dt>
@@ -1358,7 +1336,7 @@ export default async function ClientJobDetailPage(
                     <tbody>
                       {lead.calls.map((call) => (
                         <tr key={call.id}>
-                          <td>{formatDateTime(call.startedAt)}</td>
+                          <td>{formatDateTime(call.startedAt, display)}</td>
                           <td>{formatLabel(call.direction)}</td>
                           <td>{formatLabel(call.status)}</td>
                           <td>{call.trackingNumberE164 || "-"}</td>
@@ -1391,7 +1369,7 @@ export default async function ClientJobDetailPage(
                           <p className="muted">{item.details}</p>
                         ) : null}
                         <p className="muted">
-                          {formatDateTime(item.timestamp)}
+                          {formatDateTime(item.timestamp, display)}
                         </p>
                       </div>
                     </li>
@@ -1440,54 +1418,30 @@ export default async function ClientJobDetailPage(
 
       {conversationTab ? (
         <LeadConversationPanel key={`notes:${conversationKey}`} initial={conversationTab} tab="notes">
-          <article className="card">
-            <h2>Field Notes</h2>
-            <p className="muted">
-              Store supporting notes tied to this lead workspace.
-            </p>
-
-            <form
-              action={addJobNoteAction}
-              className="auth-form"
-              style={{ marginTop: 12 }}
-            >
-              <input type="hidden" name="leadId" value={lead.id} />
-              <input type="hidden" name="orgId" value={lead.orgId} />
-              <input
-                type="hidden"
-                name="returnPath"
-                value={notesHref}
-              />
-
-              <label>
-                Note
-                <textarea
-                  name="body"
-                  required
-                  rows={6}
-                  maxLength={4000}
-                  placeholder="Example: Customer approved irrigation add-on. Crew arriving at 8:30 AM Thursday."
-                />
-              </label>
-
-              <PendingSubmitButton>Add note</PendingSubmitButton>
-
-              {saved === "note" ? (
-                <p className="form-status">Note saved.</p>
-              ) : null}
-              {error === "note" ? (
-                <p className="form-status">
-                  Note is required and must be under 4000 chars.
-                </p>
-              ) : null}
-            </form>
-          </article>
+          {(viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY") && (
+            <article className="card">
+              <h2>{noteLocale === "es" ? "Notas de campo" : "Field Notes"}</h2>
+              <p className="muted">{noteLocale === "es" ? "Guarda los detalles de este trabajo aquí." : "Store supporting notes tied to this lead workspace."}</p>
+              <JobNoteForm
+                action={addJobNoteAction}
+                jobId={lead.id}
+                offline={lead.org.offlineModeEnabled}
+                initialKey={randomUUID()}
+                result={saved === "note" ? "saved" : error === "note" ? "error" : null}
+              >
+                <input type="hidden" name="leadId" value={lead.id} />
+                <input type="hidden" name="orgId" value={lead.orgId} />
+                <input type="hidden" name="noteOwner" value={viewer.id} />
+                <input type="hidden" name="returnPath" value={notesHref} />
+              </JobNoteForm>
+            </article>
+          )}
 
           <article className="card">
-            <h2>Notes History</h2>
+            <h2>{noteLocale === "es" ? "Historial de notas" : "Notes History"}</h2>
             {lead.leadNotes.length === 0 ? (
               <p className="muted" style={{ marginTop: 10 }}>
-                No notes yet.
+                {noteLocale === "es" ? "Aún no hay notas." : "No notes yet."}
               </p>
             ) : (
               <ul className="notes-list" style={{ marginTop: 12 }}>
@@ -1495,8 +1449,8 @@ export default async function ClientJobDetailPage(
                   <li key={note.id} className="notes-item">
                     <p>{note.body}</p>
                     <p className="muted">
-                      {formatDateTime(note.createdAt)} •{" "}
-                      {note.createdBy?.name || note.createdBy?.email || "Team"}
+                      {formatDateTime(note.createdAt, display)} •{" "}
+                      {note.createdBy?.name || note.createdBy?.email || (noteLocale === "es" ? "Equipo" : "Team")}
                     </p>
                   </li>
                 ))}
@@ -1543,7 +1497,7 @@ export default async function ClientJobDetailPage(
                     <figcaption>
                       <p>{photo.caption || photo.fileName}</p>
                       <p className="muted">
-                        {formatDateTime(photo.createdAt)} •{" "}
+                        {formatDateTime(photo.createdAt, display)} •{" "}
                         {photo.createdBy?.name ||
                           photo.createdBy?.email ||
                           "Team"}
@@ -1650,7 +1604,7 @@ export default async function ClientJobDetailPage(
                         <td>{row.notes || "-"}</td>
                         <td>
                           <div className="stack-cell">
-                            <span>{formatDateTime(row.createdAt)}</span>
+                            <span>{formatDateTime(row.createdAt, display)}</span>
                             <span className="muted">
                               {row.createdBy?.name ||
                                 row.createdBy?.email ||

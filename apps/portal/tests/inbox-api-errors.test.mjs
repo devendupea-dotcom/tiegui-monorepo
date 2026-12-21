@@ -3,6 +3,8 @@ import test from "node:test";
 import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { workerLeadScope } from "../lib/job-worker-scope.ts";
+import { activeBookingEventStatuses, bookingEventTypes } from "../lib/booking-read-model.ts";
 
 function compile(path) {
   return ts.transpileModule(fs.readFileSync(new URL(path, import.meta.url), "utf8"), {
@@ -39,4 +41,32 @@ test("thread limits reject invalid numbers before reading communication history"
     const result = await exports.GET({ url: `https://test.invalid/events?limit=${value}` }, { params: Promise.resolve({ leadId: "lead" }) });
     assert.equal(result.status, 400, value);
   }
+});
+
+test("Inbox thread scope ignores cancelled worker assignments and looks only for active bookings", async () => {
+  const exports = {};
+  class AppApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
+  const common = {
+    activeBookingEventStatuses, bookingEventTypes, workerLeadScope, AppApiError,
+    NextResponse: { json: (_body, init) => init },
+    requireAppApiActor: async () => ({ id: "worker", calendarAccessRole: "WORKER" }),
+    assertOrgReadAccess: () => {}, canManageAnyOrgJobs: () => false,
+    inboxServerError: (_op, error) => { throw error; },
+    prisma: { lead: {
+      findUnique: async ({ select }) => {
+        assert.equal(select.events.where.orgId, "company");
+        assert.equal(select.events.where.type.in, bookingEventTypes);
+        assert.equal(select.events.where.status.in, activeBookingEventStatuses);
+        return { id: "lead", orgId: "company" };
+      },
+      findFirst: async ({ where }) => {
+        assert.equal(where.id, "lead");
+        assert.deepEqual(where.OR, workerLeadScope("company", "worker").OR);
+        return null;
+      },
+    } },
+  };
+  vm.runInNewContext(compile("../app/api/inbox/conversations/[leadId]/events/route.ts"), { exports, require: () => common, URL, Date });
+  const result = await exports.GET({ url: "https://test.invalid/events?orgId=company" }, { params: Promise.resolve({ leadId: "lead" }) });
+  assert.equal(result.status, 403);
 });

@@ -29,11 +29,11 @@ export function mergeInboxTimelineEvents<T extends InboxTimelineEventLike>(serve
   });
 }
 
-export function toDateTimeLocalInputValue(value: string | null | undefined): string {
-  return formatDateTimeLocalInputValue(value, DEFAULT_CALENDAR_TIMEZONE);
+export function toDateTimeLocalInputValue(value: string | null | undefined, timeZone = DEFAULT_CALENDAR_TIMEZONE): string {
+  return formatDateTimeLocalInputValue(value, timeZone);
 }
 
-export function fromDateTimeLocalInputValue(value: string): string | null {
+export function fromDateTimeLocalInputValue(value: string, timeZone = DEFAULT_CALENDAR_TIMEZONE): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
 
@@ -44,11 +44,8 @@ export function fromDateTimeLocalInputValue(value: string): string | null {
   }
 
   try {
-    return toUtcFromLocalDateTime({
-      date,
-      time,
-      timeZone: DEFAULT_CALENDAR_TIMEZONE,
-    }).toISOString();
+    const utc = toUtcFromLocalDateTime({ date, time, timeZone });
+    return formatDateTimeLocalInputValue(utc, timeZone) === `${date}T${time}` ? utc.toISOString() : null;
   } catch {
     return null;
   }

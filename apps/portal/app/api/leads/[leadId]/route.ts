@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { LeadPriority, LeadSourceType, LeadStatus } from "@prisma/client";
-import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { editedReminder } from "@/lib/manual-follow-up";
+import { activeBookingEventStatuses, bookingEventTypes, deriveLeadBookingProjection } from "@/lib/booking-read-model";
 import { sanitizeLeadBusinessTypeLabel } from "@/lib/lead-display";
 import { prisma } from "@/lib/prisma";
 import { normalizeLeadCity } from "@/lib/lead-location";
@@ -29,6 +30,7 @@ type PatchLeadPayload = {
   status?: string;
   priority?: string;
   nextFollowUpAt?: string | null;
+  expectedFollowUpAt?: string | null;
   assignedToUserId?: string | null;
   customerId?: string | null;
   sourceType?: string;
@@ -85,6 +87,9 @@ export async function PATCH(req: Request, props: RouteContext) {
         orgId: true,
         phoneE164: true,
         customerId: true,
+        nextFollowUpAt: true,
+        manualFollowUpAt: true,
+        status: true,
       },
     });
 
@@ -172,15 +177,19 @@ export async function PATCH(req: Request, props: RouteContext) {
       updateData.priority = priority;
     }
 
+    let reminder: ReturnType<typeof editedReminder> = null;
     if (payload.nextFollowUpAt !== undefined) {
-      if (!payload.nextFollowUpAt) {
-        updateData.nextFollowUpAt = null;
-      } else {
-        const parsed = new Date(payload.nextFollowUpAt);
-        if (Number.isNaN(parsed.getTime())) {
-          throw new AppApiError("nextFollowUpAt must be a valid ISO datetime.", 400);
-        }
-        updateData.nextFollowUpAt = parsed;
+      const current = lead.manualFollowUpAt ?? lead.nextFollowUpAt;
+      if (payload.expectedFollowUpAt !== undefined && payload.expectedFollowUpAt !== (current?.toISOString() ?? null)) {
+        throw new AppApiError("This reminder changed. Refresh before editing it.", 409);
+      }
+      const value = payload.nextFollowUpAt === null ? null : new Date(payload.nextFollowUpAt);
+      if (value && (typeof payload.nextFollowUpAt !== "string" || !Number.isFinite(value.getTime()))) {
+        throw new AppApiError("nextFollowUpAt must be a valid ISO datetime.", 400);
+      }
+      reminder = editedReminder(lead, value);
+      if (reminder && value && ["DNC", "NOT_INTERESTED", "BOOKED"].includes(String(updateData.status ?? lead.status))) {
+        throw new AppApiError("This lead is not available for follow-up.", 409);
       }
     }
 
@@ -254,7 +263,7 @@ export async function PATCH(req: Request, props: RouteContext) {
       updateData.commissionEligible = Boolean(payload.commissionEligible);
     }
 
-    if (Object.keys(updateData).length === 0) {
+    if (!reminder && Object.keys(updateData).length === 0) {
       throw new AppApiError("No valid fields to update.", 400);
     }
 
@@ -264,6 +273,16 @@ export async function PATCH(req: Request, props: RouteContext) {
       throw new AppApiError("A phone number was already added. Refresh this lead.", 409);
     }
     const updated = await prisma.$transaction(async tx => {
+      if (reminder) {
+        const changed = await tx.lead.updateMany({
+          where: {
+            id: lead.id, orgId: lead.orgId, deletedAt: null, status: lead.status, ...reminder.where,
+            events: { none: { orgId: lead.orgId, type: { in: bookingEventTypes }, status: { in: activeBookingEventStatuses } } },
+          },
+          data: reminder.data,
+        });
+        if (!changed.count) throw new AppApiError("This reminder changed. Refresh and try again.", 409);
+      }
       if (addingPhone) {
         const claimed = await tx.lead.updateMany({
           where: { id: lead.id, orgId: lead.orgId, deletedAt: null, phoneE164: null },
@@ -293,6 +312,7 @@ export async function PATCH(req: Request, props: RouteContext) {
           attributionLocked: true,
           commissionEligible: true,
           nextFollowUpAt: true,
+          manualFollowUpAt: true,
           updatedAt: true,
           events: {
             where: {
@@ -345,7 +365,8 @@ export async function PATCH(req: Request, props: RouteContext) {
       lead: {
         ...leadResponse,
         status: bookingProjection.derivedLeadStatus,
-        nextFollowUpAt: bookingProjection.hasActiveBooking ? null : updated.nextFollowUpAt,
+        nextFollowUpAt: bookingProjection.hasActiveBooking ? null : updated.manualFollowUpAt ?? updated.nextFollowUpAt,
+        manualFollowUpAt: bookingProjection.hasActiveBooking ? null : updated.manualFollowUpAt,
       },
     });
   } catch (error) {

@@ -11,7 +11,8 @@ import type {
   MessageType,
   MessageProvider,
 } from "@prisma/client";
-import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { activeBookingEventStatuses, bookingEventTypes, deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { workerLeadScope } from "@/lib/job-worker-scope";
 import { findBlockedCallerByPhone } from "@/lib/blocked-callers";
 import {
   mapMessageStatusToTimelineStatus,
@@ -232,22 +233,7 @@ async function assertWorkerCanViewLead(input: {
   leadId: string;
 }) {
   const allowed = await prisma.lead.findFirst({
-    where: {
-      id: input.leadId,
-      orgId: input.orgId,
-      OR: [
-        { assignedToUserId: input.actorId },
-        { createdByUserId: input.actorId },
-        { events: { some: { assignedToUserId: input.actorId } } },
-        {
-          events: {
-            some: {
-              workerAssignments: { some: { workerUserId: input.actorId } },
-            },
-          },
-        },
-      ],
-    },
+    where: { id: input.leadId, ...workerLeadScope(input.orgId, input.actorId) },
     select: { id: true },
   });
 
@@ -278,6 +264,8 @@ export async function GET(req: Request, props: RouteContext) {
         status: true,
         priority: true,
         nextFollowUpAt: true,
+        manualFollowUpAt: true,
+        org: { select: { dashboardConfig: { select: { calendarTimezone: true } } } },
         estimatedRevenueCents: true,
         notes: true,
         customer: {
@@ -291,23 +279,13 @@ export async function GET(req: Request, props: RouteContext) {
         },
         events: {
           where: {
-            type: {
-              in: ["JOB", "ESTIMATE"],
-            },
+            ...(requestedOrgId && { orgId: requestedOrgId }),
+            type: { in: bookingEventTypes },
+            status: { in: activeBookingEventStatuses },
           },
-          select: {
-            id: true,
-            orgId: true,
-            jobId: true,
-            type: true,
-            status: true,
-            startAt: true,
-            endAt: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-          orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-          take: 12,
+          select: { id: true, orgId: true, type: true, status: true, startAt: true, endAt: true },
+          // Legacy links without orgId are scoped against the lead below.
+          take: requestedOrgId ? 1 : undefined,
         },
       },
     });
@@ -529,6 +507,7 @@ export async function GET(req: Request, props: RouteContext) {
       lead: {
         id: lead.id,
         orgId: lead.orgId,
+        timeZone: lead.org?.dashboardConfig?.calendarTimezone ?? undefined,
         isDemo: isEndeavorInboxDemo(lead.orgId, lead),
         contactName: lead.contactName,
         businessName: lead.businessName,
@@ -537,11 +516,8 @@ export async function GET(req: Request, props: RouteContext) {
         businessType: sanitizeLeadBusinessTypeLabel(lead.businessType),
         status: bookingProjection.derivedLeadStatus,
         priority: lead.priority,
-        nextFollowUpAt: bookingProjection.hasActiveBooking
-          ? null
-          : lead.nextFollowUpAt
-            ? lead.nextFollowUpAt.toISOString()
-            : null,
+        manualFollowUpAt: bookingProjection.hasActiveBooking ? null : lead.manualFollowUpAt?.toISOString() ?? null,
+        nextFollowUpAt: bookingProjection.hasActiveBooking ? null : (lead.manualFollowUpAt ?? lead.nextFollowUpAt)?.toISOString() ?? null,
         estimatedRevenueCents: lead.estimatedRevenueCents,
         notes: lead.notes,
         customer: lead.customer?.orgId === lead.orgId

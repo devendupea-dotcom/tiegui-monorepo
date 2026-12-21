@@ -21,6 +21,10 @@ export async function POST(req: Request, props: RouteContext) {
   const params = await props.params;
   try {
     const actor = await requireAppApiActor();
+    const expectedActor = req.headers.get("X-TieGui-Actor");
+    if (expectedActor !== null && expectedActor !== actor.id) {
+      throw new AppApiError("Sign in to the original account to add these photos.", 403);
+    }
 
     const lead = await prisma.lead.findUnique({
       where: { id: params.jobId },

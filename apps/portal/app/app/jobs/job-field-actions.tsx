@@ -2,12 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useOutboxOwner } from "../../offline-sync-bootstrap";
-import {
-  enqueueOfflineMutation,
-  getOfflineOutboxCount,
-  subscribeOfflineOutbox,
-} from "../_lib/offline-outbox";
+import { JobNoteStatus, useJobNoteEditor } from "./job-note-editor";
 
 type JobFieldActionsProps = {
   jobId: string;
@@ -23,92 +18,14 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
   const permissionRequest = useRef<symbol | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const recordStartedAtRef = useRef<number>(0);
-  const [noteBody, setNoteBody] = useState("");
-  const [savingNote, setSavingNote] = useState(false);
+  const editor = useJobNoteEditor(jobId, offlineModeEnabled);
+  const { es, busy: savingNote, retry: retryNote } = editor;
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
-  const [retryNote, setRetryNote] = useState<string | null>(null);
   const [retryPhoto, setRetryPhoto] = useState<File | null>(null);
   const [retryAudio, setRetryAudio] = useState<{ blob: Blob; durationSeconds: number } | null>(null);
-  const userId = useOutboxOwner();
-  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function refreshPendingCount() {
-      const next = await getOfflineOutboxCount(userId, jobId).catch(() => 0);
-      if (!cancelled) {
-        setPendingSyncCount(next);
-      }
-    }
-
-    void refreshPendingCount();
-    const unsubscribe = subscribeOfflineOutbox(() => {
-      void refreshPendingCount();
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [jobId, userId]);
-
-  async function saveNote(body: string) {
-    setSavingNote(true);
-    setFeedback(null);
-    try {
-      const response = await fetch(`/api/jobs/${jobId}/notes`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body }),
-      });
-      const payload = (await response.json().catch(() => null)) as
-        | {
-            ok?: boolean;
-            error?: string;
-          }
-        | null;
-
-      if (!response.ok || !payload?.ok) {
-        setRetryNote(body);
-        setFeedback(payload?.error || "Couldn't save - retry.");
-        return;
-      }
-
-      setRetryNote(null);
-      setNoteBody("");
-      setFeedback("Note saved.");
-      router.refresh();
-    } catch {
-      if (offlineModeEnabled) {
-        try {
-          await enqueueOfflineMutation(userId, {
-            action: "appendJobNote",
-            jobId,
-            endpoint: `/api/jobs/${jobId}/notes`,
-            method: "POST",
-            body: { body },
-          });
-          setRetryNote(null);
-          setNoteBody("");
-          setFeedback("Saved offline. Syncing when online.");
-          return;
-        } catch {
-          setRetryNote(body);
-          setFeedback("Couldn't save - retry.");
-          return;
-        }
-      }
-
-      setRetryNote(body);
-      setFeedback("Couldn't save - retry.");
-    } finally {
-      setSavingNote(false);
-    }
-  }
 
   async function uploadPhoto(file: File) {
     setUploadingPhoto(true);
@@ -131,16 +48,16 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
 
       if (!response.ok || !payload?.ok) {
         setRetryPhoto(file);
-        setFeedback(payload?.error || "Couldn't save - retry.");
+        setFeedback(es ? "No se pudo guardar. Inténtalo de nuevo." : payload?.error || "Couldn't save - retry.");
         return;
       }
 
       setRetryPhoto(null);
-      setFeedback("Photo uploaded.");
+      setFeedback(es ? "Foto subida." : "Photo uploaded.");
       router.refresh();
     } catch {
       setRetryPhoto(file);
-      setFeedback("Couldn't save - retry.");
+      setFeedback(es ? "No se pudo guardar. Inténtalo de nuevo." : "Couldn't save - retry.");
     } finally {
       setUploadingPhoto(false);
       if (photoInputRef.current) {
@@ -172,18 +89,17 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
           }
         | null;
 
-      if (!response.ok || !payload?.ok || !payload.text) {
+      if (!response.ok || !payload?.ok || !payload.text?.trim()) {
         setRetryAudio({ blob, durationSeconds });
-        setFeedback(payload?.error || "Transcription failed. Tap Retry.");
+        setFeedback(es ? "Transcripción fallida. Vuelve a intentarlo." : payload?.error || "Transcription failed. Tap Retry.");
         return;
       }
 
-      await saveNote(payload.text.trim());
+      await editor.save(payload.text.trim());
       setRetryAudio(null);
-      setFeedback("Voice note transcribed and saved.");
     } catch {
       setRetryAudio({ blob, durationSeconds });
-      setFeedback("Transcription failed. Tap Retry.");
+      setFeedback(es ? "Transcripción fallida. Vuelve a intentarlo." : "Transcription failed. Tap Retry.");
     } finally {
       setTranscribing(false);
     }
@@ -214,9 +130,9 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
   }
 
   async function startRecording() {
-    if (!voiceNotesEnabled || recording || transcribing || permissionRequest.current || mediaRecorderRef.current) return;
+    if (!voiceNotesEnabled || recording || transcribing || savingNote || retryNote || permissionRequest.current || mediaRecorderRef.current) return;
     if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setFeedback("Voice recording is not supported on this device.");
+      setFeedback(es ? "No se puede grabar en este dispositivo." : "Voice recording is not supported on this device.");
       return;
     }
 
@@ -256,14 +172,14 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
         if (blob.size > 0) {
           void transcribeAndSave(blob, durationSeconds);
         } else {
-          setFeedback("No audio captured. Try again.");
+          setFeedback(es ? "No se capturó audio. Inténtalo de nuevo." : "No audio captured. Try again.");
         }
       };
 
       recorder.onerror = () => {
         releaseRecording();
         setRecording(false);
-        setFeedback("Recording stopped. Please try again.");
+        setFeedback(es ? "Se detuvo la grabación. Inténtalo de nuevo." : "Recording stopped. Please try again.");
       };
       recorder.start();
       permissionRequest.current = null;
@@ -271,33 +187,37 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
     } catch {
       if (permissionRequest.current !== request) return;
       releaseRecording();
-      setFeedback("Could not start microphone recording.");
+      setFeedback(es ? "No se pudo iniciar la grabación." : "Could not start microphone recording.");
       setRecording(false);
     }
   }
 
   return (
     <section className="job-field-actions">
-      <h3>Field Actions</h3>
+      <h3>{es ? "En campo" : "Field Actions"}</h3>
       <div className="job-field-actions-grid">
         <label className="job-note-input">
-          <span>Quick note</span>
+          <span>{es ? "Nota rápida" : "Quick note"}</span>
           <textarea
-            value={noteBody}
-            onChange={(event) => setNoteBody(event.target.value)}
+            value={editor.text}
+            readOnly={savingNote}
+            onChange={(event) => editor.edit(event.currentTarget.value)}
             rows={3}
             maxLength={4000}
-            placeholder="Add a quick field update (what happened + next step). Example: Homeowner approved estimate, crew arriving Fri 9:00 AM."
+            placeholder={es ? "¿Qué pasó y cuál es el siguiente paso?" : "Add a quick field update (what happened + next step). Example: Homeowner approved estimate, crew arriving Fri 9:00 AM."}
           />
         </label>
         <div className="job-field-action-row">
           <button
             type="button"
             className="btn primary"
-            onClick={() => void saveNote(noteBody.trim())}
-            disabled={savingNote || !noteBody.trim()}
+            onClick={() => void editor.save()}
+            disabled={savingNote || transcribing || recording || (!retryNote && !editor.text.trim())}
           >
-            {savingNote ? "Saving..." : "Save Note"}
+            {savingNote ? (es ? "Guardando…" : "Saving…")
+              : retryNote?.voice ? (es ? "Reintentar nota de voz" : "Retry voice note")
+              : retryNote ? (es ? "Reintentar" : "Retry save")
+              : (es ? "Guardar nota" : "Save Note")}
           </button>
 
           <input
@@ -319,7 +239,7 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
             onClick={() => photoInputRef.current?.click()}
             disabled={uploadingPhoto}
           >
-            {uploadingPhoto ? "Uploading..." : "Add Photo"}
+            {uploadingPhoto ? (es ? "Subiendo…" : "Uploading…") : (es ? "Agregar foto" : "Add Photo")}
           </button>
           {voiceNotesEnabled ? (
             <button
@@ -332,21 +252,17 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
                   void startRecording();
                 }
               }}
-              disabled={transcribing}
+              disabled={transcribing || savingNote || Boolean(retryNote)}
             >
-              {recording ? "Stop Mic" : transcribing ? "Transcribing..." : "Mic"}
+              {recording ? (es ? "Detener" : "Stop Mic") : transcribing ? (es ? "Transcribiendo…" : "Transcribing…") : (es ? "Grabar" : "Mic")}
             </button>
           ) : null}
         </div>
-        {(retryNote || retryPhoto || retryAudio) && !savingNote && !uploadingPhoto && !transcribing ? (
+        {(retryPhoto || (retryAudio && !retryNote)) && !savingNote && !uploadingPhoto && !recording && !transcribing ? (
           <button
             type="button"
             className="btn secondary"
             onClick={() => {
-              if (retryNote) {
-                void saveNote(retryNote);
-                return;
-              }
               if (retryPhoto) {
                 void uploadPhoto(retryPhoto);
                 return;
@@ -356,12 +272,10 @@ export default function JobFieldActions({ jobId, voiceNotesEnabled, offlineModeE
               }
             }}
           >
-            Retry
+            {es ? "Reintentar" : "Retry"}
           </button>
         ) : null}
-        {offlineModeEnabled && pendingSyncCount > 0 ? (
-          <p className="form-status">Pending sync: {pendingSyncCount}</p>
-        ) : null}
+        <JobNoteStatus editor={editor} jobId={jobId} offline={offlineModeEnabled} />
         {feedback ? <p className="form-status">{feedback}</p> : null}
       </div>
     </section>

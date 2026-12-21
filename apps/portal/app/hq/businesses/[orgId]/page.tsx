@@ -1,3 +1,4 @@
+import { withDisplayFollowUp } from "@/lib/manual-follow-up";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
@@ -16,7 +17,7 @@ import {
 } from "@/lib/package-entitlements";
 import LeadMessageThread from "@/app/_components/lead-message-thread";
 import RoundRobinTestCard from "./round-robin-test-card";
-import { followUpsThroughToday } from "../../lead-queues";
+import { followUpsInRange, followUpsThroughToday } from "../../lead-queues";
 import styles from "../../hq.module.css";
 
 export const dynamic = "force-dynamic";
@@ -411,9 +412,9 @@ async function OverviewTab({ orgId }: { orgId: string }) {
     prisma.lead.count({ where: dueFollowUpWhere }),
     prisma.lead.findMany({
       where: dueFollowUpWhere,
-      orderBy: [{ nextFollowUpAt: "asc" }, { id: "asc" }],
+      orderBy: [{ manualFollowUpAt: "asc" }, { nextFollowUpAt: "asc" }, { id: "asc" }],
       take: 5,
-      select: { id: true, contactName: true, businessName: true, nextFollowUpAt: true },
+      select: { id: true, contactName: true, businessName: true, manualFollowUpAt: true, nextFollowUpAt: true },
     }),
     prisma.lead.findMany({
       where: { orgId, createdAt: { gte: start30 } },
@@ -522,7 +523,7 @@ async function OverviewTab({ orgId }: { orgId: string }) {
             <Link className={styles.action} href={`${inboxHref}&due=through_today`}>View queue</Link>
           </div>
           <div className={styles.summaryList}>
-            {dueFollowUps.length ? dueFollowUps.map(lead => (
+            {dueFollowUps.length ? dueFollowUps.map(withDisplayFollowUp).map(lead => (
               <Link key={lead.id} className={styles.row} href={`/hq/leads/${lead.id}`}>
                 <span>
                   <strong>{lead.contactName || lead.businessName || "Unnamed Lead"}</strong>
@@ -811,7 +812,7 @@ async function LeadsTab({ orgId }: { orgId: string }) {
     include: {
       assignedTo: { select: { name: true, email: true } },
     },
-      orderBy: [{ nextFollowUpAt: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+      orderBy: [{ manualFollowUpAt: "asc" }, { nextFollowUpAt: "asc" }, { createdAt: "desc" }, { id: "desc" }],
       take: 25,
     }),
   ]);
@@ -840,7 +841,7 @@ async function LeadsTab({ orgId }: { orgId: string }) {
               </tr>
             </thead>
             <tbody>
-              {leads.map((lead) => (
+              {leads.map(withDisplayFollowUp).map((lead) => (
                 <tr key={lead.id}>
                   <td>
                     <Link className="table-link" href={`/hq/leads/${lead.id}`}>
@@ -1338,13 +1339,14 @@ async function MessagesTab({
 async function CalendarTab({ orgId }: { orgId: string }) {
   const [followUps, events] = await Promise.all([
     prisma.lead.findMany({
-      where: { orgId, nextFollowUpAt: { not: null } },
+      where: { orgId, ...followUpsInRange({ not: null }) },
       select: {
         id: true,
         contactName: true,
         businessName: true,
         phoneE164: true,
         nextFollowUpAt: true,
+        manualFollowUpAt: true,
       },
       orderBy: { nextFollowUpAt: "asc" },
     }),
@@ -1358,7 +1360,7 @@ async function CalendarTab({ orgId }: { orgId: string }) {
   ]);
 
   const feed = [
-    ...followUps
+    ...followUps.map(withDisplayFollowUp)
       .filter((lead): lead is typeof lead & { nextFollowUpAt: Date } => Boolean(lead.nextFollowUpAt))
       .map((lead) => ({
         id: `followup-${lead.id}`,

@@ -22,7 +22,10 @@ export const leadPriorityOptions: LeadPriority[] = ["HIGH", "MEDIUM", "LOW"];
 
 export const eventTypeOptions: EventType[] = ["FOLLOW_UP", "DEMO", "ONBOARDING", "TASK"];
 
-export function formatDateTime(value: Date | null | undefined): string {
+export function formatDateTime(
+  value: Date | null | undefined,
+  display: { locale?: string; timeZone?: string | null } = {},
+): string {
   if (!value) return "-";
   return formatDateTimeForDisplay(value, {
     month: "short",
@@ -30,7 +33,7 @@ export function formatDateTime(value: Date | null | undefined): string {
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  });
+  }, display);
 }
 
 export function toDateTimeLocalValue(value: Date | null | undefined): string {

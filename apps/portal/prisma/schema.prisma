@@ -466,6 +466,8 @@ model Lead {
   ghostNudgeCount           Int                    @default(0)
   lastGhostNudgeAt          DateTime?
   nextFollowUpAt            DateTime?
+  /// A staff reminder. Independent of the conversation and automated messaging timers.
+  manualFollowUpAt          DateTime?
   intakeStage               LeadIntakeStage        @default(NONE)
   intakeLocationText        String?
   intakeWorkTypeText        String?
@@ -513,6 +515,7 @@ model Lead {
   @@index([orgId, deletedAt])
   @@index([orgId, status, createdAt])
   @@index([orgId, nextFollowUpAt])
+  @@index([orgId, manualFollowUpAt])
   @@index([orgId, intakeStage])
   @@index([assignedToUserId, nextFollowUpAt])
   @@index([orgId, lastInboundAt])
@@ -1421,6 +1424,8 @@ model Estimate {
   sharedAt             DateTime?
   shareExpiresAt       DateTime?
   sentAt               DateTime?
+  followUpSnoozedUntil DateTime?
+  followUpCompletedAt DateTime?
   viewedAt             DateTime?
   customerViewedAt     DateTime?
   approvedAt           DateTime?

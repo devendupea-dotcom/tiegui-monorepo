@@ -14,7 +14,8 @@ import type {
   CallStatus,
   MessageStatus,
 } from "@prisma/client";
-import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { activeBookingEventStatuses, bookingEventTypes, deriveLeadBookingProjection } from "@/lib/booking-read-model";
+import { workerLeadScope } from "@/lib/job-worker-scope";
 import { sanitizeConversationSnippet } from "@/lib/inbox-message-display";
 import { type PotentialSpamSignal } from "@/lib/lead-spam";
 import { getLeadSpamReviewByLead } from "@/lib/lead-spam-review";
@@ -39,6 +40,7 @@ type ConversationRow = {
   sourceType: LeadSourceType;
   leadSource: LeadSource;
   nextFollowUpAt: string | null;
+  manualFollowUpAt: string | null;
   lastEventAt: string;
   lastSnippet: string;
   lastChannel: "sms" | "call" | "system";
@@ -95,10 +97,9 @@ const attentionScanBatchSize = 200;
 
 function inboxBookingEvents(orgId: string) {
   return {
-    where: { orgId, type: { in: ["JOB", "ESTIMATE"] } },
-    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-    select: { id: true, jobId: true, type: true, status: true, startAt: true, endAt: true, createdAt: true, updatedAt: true },
-    take: 12,
+    where: { orgId, type: { in: bookingEventTypes }, status: { in: activeBookingEventStatuses } },
+    select: { id: true, type: true, status: true, startAt: true, endAt: true },
+    take: 1,
   } satisfies Prisma.EventFindManyArgs;
 }
 
@@ -124,6 +125,7 @@ async function rankAttentionContacts(input: {
             { messages: { some: { orgId, direction: "INBOUND" } } },
             { calls: { some: { orgId, direction: "INBOUND" } } },
             { nextFollowUpAt: { lt: now } },
+            { manualFollowUpAt: { lte: now } },
           ] },
           ...(lastId ? [{ id: { gt: lastId } }] : []),
         ],
@@ -131,7 +133,7 @@ async function rankAttentionContacts(input: {
       orderBy: { id: "asc" },
       take: attentionScanBatchSize,
       select: {
-        id: true, status: true, conversationHandledThroughAt: true, nextFollowUpAt: true,
+        id: true, status: true, conversationHandledThroughAt: true, nextFollowUpAt: true, manualFollowUpAt: true,
         events: inboxBookingEvents(orgId),
         messages: { where: { orgId }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
         calls: { where: { orgId }, orderBy: { startedAt: "desc" }, take: 1, select: { startedAt: true } },
@@ -146,13 +148,14 @@ async function rankAttentionContacts(input: {
       if (!needsInboxAttention({
         followUp, leadStatus: booking.derivedLeadStatus,
         nextFollowUpAt: booking.hasActiveBooking ? null : lead.nextFollowUpAt,
+        manualFollowUpAt: booking.hasActiveBooking ? null : lead.manualFollowUpAt,
       }, now)) return [];
       const time = channel === "call" ? undefined : lead.messages[0]?.createdAt;
       const callTime = channel === "sms" ? undefined : lead.calls[0]?.startedAt;
       const latestActivity = time && (!callTime || time > callTime) ? time : callTime;
       // A due reminder on a lead with no communication is still actionable.
       // It belongs only in "Calls & texts": the explicit channel filters require activity.
-      const at = latestActivity ?? (channel === "all" ? lead.nextFollowUpAt : null);
+      const at = latestActivity ?? (channel === "all" ? lead.manualFollowUpAt ?? lead.nextFollowUpAt : null);
       if (!at || (cursor && (at > cursor.at || (at.getTime() === cursor.at.getTime() && lead.id <= cursor.leadId)))) return [];
       return [{ leadId: lead.id, at }];
     });
@@ -197,30 +200,12 @@ export async function GET(req: Request) {
         {
           OR: [
             { messages: { some: { orgId } } }, { calls: { some: { orgId } } },
-            ...(attention && channel === "all" ? [{ nextFollowUpAt: { lt: now } }] : []),
+            ...(attention && channel === "all" ? [{ nextFollowUpAt: { lt: now } }, { manualFollowUpAt: { lte: now } }] : []),
           ],
         },
         ...(search ? [search] : []),
         ...(cursor ? [inboxPageBoundaryFilter(orgId, channel, cursor)] : []),
-        ...(workerScoped
-          ? [
-              {
-                OR: [
-                  { assignedToUserId: actor.id },
-                  { createdByUserId: actor.id },
-                  { events: { some: { orgId, assignedToUserId: actor.id } } },
-                  {
-                    events: {
-                      some: {
-                        orgId,
-                        workerAssignments: { some: { workerUserId: actor.id } },
-                      },
-                    },
-                  },
-                ],
-              },
-            ]
-          : []),
+        ...(workerScoped ? [workerLeadScope(orgId, actor.id)] : []),
         endeavorInboxDemoWhere(orgId, lane === "demo"),
       ],
     };
@@ -268,6 +253,7 @@ export async function GET(req: Request) {
         leadSource: true,
         sourceType: true,
         nextFollowUpAt: true,
+        manualFollowUpAt: true,
         lastInboundAt: true,
         lastOutboundAt: true,
         events: inboxBookingEvents(orgId),
@@ -370,11 +356,8 @@ export async function GET(req: Request) {
           priority: lead.priority,
           sourceType: lead.sourceType,
           leadSource: lead.leadSource,
-          nextFollowUpAt: bookingProjection.hasActiveBooking
-            ? null
-            : lead.nextFollowUpAt
-              ? lead.nextFollowUpAt.toISOString()
-              : null,
+          manualFollowUpAt: bookingProjection.hasActiveBooking ? null : lead.manualFollowUpAt?.toISOString() ?? null,
+          nextFollowUpAt: bookingProjection.hasActiveBooking ? null : (lead.manualFollowUpAt ?? lead.nextFollowUpAt)?.toISOString() ?? null,
           lastEventAt: lastEventAt.toISOString(),
           lastSnippet,
           lastChannel,

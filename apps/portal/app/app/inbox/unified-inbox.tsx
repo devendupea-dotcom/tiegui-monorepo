@@ -42,6 +42,7 @@ type ConversationRow = {
   sourceType: string;
   leadSource: string;
   nextFollowUpAt: string | null;
+  manualFollowUpAt?: string | null;
   lastEventAt: string;
   lastSnippet: string;
   lastChannel: "sms" | "call" | "system";
@@ -100,6 +101,7 @@ type UnifiedInboxProps = {
   practice?: boolean;
   showDemo: boolean;
   initialLeadId?: string | null;
+  initialAttention?: boolean;
   initialOpenContextEditor?: boolean;
 };
 
@@ -440,7 +442,7 @@ function matchesInboxLane(row: ConversationRow, lane: InboxLane): boolean {
   }
   if (lane === "attention") {
     return row.followUp
-      ? needsInboxAttention({ followUp: row.followUp, nextFollowUpAt: row.nextFollowUpAt, leadStatus: row.status })
+      ? needsInboxAttention({ followUp: row.followUp, nextFollowUpAt: row.nextFollowUpAt, manualFollowUpAt: row.manualFollowUpAt, leadStatus: row.status })
       : row.atRisk || isOverdue(row.nextFollowUpAt);
   }
   if (lane === "spam") {
@@ -584,6 +586,7 @@ export default function UnifiedInbox({
   practice = false,
   showDemo,
   initialLeadId = null,
+  initialAttention = false,
   initialOpenContextEditor = false,
 }: UnifiedInboxProps) {
   const locale = useLocale();
@@ -616,7 +619,7 @@ export default function UnifiedInbox({
   const [pageBoundaries, setPageBoundaries] = useState<string[]>([]);
   const [pageMeta, setPageMeta] = useState<{ key: string; nextCursor: string | null } | null>(null);
   const [listRefresh, setListRefresh] = useState(0);
-  const [lane, setLane] = useState<InboxLane>("all");
+  const [lane, setLane] = useState<InboxLane>(initialAttention ? "attention" : "all");
   const [activityChannel, setActivityChannel] = useState<"all" | "call" | "sms">("all");
   const sentLane = lane === "sent";
   const boundary = pageBoundaries.at(-1);
@@ -802,6 +805,10 @@ export default function UnifiedInbox({
     if (nextLane === lane) return;
     setPageBoundaries([]);
     setLane(nextLane);
+    const url = new URL(window.location.href);
+    if (nextLane === "attention") url.searchParams.set("lane", "attention");
+    else url.searchParams.delete("lane");
+    window.history.replaceState(window.history.state, "", url);
   }
 
   const renderItems: RenderItem[] = useMemo(() => {
@@ -1049,6 +1056,7 @@ export default function UnifiedInbox({
                   status: data.lead.status,
                   priority: data.lead.priority,
                   nextFollowUpAt: data.lead.nextFollowUpAt,
+                  manualFollowUpAt: data.lead.manualFollowUpAt,
                   potentialSpam: Boolean(data.lead.potentialSpam),
                   potentialSpamSignals: data.lead.potentialSpamSignals || [],
                   failedOutboundCount: data.lead.failedOutboundCount || 0,
@@ -1403,6 +1411,8 @@ export default function UnifiedInbox({
   }, [isNarrow, view, selectedLeadId, leadContext]);
 
   function handleLeadContextSaved(nextLead: InboxLeadContext) {
+    if (activeThreadKeyRef.current !== JSON.stringify([nextLead.orgId, nextLead.id])) return;
+    if (lane === "attention") setListRefresh((value) => value + 1);
     setLeadContext(nextLead);
     setConversations((current) =>
       current.map((row) =>
@@ -1417,6 +1427,7 @@ export default function UnifiedInbox({
               status: nextLead.status,
               priority: nextLead.priority,
               nextFollowUpAt: nextLead.nextFollowUpAt,
+              manualFollowUpAt: nextLead.manualFollowUpAt,
               potentialSpam: Boolean(nextLead.potentialSpam),
               potentialSpamSignals: nextLead.potentialSpamSignals || [],
               failedOutboundCount: nextLead.failedOutboundCount || 0,
@@ -1734,7 +1745,7 @@ export default function UnifiedInbox({
                         }, {
                           callback: followUpLabel("needs_callback"),
                           waiting: followUpLabel("waiting_reply"),
-                          overdue: copy.overdue,
+                          overdue: row.manualFollowUpAt ? (es ? "Seguimiento pendiente" : "Follow-up due") : copy.overdue,
                           atRisk: copy.atRisk,
                           potentialSpam: copy.potentialSpam,
                           failedSms: copy.failedSms,
@@ -2030,6 +2041,7 @@ export default function UnifiedInbox({
 
               <div className="unified-inbox-panel-scroll context-scroll">
                 <InboxContextPanel
+                  key={threadKey}
                   leadContext={leadContext}
                   canManage={canManage && !isDemoThread}
                   jobHref={jobHref}
@@ -2069,6 +2081,7 @@ export default function UnifiedInbox({
 
             <div className="inbox-context-drawer-body">
               <InboxContextPanel
+                key={threadKey}
                 leadContext={leadContext}
                 canManage={canManage && !isDemoThread}
                 jobHref={jobHref}

@@ -6,6 +6,8 @@ import ts from 'typescript';
 import { needsInboxAttention } from '../lib/inbox-follow-up.ts';
 import { endeavorInboxDemoWhere, isEndeavorInboxDemo } from '../lib/endeavor-demo.ts';
 import * as pagination from '../lib/inbox-conversation-page.ts';
+import { workerLeadScope } from '../lib/job-worker-scope.ts';
+import { activeBookingEventStatuses, bookingEventTypes } from '../lib/booking-read-model.ts';
 const code=ts.transpileModule(fs.readFileSync(new URL('../app/api/inbox/conversations/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function setup({ attention = false } = {}){
  const queries=[];
@@ -18,7 +20,7 @@ function setup({ attention = false } = {}){
   messages:[{createdAt:new Date('2026-09-24'),body:'Already handled',direction:'INBOUND'}],calls:[],events:[],status:'NEW',
  });
  const common={
- ...pagination, needsInboxAttention, endeavorInboxDemoWhere, isEndeavorInboxDemo,
+ ...pagination, needsInboxAttention, endeavorInboxDemoWhere, isEndeavorInboxDemo, workerLeadScope, activeBookingEventStatuses, bookingEventTypes,
  inboxServerError:(_op,error)=>{throw error;},
  loadInboxFollowUps:async()=>new Map(attention?contacts.map(lead=>[lead.id,{status:lead.id==='new-text'?'waiting_reply':'handled'}]):[]),
  NextResponse:{json:(body)=>body},AppApiError:class extends Error{},
@@ -61,6 +63,7 @@ test('Inbox search and an activity cursor constrain each source before ranking a
   assert.equal(boundary.OR[0].AND[0].messages.none.orgId,'org');
   assert.equal(boundary.OR[1].AND[1].calls.none.startedAt.gte.toISOString(),'2026-09-24T00:00:00.000Z');
   assert.equal(worker.OR[0].assignedToUserId,'worker');
+  assert.deepEqual(worker,workerLeadScope("org","worker"));
  }
 });
 
@@ -74,5 +77,13 @@ test('Attention selects a waiting contact outside the newest page before hydrati
  assert.match(JSON.stringify(candidate.where.AND[0]),/worker/);
  assert.equal(candidate.select.messages.where.orgId,'org');
  assert.equal(candidate.select.calls.where.orgId,'org');
+ for (const [, query] of h.queries) {
+   // An earlier active booking must win even if the latest twelve were cancelled.
+   const events = query.select.events;
+   assert.equal(events.where.orgId, 'org');
+   assert.equal(events.where.type.in, bookingEventTypes);
+   assert.equal(events.where.status.in, activeBookingEventStatuses);
+   assert.equal(events.take, 1);
+ }
  assert.equal(h.queries.at(-1)[1].where.id.in[0],'new-text');
 });

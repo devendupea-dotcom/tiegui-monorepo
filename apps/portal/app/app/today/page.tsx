@@ -6,12 +6,7 @@ import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
 import { formatDateTimeForDisplay } from "@/lib/calendar/dates";
-import {
-  ESTIMATE_FOLLOW_UP_DELAY_MS,
-  getOpenQuoteFollowUpDueAt,
-  NO_FOLLOW_UP_LEAD_STATUSES,
-  OPEN_QUOTE_STATUSES,
-} from "@/lib/estimate-follow-up";
+import { loadDueQuotes } from "@/lib/quote-reminders";
 import { prisma } from "@/lib/prisma";
 import { endOfToday, formatDateTime, startOfToday } from "@/lib/hq";
 import {
@@ -218,41 +213,8 @@ export default async function AppTodayMobilePage(
     ],
   };
 
-  const quoteScope: Prisma.EstimateWhereInput = {
-    orgId: scope.orgId,
-    archivedAt: null,
-    status: { in: [...OPEN_QUOTE_STATUSES] },
-    OR: [
-      { lead: { is: { ...leadWhere, status: { notIn: [...NO_FOLLOW_UP_LEAD_STATUSES] } } } },
-      { leadId: null, ...(workerId ? { createdByUserId: workerId } : {}) },
-    ],
-  };
-  const quoteSelect = {
-    id: true, estimateNumber: true, title: true, customerName: true, status: true,
-    archivedAt: true, sentAt: true,
-    createdBy: { select: { name: true } },
-    lead: { select: { id: true, status: true, nextFollowUpAt: true, assignedTo: { select: { name: true } } } },
-  } satisfies Prisma.EstimateSelect;
-  const quoteRowLimit = 8;
-  const sentCutoff = new Date(todayEnd.getTime() - ESTIMATE_FOLLOW_UP_DELAY_MS);
-
-  const [scheduledQuoteTouches, defaultQuoteTouches, nextEvent, todaySchedule, workQueueCandidates] = await Promise.all([
-    prisma.estimate.findMany({
-      where: { AND: [quoteScope, { lead: { is: { nextFollowUpAt: { lte: todayEnd } } } }] },
-      orderBy: [{ lead: { nextFollowUpAt: "asc" } }, { id: "asc" }],
-      take: quoteRowLimit,
-      select: quoteSelect,
-    }),
-    prisma.estimate.findMany({
-      where: {
-        AND: [quoteScope, { sentAt: { lte: sentCutoff }, OR: [
-          { leadId: null }, { lead: { is: { nextFollowUpAt: null } } },
-        ] }],
-      },
-      orderBy: [{ sentAt: "asc" }, { id: "asc" }],
-      take: quoteRowLimit,
-      select: quoteSelect,
-    }),
+  const [quotePage, nextEvent, todaySchedule, workQueueCandidates] = await Promise.all([
+    loadDueQuotes({ orgId: scope.orgId, workerId }, todayEnd, 8),
     prisma.event.findFirst({
       where: {
         ...eventWhere,
@@ -324,7 +286,7 @@ export default async function AppTodayMobilePage(
         city: true,
         priority: true,
         status: true,
-        nextFollowUpAt: true,
+        nextFollowUpAt: true, manualFollowUpAt: true,
         updatedAt: true,
         messages: {
           select: {
@@ -411,7 +373,7 @@ export default async function AppTodayMobilePage(
         now,
         hasMessagingWorkspace: lead.messages.length > 0,
         latestMessageDirection: lead.messages[0]?.direction || null,
-        nextFollowUpAt: bookingProjection.hasActiveBooking ? null : lead.nextFollowUpAt,
+        nextFollowUpAt: bookingProjection.hasActiveBooking ? null : lead.manualFollowUpAt ?? lead.nextFollowUpAt,
         latestEstimateStatus: latestEstimate?.status || null,
         hasScheduledJob: bookingProjection.hasActiveBooking,
         hasOperationalJob: lead.jobs.length > 0,
@@ -451,7 +413,7 @@ export default async function AppTodayMobilePage(
         phoneE164: lead.phoneE164,
         priority: lead.priority,
         updatedAt: lead.updatedAt,
-        nextFollowUpAt: bookingProjection.hasActiveBooking ? null : lead.nextFollowUpAt,
+        nextFollowUpAt: bookingProjection.hasActiveBooking ? null : lead.manualFollowUpAt ?? lead.nextFollowUpAt,
         lastMessageAt: lead.messages[0]?.createdAt || null,
         workflow,
         workflowAction,
@@ -491,14 +453,7 @@ export default async function AppTodayMobilePage(
   if (paymentsDue.length > 0) queueSummaryParts.push(formatCountLabel(paymentsDue.length, "payment due", "payments due"));
   const queueSummary = queueSummaryParts.length > 0 ? queueSummaryParts.join(" · ") : "All clear";
 
-  const quotesDue = [...scheduledQuoteTouches, ...defaultQuoteTouches].flatMap((quote) => {
-    const dueAt = getOpenQuoteFollowUpDueAt({
-      status: quote.status, archivedAt: quote.archivedAt, sentAt: quote.sentAt,
-      leadStatus: quote.lead?.status, leadFollowUpAt: quote.lead?.nextFollowUpAt,
-    });
-    return dueAt ? [{ ...quote, dueAt }] : [];
-  }).sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.id.localeCompare(b.id))
-    .slice(0, quoteRowLimit);
+  const quotesDue = quotePage.rows;
   const quoteQuery = new URLSearchParams({ orgId: scope.orgId, mobile: "1" }).toString();
   const estimatesHref = `/app/estimates?${quoteQuery}`;
 
