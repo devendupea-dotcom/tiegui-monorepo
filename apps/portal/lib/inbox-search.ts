@@ -1,6 +1,6 @@
 export type InboxSearchConversation = {
   contactName: string;
-  phoneE164: string;
+  phoneE164: string | null;
   lastSnippet?: string | null;
 };
 

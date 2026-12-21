@@ -24,11 +24,11 @@ export function hasEndeavorInboxDemo(orgId: string, configured = process.env.END
 }
 
 export function isEndeavorInboxDemo(
-  orgId: string, lead: { phoneE164: string; sourceDetail: string | null },
+  orgId: string, lead: { phoneE164: string | null; sourceDetail: string | null },
   configured = process.env.ENDEAVOR_ORG_ID,
 ) {
   return hasEndeavorInboxDemo(orgId, configured) &&
-    (demoPhones.includes(lead.phoneE164) || (lead.sourceDetail !== null && demoSources.includes(lead.sourceDetail)));
+    ((lead.phoneE164 !== null && demoPhones.includes(lead.phoneE164)) || (lead.sourceDetail !== null && demoSources.includes(lead.sourceDetail)));
 }
 
 export function endeavorInboxDemoWhere(
@@ -40,8 +40,10 @@ export function endeavorInboxDemoWhere(
     { sourceDetail: { in: demoSources } },
   ] } : {
     // SQL NOT IN drops NULL. Keep genuine website/phone leads without a source marker.
-    phoneE164: { notIn: demoPhones },
-    OR: [{ sourceDetail: null }, { sourceDetail: { notIn: demoSources } }],
+    AND: [
+      { OR: [{ phoneE164: null }, { phoneE164: { notIn: demoPhones } }] },
+      { OR: [{ sourceDetail: null }, { sourceDetail: { notIn: demoSources } }] },
+    ],
   };
 }
 
@@ -50,11 +52,11 @@ export function endeavorDemoLeadName(
   lead: {
     contactName: string | null;
     businessName: string | null;
-    phoneE164: string;
+    phoneE164: string | null;
     sourceDetail: string | null;
   },
 ) {
-  const name = lead.contactName || lead.businessName || lead.phoneE164;
+  const name = lead.contactName || lead.businessName || lead.phoneE164 || "Lead";
   const identity = name.trim().toLowerCase();
   const isDemo = orgId === normalizeEnvValue(process.env.ENDEAVOR_ORG_ID) && (
     seedStages.some((stage) => lead.sourceDetail === `endeavor-demo-flow:${stage}`) ||

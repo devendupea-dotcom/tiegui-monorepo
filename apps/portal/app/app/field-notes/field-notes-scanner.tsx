@@ -9,7 +9,7 @@ import type {
   FieldNoteMeasurement,
   ParsedFieldNotes,
 } from "@/lib/field-notes";
-import { createEmptyParsedFieldNotes } from "@/lib/field-notes";
+import { createEmptyParsedFieldNotes, parseFieldNotesPhone } from "@/lib/field-notes";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import {
   isScanPhoto,
@@ -30,7 +30,7 @@ type FieldNotesScannerProps = {
     leadId: string;
     id: string;
     name: string;
-    phoneE164: string;
+    phoneE164: string | null;
     email: string | null;
     addressLine: string | null;
   } | null;
@@ -172,7 +172,8 @@ function getFieldNotesCopy(locale: string) {
         title: "Guarda el trabajo revisado",
         subtitle:
           "Guarda el cliente y las notas revisadas, o crea también un estimado editable. Verifica el monto antes de guardar; los precios faltantes quedan pendientes de revisión.",
-        customerPhone: "Teléfono del cliente",
+        customerPhone: "Teléfono del cliente (opcional)",
+        invalidPhone: "Escribe un teléfono válido o deja el campo en blanco.",
         customerPhonePlaceholder: "(206) 555-0100",
         customerEmail: "Email del cliente (opcional)",
         customerEmailPlaceholder: "cliente@ejemplo.com",
@@ -269,7 +270,8 @@ function getFieldNotesCopy(locale: string) {
       title: "Save your reviewed work",
       subtitle:
         "Save the customer and reviewed notes, or also create an editable estimate. Check the quoted amount before saving; missing prices stay unpriced for your review.",
-      customerPhone: "Customer phone",
+      customerPhone: "Customer phone (optional)",
+      invalidPhone: "Enter a valid phone number or leave it blank.",
       customerPhonePlaceholder: "(206) 555-0100",
       customerEmail: "Customer email (optional)",
       customerEmailPlaceholder: "customer@example.com",
@@ -1409,8 +1411,8 @@ export default function FieldNotesScanner({
                     ? "Se agregará a la ficha existente."
                     : "This adds notes to the existing lead. Estimates stay as drafts."
                   : spanish
-                    ? "Agrega un teléfono. El estimado queda como borrador."
-                    : "Add a phone number. Estimates stay as drafts."}
+                    ? "Solo necesitas el nombre del cliente para guardar las notas. Los estimados se guardan como borradores."
+                    : "Only the customer’s name is needed to save notes. Estimates stay as drafts."}
               </p>
             </div>
 
@@ -1429,11 +1431,16 @@ export default function FieldNotesScanner({
                     readOnly={Boolean(linked)}
                     value={phone}
                     onChange={(event) => {
-                      setPhone(event.currentTarget.value);
+                      const input = event.currentTarget;
+                      input.setCustomValidity(
+                        parseFieldNotesPhone(input.value) === undefined
+                          ? copy.save.invalidPhone
+                          : "",
+                      );
+                      setPhone(input.value);
                       resetSaveState();
                     }}
-                    placeholder={copy.save.customerPhonePlaceholder}
-                    required
+                    placeholder={linked ? "—" : copy.save.customerPhonePlaceholder}
                   />
                 </label>
 

@@ -57,13 +57,13 @@ export default async function DeletedLeadsPage(props: {
         <ul className="dashboard-list">
           {leads.map(({ id, contactName, businessName, phoneE164, deletedAt }) => {
             if (!deletedAt) return null;
-            const name = contactName || businessName || phoneE164;
+            const name = contactName || businessName || phoneE164 || "Lead";
             const deadline = new Date(deletedAt.getTime() + leadRecoveryWindowMs);
             return (
               <li key={id} className="dashboard-list-row">
                 <div>
                   <strong>{name}</strong>
-                  {name !== phoneE164 ? <div className="muted">{phoneE164}</div> : null}
+                  {phoneE164 && name !== phoneE164 ? <div className="muted">{phoneE164}</div> : null}
                   <div className="muted">{t("leadRecovery.deadline", { time: formatDeadline.format(deadline) })}</div>
                 </div>
                 <form action={restoreLeadAction.bind(null, actor.orgId, id, deletedAt.toISOString())}>

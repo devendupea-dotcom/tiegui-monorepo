@@ -135,10 +135,10 @@ export default async function HqCalendarPage(
         orgId: lead.orgId,
         orgName: lead.org.name,
         leadId: lead.id,
-        leadLabel: lead.contactName || lead.businessName || lead.phoneE164,
+        leadLabel: lead.contactName || lead.businessName || lead.phoneE164 || "Lead",
         assignedTo: lead.assignedTo?.name || lead.assignedTo?.email || "Unassigned",
         type: "FOLLOW_UP",
-        title: `Follow-up: ${lead.contactName || lead.businessName || lead.phoneE164}`,
+        title: `Follow-up: ${lead.contactName || lead.businessName || lead.phoneE164 || "Lead"}`,
         description: lead.notes || undefined,
         startAt: lead.nextFollowUpAt,
         endAt: null,
@@ -150,7 +150,7 @@ export default async function HqCalendarPage(
       orgName: event.org.name,
       leadId: event.leadId || undefined,
       leadLabel: event.lead
-        ? event.lead.contactName || event.lead.businessName || event.lead.phoneE164
+        ? event.lead.contactName || event.lead.businessName || event.lead.phoneE164 || "Lead"
         : undefined,
       assignedTo: event.assignedTo?.name || event.assignedTo?.email || "Unassigned",
       type: event.type,

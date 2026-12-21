@@ -20,7 +20,7 @@ type OutboundMessageRow = {
   id: string;
   leadId: string;
   contactName: string;
-  phoneE164: string;
+  phoneE164: string | null;
   toNumberE164: string;
   body: string;
   bodyPreview: string;

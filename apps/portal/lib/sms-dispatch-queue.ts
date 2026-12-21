@@ -1,3 +1,4 @@
+import { normalizeE164 } from "@/lib/phone";
 import type { LeadIntakeStage, MessageStatus } from "@prisma/client";
 import { addMinutes } from "date-fns";
 import { recordOutboundSmsCommunicationEvent } from "@/lib/communication-events";
@@ -107,8 +108,16 @@ async function createOutboundMessageFromDispatch(input: {
 }
 
 export async function queueSmsDispatch(input: QueueDispatchInput): Promise<{ id: string; created: boolean } | null> {
+  const recipient = normalizeE164(input.toNumberE164);
+  if (!recipient) return null;
+
   return prisma.$transaction(async (tx) => {
     if (!await lockActiveLead(tx, input.orgId, input.leadId)) return null;
+    const current = await tx.lead.findFirst({
+      where: { id: input.leadId, orgId: input.orgId, phoneE164: recipient },
+      select: { id: true },
+    });
+    if (!current) return null;
 
     const duplicate = await tx.smsDispatchQueue.findFirst({
       where: {
@@ -117,7 +126,7 @@ export async function queueSmsDispatch(input: QueueDispatchInput): Promise<{ id:
         kind: input.kind,
         messageType: input.messageType,
         fromNumberE164: input.fromNumberE164,
-        toNumberE164: input.toNumberE164,
+        toNumberE164: recipient,
         body: input.body,
         replyToMessageSid: input.replyToMessageSid ?? null,
         status: "QUEUED",
@@ -140,7 +149,7 @@ export async function queueSmsDispatch(input: QueueDispatchInput): Promise<{ id:
         kind: input.kind,
         messageType: input.messageType,
         fromNumberE164: input.fromNumberE164,
-        toNumberE164: input.toNumberE164,
+        toNumberE164: recipient,
         body: input.body,
         sendAfterAt: input.sendAfterAt,
         replyToMessageSid: input.replyToMessageSid ?? null,
@@ -268,6 +277,8 @@ export async function processDueSmsDispatchQueue(input?: {
         },
         lead: {
           select: {
+            orgId: true,
+            phoneE164: true,
             status: true,
             intakeStage: true,
             preferredLanguage: true,
@@ -298,6 +309,20 @@ export async function processDueSmsDispatchQueue(input?: {
     });
 
     if (!liveJob || liveJob.status !== "QUEUED") {
+      continue;
+    }
+
+    // Never retarget a scheduled text, even if the lead now has another valid phone.
+    const recipient = normalizeE164(liveJob.toNumberE164);
+    if (!recipient || liveJob.lead.orgId !== liveJob.orgId || normalizeE164(liveJob.lead.phoneE164) !== recipient) {
+      await prisma.smsDispatchQueue.updateMany({
+        where: { id: liveJob.id, status: "QUEUED", sendAfterAt: claimUntil },
+        data: {
+          status: "FAILED",
+          lastError: "Skipped because the lead's phone number was removed or changed.",
+        },
+      });
+      skippedStale += 1;
       continue;
     }
 

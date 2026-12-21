@@ -7,17 +7,17 @@
     --glass-paper: var(--daily-paper, var(--surface));
     --glass-ink: var(--daily-ink, var(--text));
     --glass-accent: var(--daily-accent, var(--table-link));
-    --glass-glint: #fffe;
-    --glass-reflection: #fff9;
-    --glass-depth: rgb(20 46 38 / .13);
-    --glass-panel-edge: color-mix(in srgb, var(--glass-light) 33%, var(--glass-line));
-    --glass-panel-face: linear-gradient(145deg, color-mix(in srgb, var(--glass-light) 9%, transparent), transparent 34%);
-    --glass-panel-shadow: inset 0 1px var(--glass-reflection), 0 0 16px -5px color-mix(in srgb, var(--glass-light) 28%, transparent), 0 18px 48px -20px var(--glass-depth);
+    --glass-glint: rgb(255 255 255 / .32);
+    --glass-reflection: rgb(255 255 255 / .25);
+    --glass-depth: rgb(20 46 38 / .08);
+    --glass-panel-edge: color-mix(in srgb, var(--glass-light) 13%, var(--glass-line));
+    --glass-panel-face: linear-gradient(145deg, color-mix(in srgb, var(--glass-light) 4%, transparent), transparent 43%);
+    --glass-panel-shadow: inset 0 1px var(--glass-reflection), 0 2px 5px -3px var(--glass-depth), 0 12px 32px -18px var(--glass-depth);
   }
   :root[data-theme="dark"] :is(.portal-shell[data-workspace-appearance], #hq-workspace-content, .auth-surface, .admin-vault) {
-    --glass-glint: rgb(255 255 255 / .15);
-    --glass-reflection: rgb(255 255 255 / .28);
-    --glass-depth: rgb(0 0 0 / .36);
+    --glass-glint: rgb(255 255 255 / .055);
+    --glass-reflection: rgb(255 255 255 / .11);
+    --glass-depth: rgb(0 0 0 / .23);
   }
   /* Flex items keep their z-index even when no longer sticky. Keep the logo behind the editor. */
   :root .daily-workspace .daily-header .mobile-portal-bar { z-index: auto; }
@@ -47,26 +47,26 @@
     --depth: var(--glass-depth);
     background-image:
       radial-gradient(ellipse 95% 75% at 12% 0%, var(--glint), transparent 83%),
-      linear-gradient(150deg, transparent 42%, color-mix(in srgb, var(--light) var(--wash, 14%), transparent));
-    border-color: var(--edge, color-mix(in srgb, var(--light) var(--rim, 40%), var(--glass-line)));
+      linear-gradient(150deg, transparent 42%, color-mix(in srgb, var(--light) var(--wash, 4%), transparent));
+    border-color: var(--edge, color-mix(in srgb, var(--light) var(--rim, 14%), var(--glass-line)));
     box-shadow:
       inset 0 1px 0 var(--reflection),
-      inset 0 -1px 3px color-mix(in srgb, var(--light) 20%, transparent),
-      0 0 10px -2px color-mix(in srgb, var(--light) var(--halo, 20%), transparent),
-      0 3px 6px -3px var(--depth);
+      inset 0 -1px 1px color-mix(in srgb, var(--light) 4%, transparent),
+      0 1px 8px -4px color-mix(in srgb, var(--light) var(--halo, 4%), transparent),
+      0 1px 3px -2px var(--depth);
   }
 
   /* Quiet, grouped controls share one level of depth. */
   :root :is(.portal-shell, #hq-workspace-content) :is(
-    .portal-side-link, .btn-logout, .workspace-tool-trigger, .workspace-preferences-trigger, .daily-language-switch,
+    .portal-side-link, .workspace-tool-trigger, .workspace-preferences-trigger, .daily-language-switch,
     .jobcal-segment-btn, .dispatch-toggle, .inbox-filter-controls .btn, .template-chip, .lead-lanes .btn,
     .daily-contact-switch .btn, .estimate-register-views .btn, .daily-create > div > :is(a, button),
     .mobile-portal-bar .mobile-portal-menu-btn, .theme-toggle-btn[aria-pressed="true"]
   ):not(:disabled, [aria-disabled="true"]) {
-    --wash: 9%;
-    --halo: 11%;
-    --rim: 24%;
-    background-color: color-mix(in srgb, var(--glass-paper) 84%, transparent);
+    --wash: 2%;
+    --halo: 0%;
+    --rim: 8%;
+    background-color: color-mix(in srgb, var(--glass-paper) 96%, transparent);
     color: var(--glass-ink);
     border-radius: 10px;
     outline-offset: 1px;
@@ -78,7 +78,7 @@
   ) {
     color: var(--glass-accent);
     /* The side rails and dock have no physical border. */
-    outline: 1px solid color-mix(in srgb, var(--glass-light) 27%, var(--glass-line));
+    outline: 1px solid color-mix(in srgb, var(--glass-light) 11%, var(--glass-line));
     outline-offset: -1px;
   }
   :root :is(.portal-shell, #hq-workspace-content) :is(
@@ -86,10 +86,10 @@
     .inbox-filter-controls .btn, .lead-lanes .btn, .daily-contact-switch .btn, .estimate-register-views .btn,
     .theme-toggle-btn, .jobcal-mobile-day-pill, [data-glass="nav"]
   ):is(.active, [aria-current="page"], [aria-pressed="true"], [aria-expanded="true"], [data-active]) {
-    --wash: 24%;
-    --halo: 18%;
-    --rim: 58%;
-    background-color: var(--glass-paper);
+    --wash: 3%;
+    --halo: 0%;
+    --rim: 19%;
+    background-color: color-mix(in srgb, var(--glass-light) 12%, var(--glass-paper));
     color: var(--glass-accent);
     border-radius: 11px;
     font-weight: 700;
@@ -101,12 +101,12 @@
       :disabled, [aria-disabled="true"], .danger, .warning, .destructive, .lead-table-action,
       [aria-current], [aria-pressed], .invoice-print-shell *, .invoice-preview *
     ) {
-    --glint: rgb(255 255 255 / .14);
-    --reflection: rgb(255 255 255 / .32);
-    --wash: 9%;
-    --rim: 57%;
-    --halo: 34%;
-    --edge: color-mix(in srgb, var(--glass-light) 46%, transparent);
+    --glint: rgb(255 255 255 / .07);
+    --reflection: rgb(255 255 255 / .15);
+    --wash: 4%;
+    --rim: 28%;
+    --halo: 9%;
+    --edge: color-mix(in srgb, var(--glass-light) 21%, transparent);
   }
   :root :is(.daily-workspace, #hq-workspace-content) .daily-create > div > :is(button,a) {
     margin-block: 6px;
@@ -152,15 +152,15 @@
     gap: 3px;
   }
   :root .daily-workspace .daily-header {
-    background-image: linear-gradient(105deg, transparent 42%, color-mix(in srgb, var(--glass-light) 6%, transparent));
+    background-image: linear-gradient(105deg, transparent 42%, color-mix(in srgb, var(--glass-light) 2%, transparent));
     border-color: var(--glass-panel-edge);
   }
   :root .daily-workspace .portal-sidebar {
-    background-image: linear-gradient(160deg, color-mix(in srgb, var(--glass-light) 8%, transparent), transparent 34%);
+    background-image: linear-gradient(160deg, color-mix(in srgb, var(--glass-light) 3%, transparent), transparent 34%);
     border-color: var(--glass-panel-edge);
   }
 
-  /* Panels get a lit perimeter. No blur on scrolling forms or long tables. */
+  /* Use a soft top edge on larger surfaces. Keep scrolling forms and tables opaque. */
   :root :is(.portal-shell, #hq-workspace-content, .auth-surface)
     :is(dialog[open]:not(.quicklead-backdrop, .mobile-portal-drawer), .quicklead-modal, .mobile-portal-drawer-card,
       .dispatch-drawer, .jobcal-modal, .revenue-workspace-modal, .auth-card, [data-glass-panel]) {
@@ -183,9 +183,9 @@
 
   @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
     :root .daily-workspace .mobile-action-bar:not([data-keyboard-open="true"]) {
-      background-color: color-mix(in srgb, var(--daily-paper) 92%, transparent);
-      -webkit-backdrop-filter: saturate(130%) blur(12px);
-      backdrop-filter: saturate(130%) blur(12px);
+      background-color: color-mix(in srgb, var(--daily-paper) 96%, transparent);
+      -webkit-backdrop-filter: saturate(106%) blur(8px);
+      backdrop-filter: saturate(106%) blur(8px);
     }
   }
   @media (max-width: 374px) {
@@ -194,8 +194,8 @@
   @media (hover: hover) {
     :root :is(.portal-shell, #hq-workspace-content, .auth-surface, .admin-vault)
       :is(.btn, .daily-new, .daily-language-switch, .workspace-preferences-trigger, .workspace-tool-trigger, .glass-button, .glass-primary, [data-glass]:not(span)):not(:disabled,[aria-disabled="true"],.danger):hover {
-      --halo: 42%;
-      --rim: 72%;
+      --halo: 10%;
+      --rim: 34%;
     }
   }
   @media (prefers-reduced-motion: no-preference) {

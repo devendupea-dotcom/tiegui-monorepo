@@ -161,7 +161,8 @@ async function blockSpamLeadFromListAction(formData: FormData) {
   "use server";
 
   const scoped = await requireLeadListActionAccess(formData);
-  if (!isSpamBlockConfirmed(formData.get(spamBlockConfirmationField))) {
+  const phoneE164 = scoped.lead.phoneE164;
+  if (!phoneE164 || !isSpamBlockConfirmed(formData.get(spamBlockConfirmationField))) {
     redirect(appendQuery(scoped.returnPath, "error", "spam-confirmation"));
   }
   const now = new Date();
@@ -170,7 +171,7 @@ async function blockSpamLeadFromListAction(formData: FormData) {
     await blockLeadAsSpam(tx, {
       orgId: scoped.lead.orgId,
       leadId: scoped.lead.id,
-      phoneE164: scoped.lead.phoneE164,
+      phoneE164,
       userId: scoped.actor.id ?? null,
       at: now,
       blockedCallerReason:
@@ -231,7 +232,7 @@ async function restoreSeedLeadAction(formData: FormData) {
   const restored = await prisma.$transaction(async (tx) => {
     const match = await tx.lead.findFirst({ where: { id: leadId, orgId }, select: { phoneE164: true } });
     if (!match) return false;
-    await lockInboundLeadPhone(tx, orgId, match.phoneE164);
+    if (match.phoneE164) await lockInboundLeadPhone(tx, orgId, match.phoneE164);
     const lead = await tx.lead.findFirst({ where: { id: leadId, orgId }, select: seedReviewSelect(orgId) });
     if (!lead || !isSeedReviewRow(lead)) return false;
     await tx.leadNote.create({ data: { orgId, leadId, body: leadSeedRestoreNote, createdByUserId: actor.id } });
@@ -1058,7 +1059,7 @@ export default async function JobsPage(props: {
                     detailsLabel={t("jobs.leadDetailsLabel")}
                     details={
                       <>
-                        <span>{job.phoneE164}</span>
+                        {job.phoneE164 ? <span>{job.phoneE164}</span> : null}
                         <span>
                           {statusLabel(job.status)} ·{" "}
                           {priorityLabel(job.priority)}
@@ -1088,7 +1089,7 @@ export default async function JobsPage(props: {
                             })}
                           </span>
                         ) : null}
-                        {isSpam(job.id) ? (
+                        {isSpam(job.id) && job.phoneE164 ? (
                           <span>{t("jobs.spamReviewBadge")}</span>
                         ) : null}
                         {job.failedOutboundCount > 0 ? (
@@ -1116,7 +1117,7 @@ export default async function JobsPage(props: {
                             {t("buttons.openOperationalJob")}
                           </Link>
                         ) : null}
-                        {spam ? (
+                        {spam && job.phoneE164 ? (
                           <form action={blockSpamLeadFromListAction}>
                             <input type="hidden" name="leadId" value={job.id} />
                             <input type="hidden" name="orgId" value={scope.orgId} />
@@ -1167,7 +1168,7 @@ export default async function JobsPage(props: {
                                 .join(" · ")}
                             </div>
                           ) : null}
-                          {isSpam(job.id) ? (
+                          {isSpam(job.id) && job.phoneE164 ? (
                             <div className="portal-empty-actions lead-table-review-actions">
                               <Link
                                 className="btn secondary"
@@ -1219,7 +1220,7 @@ export default async function JobsPage(props: {
                             <span className={`badge priority-${job.priority.toLowerCase()}`}>
                               {priorityLabel(job.priority)}
                             </span>
-                            {isSpam(job.id) ? (
+                            {isSpam(job.id) && job.phoneE164 ? (
                               <span className="badge status-overdue">{t("jobs.spamReviewBadge")}</span>
                             ) : null}
                           </div>

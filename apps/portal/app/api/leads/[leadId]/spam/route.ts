@@ -1,3 +1,4 @@
+import { normalizeE164 } from "@/lib/phone";
 import { isSpamBlockRequestConfirmed } from "@/lib/spam-block-confirmation";
 import { NextResponse } from "next/server";
 import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
@@ -45,6 +46,11 @@ export async function POST(req: Request, props: RouteContext) {
       });
     }
 
+    const phoneE164 = normalizeE164(lead.phoneE164);
+    if (!phoneE164) {
+      throw new AppApiError("Add a valid phone number before blocking a caller.", 422);
+    }
+
     if (!isSpamBlockRequestConfirmed(await req.json().catch(() => null))) {
       throw new AppApiError("Confirm that you want to block this caller.", 400);
     }
@@ -55,7 +61,7 @@ export async function POST(req: Request, props: RouteContext) {
       await blockLeadAsSpam(tx, {
         orgId: lead.orgId,
         leadId: lead.id,
-        phoneE164: lead.phoneE164,
+        phoneE164,
         userId: actor.id ?? null,
         at: now,
         blockedCallerReason: "Blocked from inbox as spam or junk lead.",

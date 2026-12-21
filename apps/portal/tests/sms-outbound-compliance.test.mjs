@@ -47,6 +47,7 @@ function makeComplianceClient({ consents = [], leads = [], messages = [] } = {})
         ) || null;
       },
     },
+    smsConsentCommand: { async findFirst() { return null; } },
     smsConsent: {
       async findUnique(args) {
         const lookup = args.where.orgId_phoneE164;
@@ -360,4 +361,31 @@ test("stored STOP and same-workspace legacy DNC override fresh inbound evidence"
   assert.equal((await decideAutomatedReply({
     leads: [{...scoped, id: "previous-lead", status: "DNC"}],
   })).code, "LEGACY_LEAD_DNC");
+});
+
+test("a pending STOP prevents customer, internal and test sends, including previously opted-in numbers", async () => {
+  const phoneE164 = "+12535550106", orgId = "fixture";
+  const client = makeComplianceClient({ consents: [{ orgId, phoneE164, status: "OPTED_IN", source: "TWILIO_START" }] });
+  client.smsConsentCommand.findFirst = async ({ where }) => {
+    assert.deepEqual(where, { orgId, phoneE164, keyword: "STOP" });
+    return { id: "intent" };
+  };
+  for (const audience of ["CUSTOMER", "INTERNAL_TEST", "INTERNAL_ORG"]) {
+    const result = await canSendSms({ orgId, toNumberE164: phoneE164, audience, client });
+    assert.equal(result.allowed, false);
+    assert.equal(result.code, "SMS_CONSENT_PENDING");
+  }
+});
+
+test("unavailable hold or consent storage never authorizes a send or leaks diagnostics", async () => {
+  for (const [model, method] of [["smsConsentCommand", "findFirst"], ["smsConsent", "findUnique"]]) {
+    const client = makeComplianceClient();
+    client[model][method] = async () => { throw Error("private fixture failure"); };
+    const result = await canSendSms({
+      orgId: "fixture", toNumberE164: "+12535550106", client, requiresExplicitOptIn: false,
+    });
+    assert.equal(result.allowed, false);
+    assert.equal(result.code, "SMS_CONSENT_UNAVAILABLE");
+    assert.doesNotMatch(result.reason, /private/);
+  }
 });

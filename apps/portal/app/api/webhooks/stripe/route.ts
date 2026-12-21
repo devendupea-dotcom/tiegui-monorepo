@@ -1,3 +1,4 @@
+import { healthIncident } from "@/lib/system-health-events";
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
@@ -143,7 +144,9 @@ export async function POST(req: Request) {
 
   try {
     await handleStripeEvent(event);
+    await healthIncident("STRIPE_EVENT", event.id, false);
   } catch {
+    await healthIncident("STRIPE_EVENT", event.id, true);
     console.error("[stripe:webhook] event handling failed", { type: event.type });
     return NextResponse.json({ ok: false, error: "Stripe webhook handling failed." }, { status: 500 });
   }

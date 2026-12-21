@@ -9,6 +9,7 @@ import { checkRequiredTables } from "@/lib/internal-health";
 import { getRequestI18nContext } from "@/lib/i18n";
 import { requireInternalUser } from "@/lib/session";
 import HqNav from "./hq-nav";
+import HealthLink from "./health/health-link";
 import LocaleToggle from "../app/locale-toggle";
 import WorkspacePreferences from "../app/workspace-preferences";
 import NotificationCenter from "../app/notification-center";
@@ -82,14 +83,17 @@ export default async function HqLayout({
             </div>
           </div>
           <HqNav />
-          <details className={styles.tools}>
-            <summary data-glass="">More tools</summary>
-            <div className={styles.actions}>
-              <a className={styles.action} href="/contractor-demo">Contractor account · Demo</a>
-              <a className={styles.action} href="/hq/messaging">Texting settings</a>
-              <a className={styles.action} href="/hq/integrations/google/health">Google Calendar connection</a>
-            </div>
-          </details>
+          <div className={styles.toolBar}>
+            <HealthLink />
+            <details className={styles.tools}>
+              <summary data-glass="">{locale === "es" ? "Herramientas" : "More tools"}</summary>
+              <div className={styles.actions}>
+                <a className={styles.action} href="/contractor-demo">Contractor account · Demo</a>
+                <a className={styles.action} href="/hq/messaging">Texting settings</a>
+                <a className={styles.action} href="/hq/integrations/google/health">Google Calendar connection</a>
+              </div>
+            </details>
+          </div>
         </header>
         <div className={styles.content} id="hq-main" tabIndex={-1}>{children}</div>
         {!dbTables ? (

@@ -448,7 +448,7 @@ export function summarizeCustomerImportPreview(rows: CustomerImportPreviewRow[])
 export function shouldUpgradeImportedName(input: {
   existingName: string;
   importedName: string;
-  phoneE164: string;
+  phoneE164: string | null;
 }): boolean {
   const existing = input.existingName.trim();
   const imported = input.importedName.trim();
@@ -465,7 +465,7 @@ export function shouldUpgradeImportedName(input: {
 
   return (
     existing === input.phoneE164 ||
-    normalizedExisting === input.phoneE164.toLowerCase() ||
+    normalizedExisting === input.phoneE164?.toLowerCase() ||
     normalizedExisting.startsWith("imported customer ")
   );
 }

@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { normalizeE164 } from "@/lib/phone";
 import { hasLeadSeedSignal } from "@/lib/lead-seed-review";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import { reserveNextEstimateNumber } from "@/lib/estimates-store";
@@ -13,6 +12,7 @@ import {
   buildFieldNotesEstimateDraft,
   buildFieldNotesLeadSummary,
   normalizeParsedFieldNotes,
+  parseFieldNotesPhone,
   parseQuoteAmountToCents,
   type ParsedFieldNotes,
 } from "@/lib/field-notes";
@@ -127,19 +127,15 @@ export async function POST(req: Request) {
       throw new AppApiError("Invalid save request identifier.", 400);
     const data = normalizeParsedFieldNotes(payload.data);
     const customerName = data.customer_name.trim();
-    const rawPhone = typeof payload.phone === "string" ? payload.phone : "";
-    const phoneE164 = normalizeE164(rawPhone);
+    const phoneE164 = parseFieldNotesPhone(payload.phone);
     const email = normalizeOptionalText(payload.email, 320);
 
     if (!customerName) {
       throw new AppApiError("Customer name is required before saving.", 400);
     }
 
-    if (!phoneE164) {
-      throw new AppApiError(
-        "A valid phone number is required to save this scan as a lead or estimate draft.",
-        400,
-      );
+    if (phoneE164 === undefined) {
+      throw new AppApiError("Enter a valid phone number or leave it blank.", 400);
     }
 
     const leadSummary = buildFieldNotesLeadSummary(data);
@@ -188,7 +184,9 @@ export async function POST(req: Request) {
 
         // Resolve inside the transaction and only after checking for a completed replay.
         // Shared numbers are intentional in some workspaces; never choose a customer by recency.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${phoneE164}))`;
+        if (phoneE164) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${phoneE164}))`;
+        }
         let lead: { id: string; orgId: string; customerId: string | null };
         if (linkedLeadId) {
           const existing = await tx.lead.findFirst({
@@ -208,11 +206,15 @@ export async function POST(req: Request) {
             );
           lead = existing;
         } else {
-          const matches = await tx.customer.findMany({
-            where: { orgId, phoneE164 },
-            take: 2,
-            select: { id: true, name: true },
-          });
+          // Missing numbers never identify a customer. Only an explicit
+          // profile link above can attach a phone-free scan to an existing one.
+          const matches = phoneE164
+            ? await tx.customer.findMany({
+                where: { orgId, phoneE164 },
+                take: 2,
+                select: { id: true, name: true },
+              })
+            : [];
           if (matches.length > 1) {
             throw new AppApiError(
               "More than one customer uses this phone number. Check the number or open the existing customer's lead in the CRM.",
@@ -353,14 +355,16 @@ export async function POST(req: Request) {
             receiptId: receipt.receiptId,
             responseJson: result,
           });
+        if (!linkedLeadId && !hasLeadSeedSignal({
+          contactName: customerName, businessType: data.project_type, notes: leadSummary,
+        })) {
+          await scheduleWorkspacePush({ orgId, kind: "lead", eventId: lead.id, actorUserId: actor.id }, tx);
+        }
         return result;
       },
     );
 
     if (!created.replayed && !linkedLeadId) {
-      if (!hasLeadSeedSignal({ contactName: customerName, businessType: data.project_type, notes: leadSummary })) {
-        await scheduleWorkspacePush({ orgId, kind: "lead", eventId: created.lead.id, actorUserId: actor.id });
-      }
       await trackPortalEvent("Lead Created", {
         orgId,
         actorId: actor.id,

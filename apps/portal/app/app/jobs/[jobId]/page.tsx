@@ -1,5 +1,7 @@
 import { leadQueueReturnHref } from "@/lib/lead-queue-navigation";
 import StaffContact from "./staff-contact";
+import AddLeadPhone from "./add-lead-phone";
+import { LeadConversationLinks, LeadConversationPanel, LeadReturnPath } from "./lead-conversation-tabs";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import { endeavorDemoLeadName } from "@/lib/endeavor-demo";
 import { ConfirmSpamSubmit } from "@/components/confirm-spam-submit";
@@ -246,7 +248,8 @@ async function blockSpamLeadAction(formData: FormData) {
   "use server";
 
   const scoped = await requireLeadActionAccess(formData);
-  if (!isSpamBlockConfirmed(formData.get(spamBlockConfirmationField))) {
+  const phoneE164 = scoped.lead.phoneE164;
+  if (!phoneE164 || !isSpamBlockConfirmed(formData.get(spamBlockConfirmationField))) {
     redirect(appendQuery(scoped.returnPath, "error", "spam-confirmation"));
   }
   const now = new Date();
@@ -255,7 +258,7 @@ async function blockSpamLeadAction(formData: FormData) {
     await blockLeadAsSpam(tx, {
       orgId: scoped.lead.orgId,
       leadId: scoped.lead.id,
-      phoneE164: scoped.lead.phoneE164,
+      phoneE164,
       userId: scoped.actor.id ?? null,
       at: now,
       blockedCallerReason: "Blocked from CRM as spam or junk lead.",
@@ -275,7 +278,8 @@ async function deleteSpamLeadAction(formData: FormData) {
   "use server";
 
   const scoped = await requireLeadActionAccess(formData);
-  if (!isSpamBlockConfirmed(formData.get(spamBlockConfirmationField))) {
+  const phoneE164 = scoped.lead.phoneE164;
+  if (!phoneE164 || !isSpamBlockConfirmed(formData.get(spamBlockConfirmationField))) {
     redirect(appendQuery(scoped.returnPath, "error", "spam-confirmation"));
   }
   const now = new Date();
@@ -289,7 +293,7 @@ async function deleteSpamLeadAction(formData: FormData) {
     await blockLeadAsSpam(tx, {
       orgId: scoped.lead.orgId,
       leadId: scoped.lead.id,
-      phoneE164: scoped.lead.phoneE164,
+      phoneE164,
       userId: scoped.actor.id ?? null,
       at: now,
       blockedCallerReason: "Deleted from CRM as blocked spam or junk caller.",
@@ -324,7 +328,7 @@ async function deleteSpamLeadAction(formData: FormData) {
       await blockLeadAsSpam(tx, {
         orgId: scoped.lead.orgId,
         leadId: scoped.lead.id,
-        phoneE164: scoped.lead.phoneE164,
+        phoneE164,
         userId: scoped.actor.id ?? null,
         at: now,
         noteBody:
@@ -409,7 +413,7 @@ async function createInvoiceAction(formData: FormData) {
   const leadLabel =
     scoped.lead.contactName ||
     scoped.lead.businessName ||
-    scoped.lead.phoneE164;
+    scoped.lead.phoneE164 || "Customer";
   const displayBusinessType = sanitizeLeadBusinessTypeLabel(
     scoped.lead.businessType,
   );
@@ -424,10 +428,7 @@ async function createInvoiceAction(formData: FormData) {
         data: {
           orgId: scoped.lead.orgId,
           createdByUserId: scoped.actor.id ?? null,
-          name:
-            scoped.lead.contactName ||
-            scoped.lead.businessName ||
-            scoped.lead.phoneE164,
+          name: leadLabel,
           phoneE164: scoped.lead.phoneE164,
           addressLine:
             resolveLeadLocationLabel({
@@ -567,6 +568,11 @@ export default async function ClientJobDetailPage(
   const messagePageParam = getParam(searchParams?.messagePage);
   const messagePageRequested = /^\d{1,9}$/.test(messagePageParam) ? Number(messagePageParam) : 1;
   const messagePageSize = 50;
+  const conversationTab = currentTab === "messages" || currentTab === "notes" ? currentTab : null;
+  const threadSelect = {
+    id: true, direction: true, fromNumberE164: true, toNumberE164: true, body: true,
+    provider: true, providerMessageSid: true, status: true, createdAt: true,
+  } as const;
   const saved = getParam(searchParams?.saved);
   const error = getParam(searchParams?.error);
 
@@ -668,9 +674,14 @@ export default async function ClientJobDetailPage(
       },
       messages: {
         where: { orgId: scope.orgId },
-        select: { direction: true, createdAt: true },
+        select: {
+          direction: true, createdAt: true,
+          ...(conversationTab ? threadSelect : {}),
+        },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 1,
+        // Reuse the existing preview query for both conversation tabs.
+        // One extra row tells us if a full count is even needed.
+        take: conversationTab ? messagePageSize + 1 : 1,
       },
       events: {
         select: {
@@ -803,21 +814,20 @@ export default async function ClientJobDetailPage(
   }
 
   const threadWhere = { orgId: scope.orgId, leadId: lead.id };
-  const messageCount = currentTab === "messages" ? await prisma.message.count({ where: threadWhere }) : 0;
+  const messageCount = lead.messages.length > messagePageSize
+    ? await prisma.message.count({ where: threadWhere })
+    : lead.messages.length;
   const messageLastPage = Math.max(1, Math.ceil(messageCount / messagePageSize));
   const messagePage = Math.min(messageLastPage, Math.max(1, messagePageRequested));
-  const threadMessages = currentTab === "messages"
+  const threadMessages = messagePage > 1
     ? await prisma.message.findMany({
       where: threadWhere,
-      select: {
-        id: true, direction: true, fromNumberE164: true, toNumberE164: true, body: true,
-        provider: true, providerMessageSid: true, status: true, createdAt: true,
-      },
+      select: threadSelect,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (messagePage - 1) * messagePageSize,
       take: messagePageSize,
     })
-    : [];
+    : lead.messages.slice(0, messagePageSize);
   const messagePageHref = (page: number) =>
     page > 1 ? appendQuery(detailHref("messages"), "messagePage", String(page)) : detailHref("messages");
 
@@ -947,7 +957,11 @@ export default async function ClientJobDetailPage(
     : null;
   const overviewHref = detailHref("overview");
   const messagesHref = detailHref("messages");
-  const notesHref = detailHref("notes");
+  const notesHref = messagePage > 1
+    ? appendQuery(detailHref("notes"), "messagePage", String(messagePage))
+    : detailHref("notes");
+  const conversationLinks = { initial: conversationTab, messages: messagePageHref(messagePage), notes: notesHref };
+  const conversationKey = JSON.stringify([scope.orgId, lead.id, viewer.id]);
   const photosHref = detailHref("photos");
   const measurementsHref = detailHref("measurements");
   const invoiceHref = detailHref("invoice");
@@ -1039,7 +1053,6 @@ export default async function ClientJobDetailPage(
     <div className="job-detail-shell compact-lead-detail">
       <section className="card job-detail-header" data-workspace-no-fade>
         {/* Use a normal navigation even if client routing has not hydrated. */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href={backHref} className="table-link compact-lead-back">
           {endeavorInquiry ? "← Back to inquiries" : "← Back to Leads"}
         </a>
@@ -1079,6 +1092,9 @@ export default async function ClientJobDetailPage(
 
         <div className="compact-lead-actions" aria-label="Lead contact actions">
           {contactPhoneHref ? <a className="btn secondary" href={contactPhoneHref}>Call</a> : null}
+          {!lead.phoneE164 && (viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY") && (
+            <AddLeadPhone leadId={lead.id} />
+          )}
           <DirectionsLink address={directionsAddress} className="btn secondary" />
           {inquiryProjectHref ? <Link className="btn secondary" href={inquiryProjectHref}>{t("endeavor.inquiry.homeProject")}</Link> : null}
           {!endeavorInquiry && operationalJobHref ? <Link className="btn secondary" href={operationalJobHref}>Open Job</Link> : null}
@@ -1148,18 +1164,15 @@ export default async function ClientJobDetailPage(
                 <DeleteLeadDialog
                   action={deleteLeadAction.bind(null, scope.orgId, lead.id)}
                   title={t("leadRecovery.delete")}
-                  description={t("leadRecovery.confirm", { lead: lead.contactName || lead.businessName || lead.phoneE164 })}
+                  description={t("leadRecovery.confirm", { lead: lead.contactName || lead.businessName || lead.phoneE164 || "Lead" })}
                   cancel={t("leadRecovery.cancel")}
                 />
               ) : null}
+              {lead.phoneE164 && <>
               <form action={blockSpamLeadAction}>
                 <input type="hidden" name="leadId" value={lead.id} />
                 <input type="hidden" name="orgId" value={lead.orgId} />
-                <input
-                  type="hidden"
-                  name="returnPath"
-                  value={detailHref(currentTab)}
-                />
+                <LeadReturnPath links={conversationLinks} fallback={detailHref(currentTab)} />
                 <ConfirmSpamSubmit message="Block this caller? Future automatic texts and forwarding will stay suppressed."
                   style={{ borderColor: "#b91c1c", color: "#b91c1c" }}
                 >
@@ -1169,17 +1182,14 @@ export default async function ClientJobDetailPage(
               <form action={deleteSpamLeadAction}>
                 <input type="hidden" name="leadId" value={lead.id} />
                 <input type="hidden" name="orgId" value={lead.orgId} />
-                <input
-                  type="hidden"
-                  name="returnPath"
-                  value={detailHref(currentTab)}
-                />
+                <LeadReturnPath links={conversationLinks} fallback={detailHref(currentTab)} />
                 <ConfirmSpamSubmit message="Block this caller and delete this lead if it has no linked records?"
                   style={{ borderColor: "#7f1d1d", color: "#7f1d1d" }}
                 >
                   Delete Spam Lead
                 </ConfirmSpamSubmit>
               </form>
+              </>}
             </div>
           </details>
         </div>
@@ -1193,22 +1203,7 @@ export default async function ClientJobDetailPage(
           >
             Details
           </Link>
-          <Link
-            href={messagesHref}
-            scroll={false}
-            className={`tab-chip ${currentTab === "messages" ? "active" : ""}`}
-            aria-current={currentTab === "messages" ? "page" : undefined}
-          >
-            Messages
-          </Link>
-          <Link
-            href={notesHref}
-            scroll={false}
-            className={`tab-chip ${currentTab === "notes" ? "active" : ""}`}
-            aria-current={currentTab === "notes" ? "page" : undefined}
-          >
-            Notes
-          </Link>
+          <LeadConversationLinks links={conversationLinks} />
           <Link
             href={photosHref}
             scroll={false}
@@ -1251,7 +1246,7 @@ export default async function ClientJobDetailPage(
               </div>
               <div>
                 <dt>Phone</dt>
-                <dd>{lead.phoneE164}</dd>
+                <dd>{lead.phoneE164 || "—"}</dd>
               </div>
               <div>
                 <dt>Location</dt>
@@ -1408,8 +1403,8 @@ export default async function ClientJobDetailPage(
         </>
       ) : null}
 
-      {currentTab === "messages" ? (
-        <section className="card">
+      {conversationTab ? (
+        <LeadConversationPanel key={`messages:${conversationKey}`} initial={conversationTab} tab="messages">
           <h2>Messages</h2>
           {messageLastPage > 1 && (
             <nav className="lead-queue-pages" aria-label="Message history pages">
@@ -1424,6 +1419,9 @@ export default async function ClientJobDetailPage(
             key={messagePage}
             leadId={lead.id}
             readOnlyHistory={messagePage > 1}
+            missingPhone={!lead.phoneE164}
+            conversationEntry={conversationTab}
+            olderPageHref={messageLastPage === 1 ? messagePageHref(2) : undefined}
             senderNumber={
               lead.org.twilioConfig?.phoneNumber ||
               lead.org.smsFromNumberE164 ||
@@ -1437,11 +1435,11 @@ export default async function ClientJobDetailPage(
               createdAt: message.createdAt.toISOString(),
             }))}
           />
-        </section>
+        </LeadConversationPanel>
       ) : null}
 
-      {currentTab === "notes" ? (
-        <section className="grid two-col">
+      {conversationTab ? (
+        <LeadConversationPanel key={`notes:${conversationKey}`} initial={conversationTab} tab="notes">
           <article className="card">
             <h2>Field Notes</h2>
             <p className="muted">
@@ -1458,7 +1456,7 @@ export default async function ClientJobDetailPage(
               <input
                 type="hidden"
                 name="returnPath"
-                value={returnPathFor("notes")}
+                value={notesHref}
               />
 
               <label>
@@ -1505,7 +1503,7 @@ export default async function ClientJobDetailPage(
               </ul>
             )}
           </article>
-        </section>
+        </LeadConversationPanel>
       ) : null}
 
       {currentTab === "photos" ? (

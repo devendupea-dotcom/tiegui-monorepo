@@ -33,7 +33,10 @@ export async function deliverDevicePush(
       return await replaceDevice(config, id, device, null) ? "expired" : "stale";
     }
     // Never log provider text, request details or device keys.
-    return !status || status === 408 || status === 429 || (status >= 500 && status < 600) ? "retry" : "failed";
+    // With no response, provider acceptance is unknown. A bounded automatic
+    // retry uses the same tag, but this is not safe for an operator to replay.
+    if (!status || status === 408) return "uncertain";
+    return status === 429 || (status >= 500 && status < 600) ? "retry" : "failed";
   }
 }
 

@@ -261,7 +261,7 @@ export type EstimateItemRow = {
 export type EstimateLeadSummary = {
   id: string;
   label: string;
-  phoneE164: string;
+  phoneE164: string | null;
   customerName: string;
 };
 
@@ -345,7 +345,7 @@ export type EstimateReferenceLead = {
   id: string;
   label: string;
   customerName: string;
-  phoneE164: string;
+  phoneE164: string | null;
 };
 
 export function canManageEstimates(input: {
@@ -510,14 +510,14 @@ function serializeEstimateLead(
         id: string;
         contactName: string | null;
         businessName: string | null;
-        phoneE164: string;
+        phoneE164: string | null;
       }
     | null
     | undefined,
 ): EstimateLeadSummary | null {
   if (!lead) return null;
 
-  const label = lead.contactName || lead.businessName || lead.phoneE164;
+  const label = lead.contactName || lead.businessName || lead.phoneE164 || "Lead";
   return {
     id: lead.id,
     label,

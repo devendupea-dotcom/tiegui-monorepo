@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { normalizeManualLeadPhone } from "../lib/phone.ts";
 import { isActiveBookingEvent } from "../lib/booking-read-model.ts";
 import { hasLeadSeedSignal } from "../lib/lead-seed-review.ts";
 import * as compliance from "../lib/sms-compliance.ts";
@@ -43,11 +44,13 @@ function fixture() {
   const dependencies = {
     prisma,
     NextResponse: { json: Response.json },
-    scheduleWorkspacePush(input) {
-      assert.equal(transaction, false, "must schedule after commit");
+    scheduleWorkspacePush(input, tx) {
+      assert.equal(transaction, true, "the source write and alert must share a transaction");
+      assert.equal(tx, prisma);
       pushes.push({ ...input });
     },
     normalizeE164: (value) => value,
+    normalizeManualLeadPhone,
     buildCommunicationIdempotencyKey: (...parts) => parts.join(":"),
     upsertCommunicationEvent: async () => ({ id: "communication" }),
     lockInboundLeadPhone: async () => {},
@@ -58,27 +61,27 @@ function fixture() {
   return { pushes, prisma, dependencies };
 }
 
-test("booking alerts track actual local appointments, including start and end time changes", () => {
-  const { dependencies, pushes } = fixture();
+test("booking alerts track actual local appointments, including start and end time changes", async () => {
+  const { dependencies, pushes, prisma } = fixture();
   const { scheduleBookingPush } = load("lib/workspace-booking-push.ts", dependencies);
   const event = {
     id: "event-1", type: "JOB", provider: "LOCAL", status: "SCHEDULED",
     startAt: new Date(1000), endAt: new Date(2000),
   };
-  const schedule = (changes, previous, holdId) => scheduleBookingPush({
+  const schedule = (changes, previous, holdId) => prisma.$transaction(tx => scheduleBookingPush({
     orgId: "org", actorUserId: "actor", event: { ...event, ...changes }, previous, holdId,
-  });
+  }, tx));
   for (const change of [
     { type: "BLOCK" }, { type: "ADMIN" }, { type: "FOLLOW_UP" }, { type: "CALL" },
     { type: "DEMO" }, { provider: "GOOGLE" }, { status: "CANCELLED" }, { status: "COMPLETED" },
-  ]) schedule(change);
-  schedule({ status: "CONFIRMED", title: "New title", startAt: new Date(1000) }, event);
-  schedule({ status: "ON_SITE" }, event);
+  ]) await schedule(change);
+  await schedule({ status: "CONFIRMED", title: "New title", startAt: new Date(1000) }, event);
+  await schedule({ status: "ON_SITE" }, event);
   assert.deepEqual(pushes, []);
-  schedule({});
-  schedule({ startAt: new Date(1300) }, event);
-  schedule({ endAt: new Date(2400) }, event);
-  schedule({ type: "ESTIMATE" }, undefined, "hold-1");
+  await schedule({});
+  await schedule({ startAt: new Date(1300) }, event);
+  await schedule({ endAt: new Date(2400) }, event);
+  await schedule({ type: "ESTIMATE" }, undefined, "hold-1");
   assert.deepEqual(pushes, [
     "event:event-1:scheduled:1000:2000", "event:event-1:moved:1300:2000",
     "event:event-1:moved:1000:2400", "hold:hold-1:event:event-1",
@@ -91,15 +94,25 @@ test("website intake alerts only for new non-fixture submissions in the verified
   prisma.websiteLeadSource = { findUnique: async () => ({
     id: "source", orgId: "verified", org: { portalVertical: "CONTRACTOR" }, active: true, hashedSecret: "test",
   }) };
-  prisma.$transaction = async () => result;
+  prisma.websiteLeadSource.update = async () => {};
+  prisma.websiteLeadSubmissionReceipt = {
+    findUnique: async () => result.status === 200 && !result.matchedExistingLead
+      ? { createdLeadId: result.leadId, createdCustomerId: "customer" } : null,
+    create: async () => ({ id: "receipt" }), update: async () => {},
+  };
+  prisma.customer = { findFirst: async () => null, create: async () => ({ id: "customer" }) };
+  prisma.lead = { create: async () => ({ id: result.leadId }), updateMany: async () => {} };
+  prisma.leadNote = { create: async () => {} };
   const { POST } = load("app/api/public/website-leads/route.ts", {
-    ...dependencies, WEBSITE_LEAD_MAX_BODY_BYTES: 5000,
+    ...dependencies, WEBSITE_LEAD_MAX_BODY_BYTES: 5000, healthIncident: async () => {},
+    classifyWebsiteLeadReceiptReplay: existing => existing ? "duplicate" : "new",
+    findRecentWebsiteIntakeLead: async () => result.matchedExistingLead ? { lead: { id: result.leadId } } : null,
     getClientIpFromHeaders: () => "127.0.0.1", checkSlidingWindowLimit: async () => ({ ok: true }),
     parseWebsiteLeadAuthHeaders: () => ({ ok: true, value: { sourceId: "source", idempotencyKey: "key" } }),
     parseWebsiteLeadTimestamp: () => ({ ok: true }), hashWebsiteLeadRequestBody: () => "hash",
     validateWebsiteLeadOrigin: () => ({ ok: true }), decryptIntegrationToken: () => "fixture",
     hashWebsiteLeadSourceSecret: () => "test", verifyWebsiteLeadSignature: () => signatureOk,
-    normalizeWebsiteLeadPayload: (value) => ({ ok: true, value }),
+    normalizeWebsiteLeadPayload: (value) => ({ ok: true, value: { attribution: {}, ...value } }),
   });
   const submit = (name) => POST(new Request("https://example.test/intake", {
     method: "POST", body: JSON.stringify({ orgId: "wrong", name }),
@@ -164,9 +177,11 @@ function smsFixture({ paused, blocked, demo, denied, dnc, fail } = {}) {
     update: async () => {},
   };
   prisma.organizationUsage = { upsert: async () => { if (fail) throw new Error("rollback"); } };
+  prisma.smsConsentCommand = { create: async () => {} };
   prisma.leadConversationState = prisma.smsDispatchQueue = { updateMany: async () => {} };
   const { POST } = load("app/api/twilio/sms/inbound/route.ts", {
     ...dependencies, ...compliance, Prisma: { DbNull: null },
+    resolveSmsConsent: async () => ({ confirmed: true }),
     routeDemoInbound: () => demo ? new Response("demo") : null,
     getTwilioOrgRuntimeConfigByAccountSid: async () => ({ organizationId: "org", status: paused ? "PAUSED" : "ACTIVE" }),
     validateTwilioWebhook: () => ({ ok: !denied, status: 403, error: "denied" }),
@@ -262,21 +277,24 @@ test("dispatch changes use persisted event IDs and do not require an email or SM
   const { dependencies, pushes, prisma } = fixture();
   prisma.organization = { findUnique: async () => ({ id: "org" }) };
   prisma.job = { findFirst: async () => ({ dispatchStatus: "scheduled" }) };
-  const { maybeSendOrgDispatchNotifications } = load("lib/org-owner-notifications.ts", {
+  const { scheduleOrgDispatchPush, maybeSendOrgDispatchNotifications } = load("lib/org-owner-notifications.ts", {
     ...dependencies, selectOrgDispatchNotificationCandidate,
+    dispatchCustomerNotificationJobSelect: { calendarEvents: {}, org: { select: { dashboardConfig: true } } },
     resolveTwilioVoiceForwardingNumber: async () => null,
     resolveOwnerAlertChannels: () => ({ hasAnyChannel: false }),
     ensureTimeZone: () => "UTC", dispatchStatusFromDb: (status) => status,
     getDispatchNotificationSchedule: () => ({ scheduledDate: "2027-05-03", scheduledStartTime: "11:00" }),
   });
   for (const [id, field] of [["first", null], ["moved", "scheduledDate"], ["other", "description"]]) {
-    await maybeSendOrgDispatchNotifications({
+    const source = {
       orgId: "org", jobId: "job", actorUserId: "actor",
       events: [{
         id, eventType: field ? "JOB_UPDATED" : "JOB_CREATED", createdAt: new Date(),
         metadata: field ? { changes: [{ field, from: "2027-05-02", to: "2027-05-03" }] } : null,
       }],
-    });
+    };
+    await prisma.$transaction(tx => scheduleOrgDispatchPush(tx, source));
+    await maybeSendOrgDispatchNotifications(source);
   }
   assert.deepEqual(pushes, ["dispatch:first", "dispatch:moved"].map((eventId) => ({
     orgId: "org", actorUserId: "actor", kind: "booking", eventId,

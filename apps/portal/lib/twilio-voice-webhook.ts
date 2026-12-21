@@ -290,12 +290,13 @@ function voiceRiskMetadata(riskAssessment: InboundCallRiskAssessment | null | un
 }
 
 async function notifyNewCaller(
+  tx: Prisma.TransactionClient,
   context: TwilioVoiceWebhookContext,
   risk: InboundCallRiskAssessment | null | undefined,
   newLeadId: string | null,
 ) {
   if (newLeadId && risk?.disposition === "ALLOW" && context.twilioConfig.status !== "PAUSED") {
-    await scheduleWorkspacePush({ orgId: context.organization.id, kind: "lead", eventId: newLeadId });
+    await scheduleWorkspacePush({ orgId: context.organization.id, kind: "lead", eventId: newLeadId }, tx);
   }
 }
 
@@ -324,7 +325,7 @@ export async function trackVoiceCallStart(input: {
     };
   }
 
-  const { newLeadId, ...tracked } = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const resolved =
       direction === "INBOUND"
         ? await ensureLeadAndContactForInboundPhone(tx, {
@@ -364,16 +365,16 @@ export async function trackVoiceCallStart(input: {
       idempotencyKey: voiceEventKey(snapshot, "INBOUND_CALL_RECEIVED"),
     });
 
+    if ("createdLead" in resolved && resolved.createdLead) {
+      await notifyNewCaller(tx, context, input.riskAssessment, resolved.leadId);
+    }
     return {
-      newLeadId: "createdLead" in resolved && resolved.createdLead ? resolved.leadId : null,
       leadId: resolved.leadId,
       contactId: resolved.contactId,
       callId: call.id,
       status: "RINGING" as CallStatus,
     };
   });
-  await notifyNewCaller(context, input.riskAssessment, newLeadId);
-  return tracked;
 }
 
 export async function resolveForwardTarget(context: TwilioVoiceWebhookContext): Promise<string | null> {
@@ -578,8 +579,10 @@ export async function recordVoiceDialOutcome(input: {
       }
     }
 
+    if ("createdLead" in resolved && resolved.createdLead) {
+      await notifyNewCaller(tx, context, input.riskAssessment, resolved.leadId);
+    }
     return {
-      newLeadId: "createdLead" in resolved && resolved.createdLead ? resolved.leadId : null,
       leadId: resolved.leadId,
       contactId: resolved.contactId,
       callId: call.id,
@@ -587,7 +590,6 @@ export async function recordVoiceDialOutcome(input: {
     };
   });
 
-  await notifyNewCaller(context, input.riskAssessment, persisted.newLeadId);
   const shouldProcessMissedCallRecovery =
     !input.skipMissedCallRecovery &&
     direction === "INBOUND" &&

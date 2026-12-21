@@ -57,10 +57,10 @@ dialog.notice-panel {
   color-scheme: inherit;
   border: 1px solid var(--glass-panel-edge);
   border-radius: 22px;
-  background: var(--glass-panel-face), color-mix(in srgb, var(--glass-paper) 94%, transparent);
-  box-shadow: var(--glass-panel-shadow), 0 24px 80px -24px rgb(0 18 13 / .34);
-  -webkit-backdrop-filter: blur(24px) saturate(125%);
-  backdrop-filter: blur(24px) saturate(125%);
+  background: var(--glass-panel-face), color-mix(in srgb, var(--glass-paper) 98%, transparent);
+  box-shadow: var(--glass-panel-shadow), 0 16px 52px -22px rgb(0 18 13 / .21);
+  -webkit-backdrop-filter: blur(12px) saturate(106%);
+  backdrop-filter: blur(12px) saturate(106%);
   overflow: hidden;
   font: 500 .9rem/1.4 var(--font-ui);
   text-align: start;

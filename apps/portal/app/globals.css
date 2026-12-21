@@ -3057,7 +3057,7 @@ button:focus-visible {
 }
 
 .detail-list dt {
-  color: rgba(237,237,237,0.65);
+  color: var(--daily-muted, var(--muted));
 }
 
 .detail-list dd {
@@ -8886,6 +8886,21 @@ html[data-mobile-mode="1"] textarea {
 .compact-lead-title h1 { margin: 0; overflow-wrap: anywhere; }
 .compact-lead-detail .compact-lead-meta { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
 .compact-lead-meta .job-invoice-badge { padding: 3px 8px; }
+.lead-phone-dialog {
+  margin: auto;
+  width: min(23rem, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--glass-panel-edge);
+  border-radius: 18px;
+  background: var(--surface);
+  color: inherit;
+}
+.lead-phone-dialog::backdrop { background: rgb(8 24 22 / 38%); }
+.lead-phone-dialog form { gap: 14px; }
+.lead-phone-dialog .phone-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.lead-phone-dialog .phone-actions .btn { padding-inline: 16px; }
+.lead-phone-dialog label { display: block; }
+.lead-phone-dialog input { width: 100%; min-height: 44px; margin-top: 6px; font-size: 16px; }
 .compact-lead-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: start; min-width: 0; }
 .compact-lead-actions .btn, .compact-lead-detail .job-detail-tabs .tab-chip { min-height: 44px; }
 .compact-lead-actions > .btn, .compact-lead-more > summary { padding-inline: 12px; }

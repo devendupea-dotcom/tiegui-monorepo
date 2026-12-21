@@ -250,7 +250,9 @@ export function getDispatchNotificationTimeZone(
 }
 
 export function getDispatchNotificationSchedule(
-  job: DispatchCustomerNotificationJobRecord,
+  job: Pick<DispatchCustomerNotificationJobRecord, "calendarEvents"> & {
+    org: Pick<DispatchCustomerNotificationJobRecord["org"], "dashboardConfig">;
+  },
 ) {
   const projection = deriveJobBookingProjection({
     events: job.calendarEvents,

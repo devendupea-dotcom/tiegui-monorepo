@@ -1,3 +1,4 @@
+import { trackMaintenance } from "@/lib/system-health-events";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { isValidCronSecret } from "@/lib/cron-auth";
@@ -75,7 +76,7 @@ function buildInvoiceDraft({
   measurements,
 }: {
   leadLabel: string;
-  phoneE164: string;
+  phoneE164: string | null;
   estimatedRevenueCents: number | null;
   notes: Array<{ body: string }>;
   measurements: Array<{ label: string; value: string; unit: string | null; notes: string | null }>;
@@ -85,7 +86,7 @@ function buildInvoiceDraft({
     "",
     "Scope Summary:",
     `- Job / Lead: ${leadLabel}`,
-    `- Contact Number: ${phoneE164}`,
+    ...(phoneE164 ? [`- Contact Number: ${phoneE164}`] : []),
   ];
 
   if (measurements.length > 0) {
@@ -126,6 +127,10 @@ async function handleInvoiceAssistCron(req: Request) {
     return authError;
   }
 
+  return trackMaintenance("/api/cron/invoice-assist", () => runInvoiceAssist(req));
+}
+
+async function runInvoiceAssist(req: Request) {
   const url = new URL(req.url);
   const windowDays = clampInt(url.searchParams.get("windowDays"), {
     fallback: DEFAULT_WINDOW_DAYS,
@@ -185,7 +190,7 @@ async function handleInvoiceAssistCron(req: Request) {
   let leadsTouched = 0;
 
   for (const lead of leads) {
-    const leadLabel = lead.contactName || lead.businessName || lead.phoneE164;
+    const leadLabel = lead.contactName || lead.businessName || lead.phoneE164 || "Unnamed lead";
     const updateData: Prisma.LeadUpdateInput = {};
 
     if (!lead.invoiceDraftText) {

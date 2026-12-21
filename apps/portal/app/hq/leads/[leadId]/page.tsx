@@ -317,7 +317,7 @@ export default async function LeadDetailPage(
                 </div>
                 <div>
                   <dt>Phone</dt>
-                  <dd>{lead.phoneE164}</dd>
+                  <dd>{lead.phoneE164 || "—"}</dd>
                 </div>
                 <div>
                   <dt>City</dt>
@@ -451,6 +451,7 @@ export default async function LeadDetailPage(
           <p className="muted">Thread for this lead only.</p>
           <LeadMessageThread
             leadId={lead.id}
+            missingPhone={!lead.phoneE164}
             senderNumber={lead.org.twilioConfig?.phoneNumber || lead.org.smsFromNumberE164 || null}
             templates={lead.org.smsTemplates}
             initialMessages={lead.messages.map((message) => ({

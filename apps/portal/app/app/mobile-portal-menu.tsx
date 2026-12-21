@@ -2,16 +2,14 @@
 
 import WorkspaceBrandLink from "./_components/workspace-brand-link";
 import type { EndeavorPortalBrand } from "@/lib/endeavor-portal";
-import Link from "next/link";
 import type { CalendarAccessRole } from "@prisma/client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
 import MobileActionBar from "./mobile-action-bar";
 import ClientPortalNav from "./client-portal-nav";
 import LocaleToggle from "./locale-toggle";
-import LogoutButton from "./logout-button";
-import WorkspaceLink from "./_components/workspace-link";
+import WorkspaceAccount from "./workspace-account";
 
 // The installed app already owns a persistent native tab bar. This is a
 // presentation hint only, never a permission or authentication signal.
@@ -48,7 +46,6 @@ export default function MobilePortalMenu({
   previewBrand,
 }: MobilePortalMenuProps) {
   const t = useTranslations("portalLayout");
-  const locale = useLocale();
   const nativeTabs = useSyncExternalStore(observeNativeTabs, hasNativeTabs, () => false);
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -61,9 +58,6 @@ export default function MobilePortalMenu({
   const brandDescription = internalUser
     ? t("internalBrandDescription")
     : t("brandDescription");
-  const workspaceSettingsLabel = internalUser
-    ? t("internalWorkspaceSettings")
-    : t("workspaceSettings");
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -198,38 +192,14 @@ export default function MobilePortalMenu({
               />
             </div>
 
-            <section className="portal-profile">
-              <p className="portal-profile-label">{t("signedInAs")}</p>
-              <p className="portal-profile-name">{displayName}</p>
-              <p className="portal-profile-email">{email || ""}</p>
-            </section>
-
-            {internalUser ? (
-              <section className="portal-profile">
-                <p className="portal-profile-label">{t("internalPreview")}</p>
-                <Link
-                  className="portal-side-link"
-                  href="/hq"
-                  prefetch={false}
-                  onClick={() => setOpen(false)}
-                >
-                  {t("openHq")}
-                </Link>
-              </section>
-            ) : null}
-
-            <section className="portal-profile">
-              <WorkspaceLink
-                className="portal-side-link"
-                href="/app/settings"
-                defaultOrgId={defaultOrgId}
-                prefetch={false}
-                onClick={() => setOpen(false)}
-              >
-                {workspaceSettingsLabel}
-              </WorkspaceLink>
-              <LogoutButton label={locale === "es" ? "Cerrar sesión" : "Log Out"} returnTo={endeavorBrand ? "/login?workspace=endeavor" : undefined} />
-            </section>
+            <WorkspaceAccount
+              name={displayName}
+              email={email}
+              internal={internalUser}
+              defaultOrgId={defaultOrgId}
+              endeavor={Boolean(endeavorBrand)}
+              closeMenu={() => setOpen(false)}
+            />
           </aside>
         </dialog>
       ) : null}

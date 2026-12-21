@@ -1,7 +1,6 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
-import { prisma } from "./prisma";
 import { pushConfig } from "./push-store";
 import { hashToken } from "./tokens";
 import type { WorkspaceAlert } from "./workspace-push";
@@ -27,24 +26,22 @@ function recipientFilter({ orgId, actorUserId }: WorkspaceAlert): Prisma.UserWhe
   };
 }
 
-export async function recordWorkspaceNotification(input: WorkspaceAlert): Promise<string | null> {
+export async function recordWorkspaceNotification(input: WorkspaceAlert, tx: Prisma.TransactionClient): Promise<string | null> {
   const { orgId, kind, eventId } = input;
   const id = hashToken(JSON.stringify([orgId, kind, eventId]));
   const dispatch = Boolean(pushConfig());
-  return prisma.$transaction(async tx => {
-    // The first writer alone captures recipients and creates the dispatch.
-    // A duplicate webhook cannot reset read status or replay accepted pushes.
-    const inserted = await tx.workspaceNotification.createMany({
-      data: [{ id, orgId, kind, eventId }], skipDuplicates: true,
-    });
-    if (!inserted.count) return null;
-    const users = await tx.user.findMany({ where: recipientFilter(input), select: { id: true } });
-    if (!users.length) return null;
-    await tx.notificationRecipient.createMany({
-      data: users.map(user => ({ notificationId: id, userId: user.id })),
-    });
-    if (!dispatch) return null;
-    await tx.notificationDispatch.create({ data: { notificationId: id } });
-    return id;
+  // The first writer alone captures recipients and creates the dispatch.
+  // A duplicate webhook cannot reset read status or replay accepted pushes.
+  const inserted = await tx.workspaceNotification.createMany({
+    data: [{ id, orgId, kind, eventId }], skipDuplicates: true,
   });
+  if (!inserted.count) return null;
+  const users = await tx.user.findMany({ where: recipientFilter(input), select: { id: true } });
+  if (!users.length) return null;
+  await tx.notificationRecipient.createMany({
+    data: users.map(user => ({ notificationId: id, userId: user.id })),
+  });
+  if (!dispatch) return null;
+  await tx.notificationDispatch.create({ data: { notificationId: id } });
+  return id;
 }

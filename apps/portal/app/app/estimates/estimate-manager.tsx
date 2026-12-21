@@ -2924,7 +2924,7 @@ export default function EstimateManager({
                             ) : null}
                             {visibleLeadOptions.map((lead) => (
                               <option key={lead.id} value={lead.id}>
-                                {lead.label} · {lead.phoneE164}
+                                {[lead.label, lead.phoneE164].filter(Boolean).join(" · ")}
                               </option>
                             ))}
                           </select>

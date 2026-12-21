@@ -19,7 +19,7 @@ import {
   maybeSendDispatchCustomerNotifications,
   type DispatchPersistedJobEvent,
 } from "@/lib/dispatch-notifications";
-import { maybeSendOrgDispatchNotifications } from "@/lib/org-owner-notifications";
+import { maybeSendOrgDispatchNotifications, scheduleOrgDispatchPush } from "@/lib/org-owner-notifications";
 import {
   buildOperationalJobEstimateLinkData,
   buildEstimateAttachmentData,
@@ -50,6 +50,7 @@ import {
   dispatchStatusToDb,
   formatDispatchDateKey,
   formatDispatchStatusLabel,
+  isMeaningfulDispatchScheduleChange,
   type DispatchCommunicationItem,
   type DispatchCrewManagementItem,
   type DispatchCrewSummary,
@@ -299,11 +300,22 @@ async function writeJobEvents(input: {
         fromValue: true,
         toValue: true,
         createdAt: true,
+        metadata: true,
       },
     });
     created.push(row);
   }
-  return created;
+  // Keep schedule-change metadata available for bell alerts. Preserve the
+  // existing post-commit event shape for customer email and SMS decisions.
+  if (created.some(event =>
+    event.eventType === "JOB_CREATED" || event.eventType === "STATUS_CHANGED" ||
+    (event.eventType === "JOB_UPDATED" && isMeaningfulDispatchScheduleChange(event.metadata)),
+  )) {
+    await scheduleOrgDispatchPush(input.tx, { ...input, events: created });
+  }
+  return created.map(({ id, eventType, fromValue, toValue, createdAt }) => ({
+    id, eventType, fromValue, toValue, createdAt,
+  }));
 }
 
 async function ensureDispatchCrewsForOrgWithClient(

@@ -33,7 +33,7 @@ type ConversationRow = {
   leadId: string;
   isDemo: boolean;
   contactName: string;
-  phoneE164: string;
+  phoneE164: string | null;
   status: LeadStatus;
   priority: LeadPriority;
   sourceType: LeadSourceType;
@@ -364,7 +364,7 @@ export async function GET(req: Request) {
           id: lead.id,
           leadId: lead.id,
           isDemo: isEndeavorInboxDemo(orgId, lead),
-          contactName: contactName || lead.phoneE164,
+          contactName: contactName || "Unnamed contact",
           phoneE164: lead.phoneE164,
           status: bookingProjection.derivedLeadStatus,
           priority: lead.priority,

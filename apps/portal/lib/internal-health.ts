@@ -14,6 +14,8 @@ const REQUIRED_TABLES = [
   "WorkspaceNotification",
   "NotificationRecipient",
   "NotificationDispatch",
+  "SmsConsentCommand",
+  "SystemHealthEvent",
   // Google integration + sync
   "GoogleAccount",
   "GoogleOAuthState",

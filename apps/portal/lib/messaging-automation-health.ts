@@ -38,7 +38,7 @@ export type MessagingAutomationFailureItem = {
   leadId: string;
   contactName: string | null;
   businessName: string | null;
-  phoneE164: string;
+  phoneE164: string | null;
   failedAt: string;
   reason: string | null;
   spamReview: boolean;
@@ -156,7 +156,7 @@ export function buildMessagingAutomationRecentFailures(input: {
     lead: {
       contactName: string | null;
       businessName: string | null;
-      phoneE164: string;
+      phoneE164: string | null;
     };
   }>;
   outboundFailures: Array<{
@@ -167,7 +167,7 @@ export function buildMessagingAutomationRecentFailures(input: {
     lead: {
       contactName: string | null;
       businessName: string | null;
-      phoneE164: string;
+      phoneE164: string | null;
     };
   }>;
   spamReviewByLead: Map<
@@ -180,8 +180,7 @@ export function buildMessagingAutomationRecentFailures(input: {
   >;
   limit?: number;
 }): MessagingAutomationFailureItem[] {
-  const failures: Array<MessagingAutomationFailureItem & { failedAtMs: number }> =
-    [];
+  const failures: MessagingAutomationFailureItem[] = [];
 
   for (const failure of input.queueFailures) {
     const spamReview = input.spamReviewByLead.get(failure.leadId);
@@ -193,7 +192,6 @@ export function buildMessagingAutomationRecentFailures(input: {
       businessName: failure.lead.businessName,
       phoneE164: failure.lead.phoneE164,
       failedAt: failure.updatedAt.toISOString(),
-      failedAtMs: failure.updatedAt.getTime(),
       reason:
         trimFailureReason(failure.lastError) || "Queue failed before send.",
       spamReview: shouldRouteLeadToSpamReview({
@@ -217,7 +215,6 @@ export function buildMessagingAutomationRecentFailures(input: {
       businessName: failure.lead.businessName,
       phoneE164: failure.lead.phoneE164,
       failedAt: failure.createdAt.toISOString(),
-      failedAtMs: failure.createdAt.getTime(),
       reason: provider
         ? `${provider} delivery failed.`
         : "Outbound delivery failed.",
@@ -232,9 +229,8 @@ export function buildMessagingAutomationRecentFailures(input: {
   }
 
   return failures
-    .sort((a, b) => b.failedAtMs - a.failedAtMs)
-    .slice(0, input.limit || 8)
-    .map(({ failedAtMs: _failedAtMs, ...failure }) => failure);
+    .sort((a, b) => Date.parse(b.failedAt) - Date.parse(a.failedAt))
+    .slice(0, input.limit || 8);
 }
 
 export function evaluateMessagingAutomationHealth(

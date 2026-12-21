@@ -60,7 +60,7 @@ function harness({
       },
       create: async (input) => {
         write("customer", input.data);
-        return { id: "customer-1" };
+        return { id: "customer-" + writes.filter(row => row.type === "customer").length };
       },
     },
     lead: {
@@ -78,7 +78,7 @@ function harness({
       create: async (input) => {
         write("lead", input.data);
         return {
-          id: "lead-1",
+          id: "lead-" + writes.filter(row => row.type === "lead").length,
           orgId: "org-1",
           customerId: input.data.customerId,
         };
@@ -116,14 +116,14 @@ function harness({
   const common = {
     ...notes,
     hasLeadSeedSignal,
-    scheduleWorkspacePush: (input) => {
-      assert.equal(transaction, false);
+    scheduleWorkspacePush: (input, tx) => {
+      assert.equal(transaction, true);
+      assert.equal(tx, db);
       pushes.push({ ...input });
     },
     prisma: db,
     AppApiError,
     NextResponse: { json: (body, init) => Response.json(body, init) },
-    normalizeE164: (value) => (value === "2535550123" ? "+12535550123" : null),
     requireAppApiActor: async () => ({ id: "actor-1", internalUser: internal }),
     resolveActorOrgId: async () => "org-1",
     assertCanMutateLeadJob: async () => {
@@ -171,6 +171,8 @@ function harness({
       mode = "estimate",
       quote = "4850",
       phone = "2535550123",
+      omitPhone = false,
+      customerName = "Sample Customer",
       key = "scan-1",
       linkedLeadId,
     } = {}) {
@@ -184,9 +186,9 @@ function harness({
           body: JSON.stringify({
             mode,
             linkedLeadId,
-            phone,
+            ...(omitPhone ? {} : { phone }),
             data: {
-              customer_name: "Sample Customer",
+              customer_name: customerName,
               project_type: "Stone patio",
               quote_amount: quote,
               scope_of_work: "Prepare base and install stone.",
@@ -341,4 +343,61 @@ test("a forbidden, stale or cross-workspace lead cannot become a new lead throug
     assert.equal(h.writes.length, 0);
   }
   assert.equal((await harness().save({ quote: "999999999" })).status, 422);
+});
+
+test("phone-free scans save separate leads and drafts without matching a blank number, including on retries", async () => {
+  const h = harness({ customerMatches: [{ id: "unrelated" }, { id: "also-unrelated" }] });
+  for (const [index, input] of [
+    { mode: "lead", phone: "" },
+    { mode: "estimate", phone: "   " },
+    { mode: "lead", phone: null },
+    { mode: "estimate", omitPhone: true },
+  ].entries()) {
+    const request = { ...input, key: "scan-" + index };
+    const response = await h.save(request);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.customerId, "customer-" + (index + 1));
+    assert.equal(result.leadId, "lead-" + (index + 1));
+    assert.equal(Boolean(result.estimateId), input.mode === "estimate");
+    const count = h.writes.length;
+    assert.deepEqual(await (await h.save(request)).json(), result);
+    assert.equal(h.writes.length, count);
+  }
+  assert.deepEqual(h.customerLookup, []);
+  assert.equal(h.pushes.length, 4);
+  const contactWrites = h.writes.filter(row => ["lead", "customer"].includes(row.type));
+  assert.equal(contactWrites.length, 8);
+  for (const { data } of contactWrites) assert.equal(data.phoneE164, null);
+  const drafts = h.writes.filter(row => row.type === "lead" && row.data.invoiceDraftText);
+  assert.equal(drafts.length, 2);
+  for (const { data } of drafts) {
+    assert.match(data.invoiceDraftText, /Sample Customer/);
+    assert.doesNotMatch(data.invoiceDraftText, /Phone:|null|undefined/);
+  }
+});
+
+test("an explicitly linked profile with no phone can receive reviewed notes without an automatic match", async () => {
+  const h = harness();
+  const result = await h.save({ linkedLeadId: "linked", phone: null });
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).leadId, "linked");
+  assert.deepEqual(h.customerLookup, []);
+  assert.deepEqual(h.pushes, []);
+  assert.equal(h.writes.some(row => ["customer", "lead"].includes(row.type)), false);
+  assert.equal((await harness().save({ linkedLeadId: "other", phone: null })).status, 422);
+});
+
+test("a nonblank malformed phone or missing customer name never saves a scan", async () => {
+  const h = harness();
+  for (const phone of [false, 0, 2535550123, {}, [], "12", "abc2535550123", "++12535550123"]) {
+    assert.equal((await h.save({ phone })).status, 400);
+  }
+  assert.equal((await h.save({ phone: "", customerName: " " })).status, 400);
+  assert.equal((await h.save({ phone: "", quote: "" })).status, 422);
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.receipts.size, 0);
+  assert.equal(h.pushes.length, 0);
+  assert.deepEqual(h.customerLookup, []);
+  assert.equal(notes.parseFieldNotesPhone("(253) 555-0123"), "+12535550123");
 });

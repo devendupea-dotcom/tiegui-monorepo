@@ -131,7 +131,9 @@ export default async function OwnerCommandCenter({
   const jobHref = (job: { jobId: string | null; leadId: string | null }) => job.jobId
     ? href(`/app/jobs/records/${job.jobId}`)
     : job.leadId ? href(`/app/jobs/${job.leadId}`) : href("/app/calendar");
-  const leadDestination = (lead: typeof leads[number]) => lead.followUpStatus === "needs_callback"
+  const leadDestination = (lead: typeof leads[number]) => !lead.phoneE164
+    ? { actionLabel: t("dashboard.focus.review"), actionHref: href(`/app/jobs/${lead.id}`) }
+    : lead.followUpStatus === "needs_callback"
     ? { actionLabel: t("dashboard.focus.moveCall"), actionHref: `tel:${lead.phoneE164}` }
     : { actionLabel: t("dashboard.focus.reply"), actionHref: href(`/app/inbox?leadId=${encodeURIComponent(lead.id)}`) };
   const timeLabel = (at: Date) =>
@@ -206,7 +208,7 @@ export default async function OwnerCommandCenter({
       }}
       leads={leads.map((lead) => ({
         id: lead.id,
-        name: lead.contactName || lead.businessName || lead.phoneE164,
+        name: lead.contactName || lead.businessName || lead.phoneE164 || "Lead",
         preview:
           lead.calls[0] &&
           (!lead.messages[0] ||
@@ -215,7 +217,7 @@ export default async function OwnerCommandCenter({
             : lead.messages[0]?.body ||
               lead.conversationState?.workSummary ||
               lead.city ||
-              lead.phoneE164,
+              lead.phoneE164 || (spanish ? "Sin teléfono" : "No phone number"),
         ...leadDestination(lead),
         statusLabel: lead.conversationState?.stage === "HUMAN_TAKEOVER"
           ? t("dashboard.focus.review")

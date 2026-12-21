@@ -85,7 +85,7 @@ async function getScopedLeadOrResponse(leadId: string) {
   }
 }
 
-export async function GET(_req: Request, props: RouteContext) {
+export async function GET(req: Request, props: RouteContext) {
   const params = await props.params;
   const leadId = params.leadId;
   const scoped = await getScopedLeadOrResponse(leadId);
@@ -93,9 +93,13 @@ export async function GET(_req: Request, props: RouteContext) {
     return scoped.response;
   }
 
+  // A returning conversation needs only the current page. Preserve the full
+  // chronological response for older clients that do not request a window.
+  const latest = new URL(req.url).searchParams.get("latest") === "1";
   const messages = await prisma.message.findMany({
-    where: { leadId: scoped.lead.id },
-    orderBy: { createdAt: "asc" },
+    where: { leadId: scoped.lead.id, orgId: scoped.lead.orgId },
+    orderBy: latest ? [{ createdAt: "desc" }, { id: "desc" }] : { createdAt: "asc" },
+    ...(latest ? { take: 51 } : {}),
     select: {
       id: true,
       direction: true,
@@ -110,7 +114,10 @@ export async function GET(_req: Request, props: RouteContext) {
     },
   });
 
-  return NextResponse.json({ ok: true, messages });
+  return NextResponse.json(
+    latest ? { ok: true, messages: messages.slice(0, 50).reverse(), hasMore: messages.length > 50 } : { ok: true, messages },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 async function sendLeadMessage(req: Request, props: RouteContext) {
@@ -122,6 +129,10 @@ async function sendLeadMessage(req: Request, props: RouteContext) {
   }
 
   await assertCanMutateLeadJob({ actor: scoped.actor, orgId: scoped.lead.orgId, leadId: scoped.lead.id });
+
+  if (!scoped.lead.phoneE164) {
+    return NextResponse.json({ ok: false, error: "Add a phone number before sending a text." }, { status: 400 });
+  }
 
   let body = "";
   let fromNumberE164: string | null = null;

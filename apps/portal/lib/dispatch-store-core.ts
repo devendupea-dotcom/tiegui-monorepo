@@ -62,7 +62,7 @@ export type NormalizedDispatchJobPayload = {
 type DispatchLeadSummaryRecord = {
   contactName: string | null;
   businessName: string | null;
-  phoneE164: string;
+  phoneE164: string | null;
 };
 
 type DispatchCustomerSummaryRecord = {

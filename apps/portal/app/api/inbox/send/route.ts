@@ -66,6 +66,10 @@ export async function POST(req: Request) {
     assertOrgReadAccess(actor, lead.orgId);
     await assertCanMutateLeadJob({ actor, orgId: lead.orgId, leadId: lead.id });
 
+    if (!normalizeE164(lead.phoneE164)) {
+      throw new AppApiError("Add a valid phone number before sending a text.", 422);
+    }
+
     const smsBlock = await getSmsSendBlockState({
       orgId: lead.orgId,
       phoneE164: lead.phoneE164,

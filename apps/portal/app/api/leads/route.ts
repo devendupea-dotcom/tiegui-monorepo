@@ -5,7 +5,7 @@ import { scheduleBookingPush } from "@/lib/workspace-booking-push";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import type { CalendarEventStatus, EventType, LeadSourceChannel, LeadSourceType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { normalizeE164 } from "@/lib/phone";
+import { normalizeManualLeadPhone } from "@/lib/phone";
 import { enqueueGoogleSyncJob } from "@/lib/integrations/google-sync";
 import { parseUtcDateTime } from "@/lib/calendar/dates";
 import { syncLeadBookingState } from "@/lib/lead-booking";
@@ -21,7 +21,7 @@ import {
 type CreateLeadPayload = {
   orgId?: string;
   name?: string;
-  phone?: string;
+  phone?: string | null;
   preferredLanguage?: string;
   email?: string;
   address?: string;
@@ -185,6 +185,13 @@ async function resolveWorkerIds(input: {
 
   const fallback = input.requestedWorkerIds.length > 0 ? input.requestedWorkerIds : [input.actor.id];
 
+  // The requester already passed the write check for this selected workspace.
+  // User.orgId only records their default, which may be a different workspace.
+  if (fallback.length === 1 && fallback[0] === input.actor.id &&
+      input.actor.orgId === input.orgId && input.actor.accessSource === "organization_membership") {
+    return [input.actor.id];
+  }
+
   const users = await prisma.user.findMany({
     where: {
       id: { in: fallback },
@@ -239,8 +246,11 @@ export async function POST(req: Request) {
 
     await assertCanCreateOrganicLead(actor, orgId);
 
-    const name = (payload.name || "").trim();
-    const rawPhone = (payload.phone || "").trim();
+    const name = typeof payload.name === "string" ? payload.name.trim() : "";
+    if (payload.phone != null && typeof payload.phone !== "string") {
+      throw new AppApiError("Phone must be a valid number or left blank.", 400);
+    }
+    const rawPhone = payload.phone?.trim() ?? "";
     const preferredLanguage = parsePreferredLanguage(payload.preferredLanguage);
     const email = (payload.email || "").trim() || null;
     const address = (payload.address || "").trim() || null;
@@ -261,9 +271,9 @@ export async function POST(req: Request) {
       throw new AppApiError("Name is required.", 400);
     }
 
-    const phoneE164 = normalizeE164(rawPhone);
-    if (!phoneE164) {
-      throw new AppApiError("Phone must be a valid E.164 number.", 400);
+    const phoneE164 = normalizeManualLeadPhone(rawPhone);
+    if (rawPhone && !phoneE164) {
+      throw new AppApiError("Phone must be a valid number or left blank.", 400);
     }
 
     if (email && email.length > 320) {
@@ -291,23 +301,28 @@ export async function POST(req: Request) {
       : [];
 
     const linkCustomerId = (payload.linkCustomerId || "").trim() || null;
-    const existingMatches = await prisma.customer.findMany({
-      where: {
-        orgId,
-        phoneE164,
-      },
-      orderBy: [{ updatedAt: "desc" }],
-      take: 5,
-      select: {
-        id: true,
-        name: true,
-        phoneE164: true,
-        email: true,
-        addressLine: true,
-      },
-    });
-
-    const autoLinkedCustomerId = !linkCustomerId && !payload.ignorePossibleMatch ? existingMatches[0]?.id || null : null;
+    // A missing phone is not an identity. Neither a shared email nor the first
+    // customer with a null phone is a safe implicit link.
+    if (linkCustomerId && !phoneE164) {
+      throw new AppApiError("A phone number is needed to confirm the selected customer.", 400);
+    }
+    const existingMatches = phoneE164 && !linkCustomerId && !payload.ignorePossibleMatch
+      ? await prisma.customer.findMany({
+          where: { orgId, phoneE164 },
+          orderBy: [{ updatedAt: "desc" }],
+          take: 5,
+          select: { id: true, name: true, phoneE164: true, email: true, addressLine: true },
+        })
+      : [];
+    // The quick-add form can be submitted before its debounced lookup returns.
+    // Older callers retain their existing exact-phone matching behavior.
+    if (req.headers.get("X-TieGui-Review-Matches") === "1" && existingMatches.length) {
+      return NextResponse.json(
+        { ok: false, error: "Review the customer match before saving.", possibleMatches: existingMatches },
+        { status: 409 },
+      );
+    }
+    const autoLinkedCustomerId = existingMatches[0]?.id ?? null;
 
     const targetCustomerId = linkCustomerId || autoLinkedCustomerId;
     const linkedCustomer = targetCustomerId
@@ -315,6 +330,7 @@ export async function POST(req: Request) {
           where: {
             id: targetCustomerId,
             orgId,
+            phoneE164,
           },
           select: {
             id: true,
@@ -452,17 +468,16 @@ export async function POST(req: Request) {
         event.jobId = linkedJobId ?? event.jobId;
       }
 
+      if (!hasLeadSeedSignal({ contactName: name, sourceDetail, notes: note })) {
+        await scheduleWorkspacePush({ orgId, kind: "lead", eventId: lead.id, actorUserId: actor.id }, tx);
+        if (event) await scheduleBookingPush({ orgId, event, actorUserId: actor.id }, tx);
+      }
       return {
         customer,
         lead,
         event,
       };
     });
-
-    if (!hasLeadSeedSignal({ contactName: name, sourceDetail, notes: note })) {
-      await scheduleWorkspacePush({ orgId, kind: "lead", eventId: created.lead.id, actorUserId: actor.id });
-      if (created.event) await scheduleBookingPush({ orgId, event: created.event, actorUserId: actor.id });
-    }
 
     if (created.event?.assignedToUserId) {
       void enqueueGoogleSyncJob({

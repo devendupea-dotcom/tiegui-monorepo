@@ -8,12 +8,12 @@
     --work-glass-inset: var(--polish-inset, var(--surface-2));
     --work-glass-hairline: var(--polish-hairline, var(--surface-input-border));
     --work-glass-copy: var(--polish-copy, var(--text-muted));
-    --work-glass-highlight: color-mix(in srgb, var(--work-glass-paper) 94%, var(--brand-gold));
+    --work-glass-highlight: color-mix(in srgb, var(--work-glass-paper) 98%, var(--brand-gold));
     --work-glass-control: linear-gradient(150deg, var(--work-glass-paper), var(--work-glass-highlight));
-    --work-glass-sheen: inset 0 1px 0 color-mix(in srgb, white 38%, transparent);
+    --work-glass-sheen: inset 0 1px 0 color-mix(in srgb, white 19%, transparent);
   }
   :root[data-theme="dark"] .portal-shell[data-workspace-appearance] {
-    --work-glass-sheen: inset 0 1px 0 color-mix(in srgb, white 12%, transparent);
+    --work-glass-sheen: inset 0 1px 0 color-mix(in srgb, white 6%, transparent);
   }
   .portal-shell[data-workspace-appearance] .workspace-glass-heading h1 {
     color: var(--foreground);
@@ -26,7 +26,7 @@
     border: 1px solid var(--work-glass-hairline);
     border-inline-start: 3px solid var(--polish-focus);
     border-radius: 15px;
-    box-shadow: var(--work-glass-sheen), 0 7px 17px -13px #15233570;
+    box-shadow: var(--work-glass-sheen), 0 7px 17px -13px #15233535;
   }
   .portal-shell[data-workspace-appearance] .today-workspace > .today-overview {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -313,7 +313,7 @@
     border: 1px solid var(--work-glass-hairline);
     border-radius: 19px;
     background: linear-gradient(155deg, var(--work-glass-paper), var(--work-glass-highlight));
-    box-shadow: var(--work-glass-sheen), 0 8px 22px -18px #1523357a;
+    box-shadow: var(--work-glass-sheen), 0 8px 22px -18px #15233535;
   }
   .portal-shell[data-workspace-appearance] .today-workspace .fieldboard-hero .today-heading h1 {
     font-size: clamp(1.72rem, 7vw, 2.25rem);
@@ -340,7 +340,7 @@
     background: var(--work-glass-control);
     color: var(--foreground, var(--text));
     text-align: center;
-    box-shadow: var(--work-glass-sheen), 0 5px 13px -9px #15233580;
+    box-shadow: var(--work-glass-sheen), 0 5px 13px -9px #15233540;
   }
   .portal-shell[data-workspace-appearance] .today-workspace .today-action-rail > .today-action-scan {
     background: var(--scan-fill, var(--work-glass-control));

@@ -340,13 +340,12 @@ export async function POST(req: Request) {
         createdByUserId: nextEvent.createdByUserId,
       });
 
+      await scheduleBookingPush({ orgId, event: nextEvent, actorUserId: actor.id }, tx);
       return {
         ...nextEvent,
         jobId: linkedJobId ?? nextEvent.jobId,
       };
     });
-
-    await scheduleBookingPush({ orgId, event: created, actorUserId: actor.id });
 
     if (created.provider === "LOCAL" && created.assignedToUserId) {
       void enqueueGoogleSyncJob({

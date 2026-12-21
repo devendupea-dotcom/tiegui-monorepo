@@ -3,11 +3,9 @@ import { formatInTimeZone } from "date-fns-tz";
 import { Prisma } from "@prisma/client";
 import { computeAvailabilityForWorker, getOrgCalendarSettings } from "./calendar/availability";
 import { recordOutboundSmsCommunicationEvent } from "./communication-events";
-import {
-  resolveIntakeCallbackSelection,
-  type IntakeCallbackHoldSelection,
-} from "./intake-automation-core";
+import { resolveIntakeCallbackSelection } from "./intake-automation-core";
 import { formatCallbackTime } from "./intake-time";
+import { normalizeE164 } from "./phone";
 import { prisma } from "./prisma";
 import { pickLocalizedTemplate, resolveMessageLocale } from "./message-language";
 import { ensureAutomatedSmsCompliance, ensureSmsA2POpenerDisclosure } from "./sms-compliance";
@@ -150,8 +148,9 @@ async function sendAutomationMessage({
   body: string;
 }) {
   const lead = await prisma.lead.findUnique({
-    where: { id: leadId },
+    where: { id: leadId, orgId: organization.id },
     select: {
+      phoneE164: true,
       id: true,
       status: true,
       preferredLanguage: true,
@@ -164,7 +163,7 @@ async function sendAutomationMessage({
     },
   });
 
-  if (!lead) {
+  if (!lead?.phoneE164 || lead.phoneE164 !== normalizeE164(toNumberE164)) {
     return;
   }
   const smsBlock = await getSmsSendBlockState({
@@ -677,14 +676,15 @@ export async function sendMissedCallIntroAndStartFlow({
   toNumberE164: string;
 }) {
   const lead = await prisma.lead.findUnique({
-    where: { id: leadId },
+    where: { id: leadId, orgId: organization.id },
     select: {
+      phoneE164: true,
       preferredLanguage: true,
       status: true,
     },
   });
 
-  if (!lead) {
+  if (!lead?.phoneE164 || lead.phoneE164 !== normalizeE164(toNumberE164)) {
     return;
   }
   const smsBlock = await getSmsSendBlockState({
@@ -752,14 +752,15 @@ export async function queueMissedCallIntroForQuietHours({
   }
 
   const lead = await prisma.lead.findUnique({
-    where: { id: leadId },
+    where: { id: leadId, orgId: organization.id },
     select: {
+      phoneE164: true,
       preferredLanguage: true,
       status: true,
     },
   });
 
-  if (!lead) {
+  if (!lead?.phoneE164 || lead.phoneE164 !== normalizeE164(toNumberE164)) {
     return { queued: false as const };
   }
   const smsBlock = await getSmsSendBlockState({
@@ -837,7 +838,8 @@ export async function advanceLeadIntakeFromInbound({
     },
   });
 
-  if (!lead) {
+  const recipient = normalizeE164(lead?.phoneE164);
+  if (!lead || !recipient || lead.orgId !== organization.id) {
     return;
   }
 
@@ -859,7 +861,7 @@ export async function advanceLeadIntakeFromInbound({
     await queueAutomationReply({
       organization,
       leadId: lead.id,
-      toNumberE164: lead.phoneE164,
+      toNumberE164: recipient,
       body: pickLocalizedTemplate({
         locale,
         englishTemplate: organization.intakeAskLocationBodyEn,
@@ -895,7 +897,7 @@ export async function advanceLeadIntakeFromInbound({
       await sendCallbackOptionsMessage({
         organization,
         leadId: lead.id,
-        toNumberE164: lead.phoneE164,
+        toNumberE164: recipient,
         locale,
         deferReply: true,
         fallbackFromNumberE164: toNumberE164,
@@ -908,7 +910,7 @@ export async function advanceLeadIntakeFromInbound({
       await queueAutomationReply({
         organization,
         leadId: lead.id,
-        toNumberE164: lead.phoneE164,
+        toNumberE164: recipient,
         body: pickLocalizedTemplate({
           locale,
           englishTemplate: organization.intakeAskLocationBodyEn,
@@ -934,7 +936,7 @@ export async function advanceLeadIntakeFromInbound({
     await queueAutomationReply({
       organization,
       leadId: lead.id,
-      toNumberE164: lead.phoneE164,
+      toNumberE164: recipient,
       body: pickLocalizedTemplate({
         locale,
         englishTemplate: organization.intakeAskWorkTypeBodyEn,
@@ -963,7 +965,7 @@ export async function advanceLeadIntakeFromInbound({
     await sendCallbackOptionsMessage({
       organization,
       leadId: lead.id,
-      toNumberE164: lead.phoneE164,
+      toNumberE164: recipient,
       locale,
       deferReply: true,
       fallbackFromNumberE164: toNumberE164,
@@ -977,7 +979,7 @@ export async function advanceLeadIntakeFromInbound({
       await sendCallbackOptionsMessage({
         organization,
         leadId: lead.id,
-        toNumberE164: lead.phoneE164,
+        toNumberE164: recipient,
         locale,
         invalidChoice: true,
         deferReply: true,
@@ -1083,7 +1085,7 @@ export async function advanceLeadIntakeFromInbound({
       await sendCallbackOptionsMessage({
         organization,
         leadId: lead.id,
-        toNumberE164: lead.phoneE164,
+        toNumberE164: recipient,
         locale,
         invalidChoice: true,
         deferReply: true,
@@ -1110,7 +1112,7 @@ export async function advanceLeadIntakeFromInbound({
     await queueAutomationReply({
       organization,
       leadId: lead.id,
-      toNumberE164: lead.phoneE164,
+      toNumberE164: recipient,
       body: completionBody,
       fallbackFromNumberE164: toNumberE164,
     });

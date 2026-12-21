@@ -19,3 +19,12 @@ export function normalizeE164(value: string | null | undefined): string | null {
 
   return null;
 }
+
+// Manual entry may include common formatting, but should not silently strip
+// letters, extensions or multiple plus signs into a different customer's number.
+export function normalizeManualLeadPhone(value: string): string | null {
+  const input = value.trim();
+  if (!/^\+?[\d().\s-]+$/.test(input)) return null;
+  const normalized = normalizeE164(input);
+  return normalized && /^\+[1-9]\d{7,14}$/.test(normalized) ? normalized : null;
+}

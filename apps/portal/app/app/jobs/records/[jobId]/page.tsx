@@ -3,7 +3,6 @@ import { resolveDirectionsAddress } from "@/lib/lead-location";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound, redirect } from "next/navigation";
-import type { Prisma } from "@prisma/client";
 import { workerJobScope, workerLeadScope } from "@/lib/job-worker-scope";
 import { DEFAULT_CALENDAR_TIMEZONE, formatDateTimeForDisplay, localDateFromUtc } from "@/lib/calendar/dates";
 import { dispatchStatusFromDb, formatDispatchDateKey, formatDispatchScheduledWindow, formatDispatchStatusLabel } from "@/lib/dispatch";
@@ -70,7 +69,7 @@ function buildLeadLabel(
     | {
         contactName: string | null;
         businessName: string | null;
-        phoneE164: string;
+        phoneE164: string | null;
       }
     | null
     | undefined,

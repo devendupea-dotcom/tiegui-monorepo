@@ -97,8 +97,8 @@ test("Today lighting respects the personal accent, forced colors and reduced mot
   assert.match(glass, /--glass-light: var\(--personal-accent/);
   assert.match(glass, /forced-colors: none[\s\S]*\[data-quick-action\], \[data-quick-tool\]/);
   assert.match(glass, /background-image:\s*radial-gradient[\s\S]*linear-gradient/);
-  assert.match(glass, /box-shadow:[^;]+var\(--halo, 20%\)/);
-  assert.match(css, /--wash: 17%;\s*--halo: 28%;\s*--rim: 50%/);
+  assert.match(glass, /box-shadow:[^;]+var\(--halo, 4%\)/);
+  assert.match(css, /--wash: 8%;\s*--halo: 12%;\s*--rim: 26%/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*transition: none/);
   assert.match(css, /forced-colors: active[\s\S]*box-shadow: none/);
 });

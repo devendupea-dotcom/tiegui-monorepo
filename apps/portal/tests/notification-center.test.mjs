@@ -53,16 +53,16 @@ test("event, access snapshot and dispatch commit together, without replaying dup
   };
   let enabled = true;
   const { recordWorkspaceNotification } = load("lib/notification-store", {
-    prisma: { $transaction: run => run(tx) }, hashToken, pushConfig: () => enabled ? {} : null,
+    hashToken, pushConfig: () => enabled ? {} : null,
   });
-  const id = await recordWorkspaceNotification(event);
+  const id = await recordWorkspaceNotification(event, tx);
   assert.match(id, /^[a-f0-9]{64}$/);
-  assert.equal(await recordWorkspaceNotification(event), null);
+  assert.equal(await recordWorkspaceNotification(event, tx), null);
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].notificationId, id);
   assert.equal(recipients.length, 2);
   enabled = false;
-  assert.equal(await recordWorkspaceNotification({ ...event, eventId: "second" }), null);
+  assert.equal(await recordWorkspaceNotification({ ...event, eventId: "second" }, tx), null);
   assert.equal(recipients.length, 4, "history still recorded without push credentials");
   assert.equal(jobs.length, 1);
 });
@@ -138,4 +138,36 @@ test("read API accepts only same-origin unambiguous requests under the signed-in
   assert.equal((await post({ id: key })).status, 200);
   assert.equal((await post({ through: key, all: true })).status, 200);
   assert.deepEqual(updates, [[actor, key, false], [actor, key, true]]);
+});
+
+test("a failed recipient or dispatch write aborts the source mutation, a lost callback cannot erase the job", async () => {
+  for (const kind of ["lead", "message", "booking"]) {
+    const committed = [];
+    const { recordWorkspaceNotification } = load("lib/notification-store", { hashToken, pushConfig: () => ({}) });
+    const { scheduleWorkspacePush } = load("lib/workspace-push", {
+      validPushWorkspace: () => true, recordWorkspaceNotification,
+      after: () => { throw Error("No callback context"); },
+    });
+    async function sourceMutation(failAt) {
+      const staged = ["business record"];
+      const write = name => {
+        if (failAt === name) throw Error("Simulated database interruption");
+        staged.push(name);
+        return { count: 1 };
+      };
+      await scheduleWorkspacePush({ ...event, kind }, {
+        workspaceNotification: { createMany: () => write("alert") },
+        user: { findMany: () => [{ id: "recipient" }] },
+        notificationRecipient: { createMany: () => write("recipient") },
+        notificationDispatch: { create: () => write("dispatch") },
+      });
+      committed.push(...staged);
+    }
+    for (const stage of ["alert", "recipient", "dispatch"]) {
+      await assert.rejects(sourceMutation(stage), /database interruption/);
+      assert.deepEqual(committed, []);
+    }
+    await sourceMutation();
+    assert.deepEqual(committed, ["business record", "alert", "recipient", "dispatch"]);
+  }
 });

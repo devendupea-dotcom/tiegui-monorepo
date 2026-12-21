@@ -99,11 +99,11 @@ export default async function ClientCalendarPage(
                 title:
                   quickScheduleLead.contactName ||
                   quickScheduleLead.businessName ||
-                  quickScheduleLead.phoneE164,
+                  quickScheduleLead.phoneE164 || "Lead",
                 customerName:
                   quickScheduleLead.contactName ||
                   quickScheduleLead.businessName ||
-                  quickScheduleLead.phoneE164,
+                  quickScheduleLead.phoneE164 || "Lead",
                 addressLine:
                   resolveLeadLocationLabel({
                     customerAddressLine: quickScheduleLead.customer?.addressLine,

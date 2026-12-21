@@ -1,3 +1,6 @@
+import { normalizeE164 } from "@/lib/phone";
+import { drainSmsConsentCommands } from "@/lib/sms-consent-recovery";
+import { healthIncident, pruneHealthHistory, trackMaintenance } from "@/lib/system-health-events";
 import { after, NextResponse } from "next/server";
 import { isValidCronSecret } from "@/lib/cron-auth";
 import {
@@ -77,10 +80,13 @@ async function handleCronIntake(req: Request) {
   after(async () => {
     try {
       const { drainNotificationQueue } = await import("@/lib/notification-delivery");
-      await drainNotificationQueue();
+      await trackMaintenance("/api/cron/notifications", () => drainNotificationQueue());
+      await healthIncident("PUSH_SWEEP", "scheduled", false);
     } catch {
+      await healthIncident("PUSH_SWEEP", "scheduled", true);
       console.warn("Notification sweep could not finish.");
     }
+    await pruneHealthHistory().catch(() => console.warn("Health history cleanup deferred."));
   });
 
   const url = new URL(req.url);
@@ -112,6 +118,8 @@ async function handleCronIntake(req: Request) {
   });
   const since = new Date(now.getTime() - windowHours * 60 * 60 * 1000);
   try {
+    const consent = await drainSmsConsentCommands();
+    await healthIncident("CONSENT_DELAY", "scheduled", consent.failed > 0);
     const queueDispatchResult = await processDueSmsDispatchQueue({ maxJobs: limit });
     const conversationalFollowUps = await processDueConversationalFollowUps({ maxLeads: limit });
 
@@ -120,7 +128,7 @@ async function handleCronIntake(req: Request) {
         direction: "INBOUND",
         status: "MISSED",
         startedAt: { gte: since },
-        lead: { is: { deletedAt: null } },
+        lead: { is: { deletedAt: null, phoneE164: { not: null } } },
         org: {
           missedCallAutoReplyOn: true,
           OR: [{ smsFromNumberE164: { not: null } }, { twilioConfig: { isNot: null } }],
@@ -131,6 +139,7 @@ async function handleCronIntake(req: Request) {
         orgId: true,
         leadId: true,
         twilioCallSid: true,
+        fromNumberE164: true,
         startedAt: true,
         lead: {
           select: {
@@ -147,7 +156,8 @@ async function handleCronIntake(req: Request) {
     let introsSkipped = 0;
 
     for (const call of missedCalls) {
-      if (!call.leadId || !call.lead?.phoneE164) {
+      const caller = normalizeE164(call.fromNumberE164);
+      if (!call.leadId || !call.lead || !caller || caller !== normalizeE164(call.lead.phoneE164)) {
         introsSkipped += 1;
         continue;
       }
@@ -157,7 +167,7 @@ async function handleCronIntake(req: Request) {
         leadId: call.lead.id,
         callId: call.id,
         callSid: call.twilioCallSid,
-        fromNumberE164: call.lead.phoneE164,
+        fromNumberE164: caller,
         occurredAt: call.startedAt,
         source: "cron",
       });
@@ -212,7 +222,7 @@ async function handleCronIntake(req: Request) {
       },
       data: {
         status:
-          queueDispatchResult.failed > 0 || conversationalFollowUps.failed > 0
+          consent.failed > 0 || queueDispatchResult.failed > 0 || conversationalFollowUps.failed > 0
             ? "ERROR"
             : "OK",
         finishedAt: new Date(),
@@ -227,7 +237,7 @@ async function handleCronIntake(req: Request) {
           queueDispatchResult.sent +
           conversationalFollowUps.sent,
         failureCount:
-          queueDispatchResult.failed + conversationalFollowUps.failed,
+          consent.failed + queueDispatchResult.failed + conversationalFollowUps.failed,
         metricsJson: {
           windowHours,
           limit,
@@ -237,6 +247,7 @@ async function handleCronIntake(req: Request) {
           completedLeadsScanned: completedLeads.length,
           callbackEventsCreated,
           callbackEventsSkipped,
+          consent,
           queuedSmsDispatch: queueDispatchResult,
           conversationalFollowUps,
         },

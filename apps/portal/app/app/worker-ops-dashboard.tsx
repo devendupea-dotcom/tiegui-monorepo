@@ -204,8 +204,8 @@ export default async function WorkerOpsDashboard({ scope, viewer, mobile }: Work
     const target = href(`/app/jobs/${lead.id}?tab=messages`);
     return {
       id: lead.id,
-      name: lead.contactName || lead.businessName || lead.phoneE164,
-      preview: lead.contactName || lead.businessName ? lead.phoneE164 : t("dashboard.worker.replyQueue.needsReply"),
+      name: lead.contactName || lead.businessName || lead.phoneE164 || "Lead",
+      preview: lead.phoneE164 && (lead.contactName || lead.businessName) ? lead.phoneE164 : t("dashboard.worker.replyQueue.needsReply"),
       activityLabel: lead.lastInboundAt ? formatDateLabel(lead.lastInboundAt, locale) : t("dashboard.worker.replyQueue.now"),
       actionLabel: canCreate ? t("dashboard.focus.reply") : t("dashboard.worker.replyQueue.emptyAction"),
       href: target,

@@ -19,6 +19,8 @@ export type SmsOutboundUseCase =
 export type SmsOutboundComplianceBlockCode =
   | "INVALID_RECIPIENT"
   | "SMS_CONSENT_OPTED_OUT"
+  | "SMS_CONSENT_PENDING"
+  | "SMS_CONSENT_UNAVAILABLE"
   | "LEGACY_LEAD_DNC"
   | "MISSING_EXPLICIT_OPT_IN"
   | "UNSUPPORTED_OPT_IN_SOURCE"
@@ -52,8 +54,8 @@ export type SmsOutboundComplianceDecision =
     };
 
 type SmsOutboundComplianceClient =
-  | Pick<PrismaClient, "smsConsent" | "lead" | "message">
-  | Pick<Prisma.TransactionClient, "smsConsent" | "lead" | "message">;
+  | Pick<PrismaClient, "smsConsent" | "smsConsentCommand" | "lead" | "message">
+  | Pick<Prisma.TransactionClient, "smsConsent" | "smsConsentCommand" | "lead" | "message">;
 
 const AUTOMATED_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -178,11 +180,31 @@ export async function canSendSms(input: {
   }
 
   const client = input.client || prisma;
-  const consent = await getSmsConsentState({
-    client,
-    orgId: input.orgId,
-    phoneE164: normalizedToNumberE164,
-  });
+  let consent: SmsConsentState;
+  try {
+    // Read the hold first. The worker removes it only in the same commit as
+    // the new preference, so an older opt-in cannot slip through that handoff.
+    const pending = await client.smsConsentCommand.findFirst({
+      where: { orgId: input.orgId, phoneE164: normalizedToNumberE164, keyword: "STOP" },
+      select: { id: true },
+    });
+    if (pending) {
+      return block({
+        audience, useCase, normalizedToNumberE164,
+        code: "SMS_CONSENT_PENDING",
+        reason: "Sending is paused while an opt-out is being processed.",
+      });
+    }
+    consent = await getSmsConsentState({
+      client, orgId: input.orgId, phoneE164: normalizedToNumberE164,
+    });
+  } catch {
+    return block({
+      audience, useCase, normalizedToNumberE164,
+      code: "SMS_CONSENT_UNAVAILABLE",
+      reason: "Sending is paused because SMS consent could not be verified.",
+    });
+  }
 
   if (audience === "INTERNAL_ORG") {
     return allow({

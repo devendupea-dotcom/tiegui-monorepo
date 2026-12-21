@@ -1,3 +1,15 @@
+import { normalizeManualLeadPhone } from "./phone";
+
+// null means intentionally missing. An invalid value must never silently
+// become a new customer without a phone, or match another customer's digits.
+export function parseFieldNotesPhone(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  if (!text) return null;
+  return normalizeManualLeadPhone(text) ?? undefined;
+}
+
 export type FieldNoteMeasurement = {
   label: string;
   value: string;
@@ -222,14 +234,14 @@ export function buildFieldNotesLeadSummary(data: ParsedFieldNotes): string {
 
 export function buildFieldNotesEstimateDraft(input: {
   data: ParsedFieldNotes;
-  phoneE164: string;
+  phoneE164: string | null;
 }): string {
   const { data, phoneE164 } = input;
   const lines = [
     `Estimate Draft - ${data.customer_name || "Field Notes Scan"}`,
     "",
     `Customer: ${data.customer_name || "-"}`,
-    `Phone: ${phoneE164}`,
+    ...(phoneE164 ? [`Phone: ${phoneE164}`] : []),
     `Project Type: ${data.project_type || "-"}`,
     `Site Address: ${data.site_address || "-"}`,
     `Quoted Amount: ${data.quote_amount || "-"}`,

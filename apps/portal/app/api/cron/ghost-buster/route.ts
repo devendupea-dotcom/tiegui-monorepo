@@ -1,3 +1,4 @@
+import { normalizeE164 } from "@/lib/phone";
 import { NextResponse } from "next/server";
 import type { LeadStatus } from "@prisma/client";
 import { ensureTimeZone, getLocalMinutesInDay } from "@/lib/calendar/dates";
@@ -187,6 +188,7 @@ async function handleGhostBusterCron(req: Request) {
       const leads = await prisma.lead.findMany({
         where: {
           orgId: org.id,
+          phoneE164: { not: null },
           status: { in: CONTACTED_BUCKET_STATUSES },
           lastInboundAt: { not: null, lte: staleBefore },
           lastOutboundAt: { not: null, lte: staleBefore },
@@ -238,9 +240,14 @@ async function handleGhostBusterCron(req: Request) {
       totalProcessed += leads.length;
 
       for (const lead of leads) {
+        const recipient = normalizeE164(lead.phoneE164);
+        if (!recipient) {
+          skippedNoNumber += 1;
+          continue;
+        }
         const smsBlock = await getSmsSendBlockState({
           orgId: org.id,
-          phoneE164: lead.phoneE164,
+          phoneE164: recipient,
           legacyLeadStatus: lead.status,
         });
         if (smsBlock.blocked) {
@@ -282,7 +289,7 @@ async function handleGhostBusterCron(req: Request) {
         const providerResult = await sendOutboundSms({
           orgId: org.id,
           fromNumberE164: senderNumber,
-          toNumberE164: lead.phoneE164,
+          toNumberE164: recipient,
           body: nudgeBody,
           leadId: lead.id,
         });
@@ -306,7 +313,7 @@ async function handleGhostBusterCron(req: Request) {
               errorMessage: providerResult.notice || "Ghost buster nudge failed to send.",
               metricsJson: {
                 leadId: lead.id,
-                toNumberE164: lead.phoneE164,
+                toNumberE164: recipient,
               },
             },
           });
@@ -321,7 +328,7 @@ async function handleGhostBusterCron(req: Request) {
               direction: "OUTBOUND",
               type: "SYSTEM_NUDGE",
               fromNumberE164: providerResult.resolvedFromNumberE164 || senderNumber,
-              toNumberE164: lead.phoneE164,
+              toNumberE164: recipient,
               body: nudgeBody,
               provider: "TWILIO",
               providerMessageSid: providerResult.providerMessageSid,

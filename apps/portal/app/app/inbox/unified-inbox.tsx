@@ -36,7 +36,7 @@ type ConversationRow = {
   leadId: string;
   isDemo?: boolean;
   contactName: string;
-  phoneE164: string;
+  phoneE164: string | null;
   status: string;
   priority: string;
   sourceType: string;
@@ -77,7 +77,7 @@ type OutboundMessageRow = {
   id: string;
   leadId: string;
   contactName: string;
-  phoneE164: string;
+  phoneE164: string | null;
   toNumberE164: string;
   body: string;
   bodyPreview: string;
@@ -645,7 +645,7 @@ export default function UnifiedInbox({
   const [loadedThread, setLoadedThread] = useState<{ key: string; lead: InboxLeadContext | null; events: TimelineEvent[] } | null>(null);
   const leadContext = loadedThread?.key === threadKey ? loadedThread.lead : null;
   const isDemoThread = leadContext?.isDemo === true || conversations.some(row => row.leadId === selectedLeadId && row.isDemo);
-  const canSendInThread = Boolean(leadContext && (!practice || isPracticeNumber(leadContext.phoneE164)) && !isDemoThread && canManage && canComposeMessages);
+  const canSendInThread = Boolean(leadContext?.phoneE164 && (!practice || isPracticeNumber(leadContext.phoneE164)) && !isDemoThread && canManage && canComposeMessages);
   const demoLabel = es ? "Ejemplo" : "Demo";
   const serverEvents = loadedThread?.key === threadKey ? loadedThread.events : emptyTimeline;
   function setLeadContext(lead: InboxLeadContext | null) {
@@ -1360,10 +1360,10 @@ export default function UnifiedInbox({
     if (!isNarrow || row.isDemo || ["DNC", "NOT_INTERESTED"].includes(row.status) ||
         shouldRouteLeadToSpamReview({ potentialSpam: row.potentialSpam, failedOutboundCount: row.failedOutboundCount })) return undefined;
 
-    if (row.followUp?.status === "needs_callback" && /^\+[1-9]\d{6,14}$/.test(row.phoneE164)) {
+    if (row.phoneE164 && row.followUp?.status === "needs_callback" && /^\+[1-9]\d{6,14}$/.test(row.phoneE164)) {
       return { label: es ? "Llamar" : "Call", href: `tel:${row.phoneE164}` };
     }
-    if (row.followUp?.status === "waiting_reply" && canManage && canComposeMessages && !smsDisabledForWorkspace) {
+    if (row.phoneE164 && row.followUp?.status === "waiting_reply" && canManage && canComposeMessages && !smsDisabledForWorkspace) {
       return { label: es ? "Responder" : "Reply", onClick: () => handleSelectLead(row.leadId, true) };
     }
     return undefined;
@@ -1412,7 +1412,7 @@ export default function UnifiedInbox({
               contactName:
                 nextLead.contactName?.trim() ||
                 nextLead.businessName?.trim() ||
-                nextLead.phoneE164,
+                nextLead.phoneE164 || (es ? "Cliente" : "Lead"),
               phoneE164: nextLead.phoneE164,
               status: nextLead.status,
               priority: nextLead.priority,
@@ -1914,7 +1914,9 @@ export default function UnifiedInbox({
                 {isDemoThread || !canSendInThread ? (
                   <p className="inbox-compose-notice" role="status">{isDemoThread
                     ? (es ? "Solo un ejemplo. No se envían mensajes." : "Demo only. No real texts were sent.")
-                    : leadContext ? composerNotice || copy.readOnlyBody : (es ? "Abre una conversación." : "Open a conversation.")}</p>
+                    : leadContext && !leadContext.phoneE164
+                      ? (es ? "Agrega un número en los detalles para enviar mensajes." : "Add a phone number in Details to send texts.")
+                      : leadContext ? composerNotice || copy.readOnlyBody : (es ? "Abre una conversación." : "Open a conversation.")}</p>
                 ) : <>
                 <div className="template-pills">
                   <button

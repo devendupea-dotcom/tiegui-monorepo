@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+import { recordWorkspaceNotification } from "./notification-store";
 import { after } from "next/server";
 import type { WebPushPayload } from "./web-push-display";
 import { validPushWorkspace } from "./push-policy";
@@ -9,20 +11,12 @@ export type WorkspaceAlert = {
   actorUserId?: string | null;
 };
 
-// Await persistence after the business transaction commits. An interrupted
-// after() callback only delays delivery until the next scheduled sweep.
-export async function scheduleWorkspacePush(input: WorkspaceAlert) {
+// This is part of the source transaction. Only delivery is best-effort here:
+// the callback uses a separate connection and can only see committed jobs.
+// The scheduled sweep recovers an interrupted callback. Rollbacks leave no job.
+export async function scheduleWorkspacePush(input: WorkspaceAlert, tx: Prisma.TransactionClient) {
   if (!validPushWorkspace(input.orgId) || !input.eventId) return;
-  let id: string | null;
-  try {
-    const { recordWorkspaceNotification } = await import("./notification-store");
-    id = await recordWorkspaceNotification(input);
-  } catch {
-    // A notification outage must not cause the caller to resubmit a booking,
-    // an inbound text, or another already committed operation.
-    console.warn("Workspace notification could not be recorded.", input.kind);
-    return;
-  }
+  const id = await recordWorkspaceNotification(input, tx);
   if (!id) return;
   try {
     after(async () => {

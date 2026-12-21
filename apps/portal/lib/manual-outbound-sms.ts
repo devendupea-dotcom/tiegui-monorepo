@@ -27,7 +27,7 @@ import { resolveMessageLocale } from "@/lib/message-language";
 type ManualLeadContext = {
   id: string;
   orgId: string;
-  phoneE164: string;
+  phoneE164: string | null;
   customerId: string | null;
   conversationState: {
     id: string;

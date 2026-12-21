@@ -1,3 +1,4 @@
+import { healthIncident } from "@/lib/system-health-events";
 import { Prisma, type LeadSourceChannel } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { getClientIpFromHeaders } from "@/lib/auth-rate-limit";
@@ -479,6 +480,14 @@ async function createLeadForSubmission(input: {
         data: { lastUsedAt: new Date() },
       });
 
+      if (!repeat && !hasLeadSeedSignal({
+        contactName: input.payload.name,
+        businessType: input.payload.reason,
+        notes: input.payload.message,
+      })) {
+        await scheduleWorkspacePush({ orgId: input.source.orgId, kind: "lead", eventId: lead.id }, tx);
+      }
+
       return {
         status: repeat ? 200 : 201,
         matchedExistingLead: Boolean(repeat),
@@ -538,6 +547,7 @@ async function createLeadForSubmission(input: {
 }
 
 export async function POST(req: Request) {
+  let submission: string | undefined;
   try {
     const ipRateLimit = await enforceRateLimit({
       identifier: getClientIpFromHeaders(req),
@@ -600,6 +610,7 @@ export async function POST(req: Request) {
       return jsonError(payload.error, payload.status);
     }
 
+    submission = JSON.stringify([source.id, authHeaders.value.idempotencyKey]);
     const result = await createLeadForSubmission({
       source,
       idempotencyKey: authHeaders.value.idempotencyKey,
@@ -608,15 +619,7 @@ export async function POST(req: Request) {
       publicBaseUrl: getPublicBaseUrl(req),
     });
 
-    // Both receipt replays and matched submissions return 200.
-    if (result.status === 201 && !hasLeadSeedSignal({
-      contactName: payload.value.name,
-      businessType: payload.value.reason,
-      notes: payload.value.message,
-    })) {
-      await scheduleWorkspacePush({ orgId: source.orgId, kind: "lead", eventId: result.leadId });
-    }
-
+    await healthIncident("WEBSITE_INTAKE", submission, false);
     return NextResponse.json(
       {
         ok: true,
@@ -631,6 +634,9 @@ export async function POST(req: Request) {
       { status: result.status },
     );
   } catch (error) {
+    if (submission && (!(error instanceof WebsiteLeadRouteError) || error.status >= 500)) {
+      await healthIncident("WEBSITE_INTAKE", submission, true);
+    }
     if (error instanceof WebsiteLeadRouteError) {
       return jsonError(error.message, error.status);
     }

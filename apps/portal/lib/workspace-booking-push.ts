@@ -1,4 +1,4 @@
-import type { CalendarEventStatus, EventType } from "@prisma/client";
+import type { CalendarEventStatus, EventType, Prisma } from "@prisma/client";
 import { isActiveBookingEvent } from "@/lib/booking-read-model";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
 
@@ -12,7 +12,7 @@ type Booking = {
   updatedAt?: Date;
 };
 
-// Call only after the booking transaction commits. Calendar edits also cover
+// Capture the alert in the booking transaction. Calendar edits also cover
 // notes, assignments and progress changes, none of which are reschedules.
 export async function scheduleBookingPush(input: {
   orgId: string;
@@ -20,7 +20,7 @@ export async function scheduleBookingPush(input: {
   event: Booking;
   previous?: Booking;
   holdId?: string;
-}) {
+}, tx: Prisma.TransactionClient) {
   const { event, previous } = input;
   if (event.provider && event.provider !== "LOCAL") return;
   if (!isActiveBookingEvent(event)) return;
@@ -36,5 +36,5 @@ export async function scheduleBookingPush(input: {
     ? `hold:${input.holdId}:event:${event.id}`
     : ["event", event.id, moved ? "moved" : "scheduled", event.startAt.getTime(), event.endAt?.getTime(),
       ...(moved && event.updatedAt ? [event.updatedAt.getTime()] : [])].join(":");
-  await scheduleWorkspacePush({ orgId: input.orgId, kind: "booking", eventId, actorUserId: input.actorUserId });
+  await scheduleWorkspacePush({ orgId: input.orgId, kind: "booking", eventId, actorUserId: input.actorUserId }, tx);
 }

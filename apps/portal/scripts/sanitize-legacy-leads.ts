@@ -28,7 +28,7 @@ type CandidateLead = {
   orgId: string;
   contactName: string | null;
   businessName: string | null;
-  phoneE164: string;
+  phoneE164: string | null;
   city: string | null;
   businessType: string | null;
   intakeLocationText: string | null;
@@ -48,7 +48,7 @@ function baseWhere() {
 }
 
 function displayLeadLabel(lead: CandidateLead): string {
-  return lead.contactName || lead.businessName || lead.phoneE164;
+  return lead.contactName || lead.businessName || lead.phoneE164 || "Lead";
 }
 
 async function main() {

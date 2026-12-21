@@ -14,9 +14,9 @@ function normalizeLookupQuery(value: string): string {
 function formatLeadLookupLabel(input: {
   contactName: string | null;
   businessName: string | null;
-  phoneE164: string;
+  phoneE164: string | null;
 }): string {
-  return input.contactName || input.businessName || input.phoneE164;
+  return input.contactName || input.businessName || input.phoneE164 || "Lead";
 }
 
 function formatLeadLookupAddress(input: {

@@ -16,7 +16,7 @@ import {
 import { getRequestI18nContext } from "@/lib/i18n";
 import ClientPortalNav from "./client-portal-nav";
 import LocaleToggle from "./locale-toggle";
-import LogoutButton from "./logout-button";
+import WorkspaceAccount from "./workspace-account";
 import QuickAddLeadButton from "./quick-add-lead-button";
 import WorkspaceTitle from "./workspace-title";
 import MobilePortalMenu from "./mobile-portal-menu";
@@ -26,7 +26,6 @@ import { initialNotificationCount } from "@/lib/notification-center";
 import OfflineSyncBootstrap from "../offline-sync-bootstrap";
 import MobileModeFlag from "./mobile-mode-flag";
 import WorkspaceToolSearch from "./workspace-tool-search";
-import WorkspaceLink from "./_components/workspace-link";
 import PortalActionFeedback from "../_components/portal-action-feedback";
 import WorkspaceScrollFade from "../_components/workspace-scroll-fade";
 
@@ -135,9 +134,6 @@ export default async function ClientPortalLayout({
   const brandDescription = internalUser
     ? t("portalLayout.internalBrandDescription")
     : t("portalLayout.brandDescription");
-  const workspaceSettingsLabel = internalUser
-    ? t("portalLayout.internalWorkspaceSettings")
-    : t("portalLayout.workspaceSettings");
   const workspaceLabel = locale.startsWith("es")
     ? "Tu espacio"
     : "Your workspace";
@@ -189,36 +185,13 @@ export default async function ClientPortalLayout({
             endeavorOrgId={endeavorOrgId}
           />
 
-          <section className="portal-profile">
-            <p className="portal-profile-label">
-              {t("portalLayout.signedInAs")}
-            </p>
-            <p className="portal-profile-name">{displayName}</p>
-            <p className="portal-profile-email" title={user.email || undefined}>{user.email || ""}</p>
-          </section>
-
-          {internalUser ? (
-            <section className="portal-profile">
-              <p className="portal-profile-label">
-                {t("portalLayout.internalPreview")}
-              </p>
-              <Link className="portal-side-link" href="/hq" prefetch={false}>
-                {t("portalLayout.openHq")}
-              </Link>
-            </section>
-          ) : null}
-
-          <section className="portal-profile">
-            <WorkspaceLink
-              className="portal-side-link"
-              href="/app/settings"
-              defaultOrgId={defaultOrgId}
-              prefetch={false}
-            >
-              {workspaceSettingsLabel}
-            </WorkspaceLink>
-            <LogoutButton label={locale === "es" ? "Cerrar sesión" : "Log Out"} returnTo={endeavorBrand ? "/login?workspace=endeavor" : undefined} />
-          </section>
+          <WorkspaceAccount
+            name={displayName}
+            email={user.email}
+            internal={internalUser}
+            defaultOrgId={defaultOrgId}
+            endeavor={Boolean(endeavorBrand)}
+          />
         </aside>
 
         <section className="portal-content">

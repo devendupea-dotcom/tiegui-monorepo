@@ -17,9 +17,12 @@ test("only Endeavor sees the demo view and seeded identities are never guessed f
 test("demo and real queries are disjoint and the real query retains null source leads", () => {
   assert.deepEqual(endeavorInboxDemoWhere("another-tenant", true, ei), { id: { in: [] } });
   assert.deepEqual(endeavorInboxDemoWhere("another-tenant", false, ei), {});
-  assert.deepEqual(endeavorInboxDemoWhere(ei, false, ei).OR[0], { sourceDetail: null });
-  assert.deepEqual(endeavorInboxDemoWhere(ei, true, ei).OR[0].phoneE164.in, endeavorInboxDemoWhere(ei, false, ei).phoneE164.notIn);
-  assert.deepEqual(endeavorInboxDemoWhere(ei, true, ei).OR[1].sourceDetail.in, endeavorInboxDemoWhere(ei, false, ei).OR[1].sourceDetail.notIn);
+  const [phone, source] = endeavorInboxDemoWhere(ei, false, ei).AND;
+  assert.deepEqual(phone.OR[0], { phoneE164: null });
+  assert.deepEqual(source.OR[0], { sourceDetail: null });
+  assert.equal(isEndeavorInboxDemo(ei, { phoneE164: null, sourceDetail: null }, ei), false);
+  assert.deepEqual(endeavorInboxDemoWhere(ei, true, ei).OR[0].phoneE164.in, phone.OR[1].phoneE164.notIn);
+  assert.deepEqual(endeavorInboxDemoWhere(ei, true, ei).OR[1].sourceDetail.in, source.OR[1].sourceDetail.notIn);
 });
 test("the Inbox scopes samples before paging and never gives a sample thread real-send controls", () => {
   const read = p => readFileSync(new URL("../" + p, import.meta.url), "utf8");

@@ -1,3 +1,4 @@
+import { normalizeE164 } from "@/lib/phone";
 import { addMinutes } from "date-fns";
 import { Prisma, type ConversationStage, type MessageStatus } from "@prisma/client";
 import { recordOutboundSmsCommunicationEvent } from "@/lib/communication-events";
@@ -126,8 +127,8 @@ export async function getConversationOrgConfig(orgId: string): Promise<Conversat
 }
 
 export async function getConversationLead(leadId: string): Promise<ConversationLead | null> {
-  return prisma.lead.findUnique({
-    where: { id: leadId },
+  const lead = await prisma.lead.findUnique({
+    where: { id: leadId, deletedAt: null },
     select: {
       id: true,
       orgId: true,
@@ -141,6 +142,8 @@ export async function getConversationLead(leadId: string): Promise<ConversationL
       nextFollowUpAt: true,
     },
   });
+  const phoneE164 = normalizeE164(lead?.phoneE164);
+  return lead && phoneE164 ? { ...lead, phoneE164 } : null;
 }
 
 export async function getOrCreateConversationState(lead: ConversationLead) {

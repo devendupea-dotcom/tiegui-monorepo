@@ -26,7 +26,7 @@ export type LeadSmsDebugLeadInput = {
   orgName: string;
   contactName: string | null;
   businessName: string | null;
-  phoneE164: string;
+  phoneE164: string | null;
   status: string;
   lastInboundAt: Date | null;
   lastOutboundAt: Date | null;

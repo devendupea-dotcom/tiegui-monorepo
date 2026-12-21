@@ -1,3 +1,4 @@
+import { normalizeE164 } from "@/lib/phone";
 import type { LeadPreferredLanguage, Prisma } from "@prisma/client";
 import { findBlockedCallerByPhone } from "@/lib/blocked-callers";
 
@@ -23,20 +24,22 @@ export async function ensureLeadAndContactForInboundPhone(
     allowCreateLead?: boolean;
   },
 ) {
-  if (!input.phoneE164) {
+  const phoneE164 = normalizeE164(input.phoneE164);
+  if (!phoneE164) {
     return {
       leadId: null,
       contactId: null,
     };
   }
 
-  await lockInboundLeadPhone(tx, input.orgId, input.phoneE164);
+  await lockInboundLeadPhone(tx, input.orgId, phoneE164);
 
   const lead =
     (input.existingLeadId
       ? await tx.lead.findFirst({
           where: {
             id: input.existingLeadId,
+            phoneE164,
             orgId: input.orgId,
           },
           select: {
@@ -52,7 +55,7 @@ export async function ensureLeadAndContactForInboundPhone(
     (await tx.lead.findFirst({
       where: {
         orgId: input.orgId,
-        phoneE164: input.phoneE164,
+        phoneE164,
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
@@ -67,7 +70,7 @@ export async function ensureLeadAndContactForInboundPhone(
 
   const blockedCaller = await findBlockedCallerByPhone({
     orgId: input.orgId,
-    phone: input.phoneE164,
+    phone: phoneE164,
     tx,
   });
 
@@ -83,7 +86,7 @@ export async function ensureLeadAndContactForInboundPhone(
       (await tx.customer.findFirst({
         where: {
           orgId: input.orgId,
-          phoneE164: input.phoneE164,
+          phoneE164,
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
@@ -96,8 +99,8 @@ export async function ensureLeadAndContactForInboundPhone(
           name:
             input.contactName ||
             input.businessName ||
-            defaultContactNameForPhone(input.phoneE164),
-          phoneE164: input.phoneE164,
+            defaultContactNameForPhone(phoneE164),
+          phoneE164,
         },
         select: {
           id: true,
@@ -110,7 +113,7 @@ export async function ensureLeadAndContactForInboundPhone(
         customerId: customer.id,
         contactName: input.contactName || null,
         businessName: input.businessName || null,
-        phoneE164: input.phoneE164,
+        phoneE164,
         preferredLanguage: input.preferredLanguage,
         status: "NEW",
         leadSource: input.leadSource,
@@ -145,7 +148,7 @@ export async function ensureLeadAndContactForInboundPhone(
     (await tx.customer.findFirst({
       where: {
         orgId: input.orgId,
-        phoneE164: input.phoneE164,
+        phoneE164,
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
@@ -160,8 +163,8 @@ export async function ensureLeadAndContactForInboundPhone(
           lead.contactName ||
           input.businessName ||
           lead.businessName ||
-          defaultContactNameForPhone(input.phoneE164),
-        phoneE164: input.phoneE164,
+          defaultContactNameForPhone(phoneE164),
+        phoneE164,
       },
       select: {
         id: true,

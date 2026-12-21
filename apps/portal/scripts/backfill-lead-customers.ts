@@ -30,7 +30,7 @@ type CandidateLead = {
   id: string;
   orgId: string;
   customerId: string | null;
-  phoneE164: string;
+  phoneE164: string | null;
   contactName: string | null;
   businessName: string | null;
   createdByUserId: string | null;
@@ -40,7 +40,7 @@ type CandidateLead = {
 type CustomerRow = {
   id: string;
   orgId: string;
-  phoneE164: string;
+  phoneE164: string | null;
   name: string;
   createdAt: Date;
 };
@@ -95,6 +95,7 @@ async function main() {
     where: {
       ...(ORG_ID ? { orgId: ORG_ID } : {}),
       customerId: null,
+      phoneE164: { not: null },
       communicationEvents: {
         some: {
           contactId: null,
@@ -116,7 +117,7 @@ async function main() {
   });
 
   const candidateLeadIds = candidateLeads.map((lead) => lead.id);
-  const phoneKeys = [...new Set(candidateLeads.map((lead) => buildPhoneKey(lead.orgId, lead.phoneE164)))];
+  const phoneKeys = [...new Set(candidateLeads.flatMap((lead) => lead.phoneE164 ? [buildPhoneKey(lead.orgId, lead.phoneE164)] : []))];
   const phoneFilters = phoneKeys.map(parsePhoneKey);
 
   const [relatedLeads, exactPhoneCustomers, blockedCallers] = await Promise.all([
@@ -187,16 +188,19 @@ async function main() {
 
   const candidateLeadsByKey = new Map<string, CandidateLead[]>();
   for (const lead of candidateLeads) {
+    if (!lead.phoneE164) continue;
     pushMapValue(candidateLeadsByKey, buildPhoneKey(lead.orgId, lead.phoneE164), lead);
   }
 
   const relatedLeadsByKey = new Map<string, CandidateLead[]>();
   for (const lead of relatedLeads) {
+    if (!lead.phoneE164) continue;
     pushMapValue(relatedLeadsByKey, buildPhoneKey(lead.orgId, lead.phoneE164), lead);
   }
 
   const exactCustomersByKey = new Map<string, CustomerRow[]>();
   for (const customer of exactPhoneCustomers) {
+    if (!customer.phoneE164) continue;
     pushMapValue(exactCustomersByKey, buildPhoneKey(customer.orgId, customer.phoneE164), customer);
   }
 

@@ -4,7 +4,7 @@ import { deriveLeadBookingProjection } from "@/lib/booking-read-model";
 import { sanitizeLeadBusinessTypeLabel } from "@/lib/lead-display";
 import { prisma } from "@/lib/prisma";
 import { normalizeLeadCity } from "@/lib/lead-location";
-import { normalizeE164 } from "@/lib/phone";
+import { normalizeManualLeadPhone } from "@/lib/phone";
 import { resolveWorkspaceUserIds } from "@/lib/workspace-users";
 import {
   AppApiError,
@@ -83,6 +83,8 @@ export async function PATCH(req: Request, props: RouteContext) {
       select: {
         id: true,
         orgId: true,
+        phoneE164: true,
+        customerId: true,
       },
     });
 
@@ -111,7 +113,7 @@ export async function PATCH(req: Request, props: RouteContext) {
     }
 
     if (payload.phone !== undefined) {
-      const nextPhone = payload.phone ? normalizeE164(payload.phone) : null;
+      const nextPhone = typeof payload.phone === "string" ? normalizeManualLeadPhone(payload.phone) : null;
       if (!nextPhone) {
         throw new AppApiError("Phone must be a valid E.164 number.", 400);
       }
@@ -256,55 +258,87 @@ export async function PATCH(req: Request, props: RouteContext) {
       throw new AppApiError("No valid fields to update.", 400);
     }
 
-    const updated = await prisma.lead.update({
-      where: { id: lead.id },
-      data: updateData,
-      select: {
-        id: true,
-        orgId: true,
-        customerId: true,
-        assignedToUserId: true,
-        contactName: true,
-        businessName: true,
-        phoneE164: true,
-        city: true,
-        businessType: true,
-        status: true,
-        priority: true,
-        notes: true,
-        estimatedRevenueCents: true,
-        sourceType: true,
-        sourceDetail: true,
-        attributionLocked: true,
-        commissionEligible: true,
-        nextFollowUpAt: true,
-        updatedAt: true,
-        events: {
-          where: {
-            type: {
-              in: ["JOB", "ESTIMATE"],
+    const addingPhone = typeof updateData.phoneE164 === "string" && lead.phoneE164 === null;
+    const requireEmpty = req.headers.get("X-TieGui-Add-Phone") === "1";
+    if (requireEmpty && !addingPhone) {
+      throw new AppApiError("A phone number was already added. Refresh this lead.", 409);
+    }
+    const updated = await prisma.$transaction(async tx => {
+      if (addingPhone) {
+        const claimed = await tx.lead.updateMany({
+          where: { id: lead.id, orgId: lead.orgId, deletedAt: null, phoneE164: null },
+          data: { phoneE164: String(updateData.phoneE164) },
+        });
+        if (!claimed.count) throw new AppApiError("This lead changed. Refresh and try again.", 409);
+      }
+      const saved = await tx.lead.update({
+        where: { id: lead.id, orgId: lead.orgId },
+        data: updateData,
+        select: {
+          id: true,
+          orgId: true,
+          customerId: true,
+          assignedToUserId: true,
+          contactName: true,
+          businessName: true,
+          phoneE164: true,
+          city: true,
+          businessType: true,
+          status: true,
+          priority: true,
+          notes: true,
+          estimatedRevenueCents: true,
+          sourceType: true,
+          sourceDetail: true,
+          attributionLocked: true,
+          commissionEligible: true,
+          nextFollowUpAt: true,
+          updatedAt: true,
+          events: {
+            where: {
+              type: {
+                in: ["JOB", "ESTIMATE"],
+              },
             },
+            select: {
+              id: true,
+              jobId: true,
+              type: true,
+              status: true,
+              startAt: true,
+              endAt: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+            take: 12,
           },
-          select: {
-            id: true,
-            jobId: true,
-            type: true,
-            status: true,
-            startAt: true,
-            endAt: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-          take: 12,
         },
-      },
+      });
+      if (addingPhone && saved.phoneE164) {
+        // Only fill missing contact details on this lead's own records.
+        // Never merge by number, overwrite a different number, or change consent.
+        if (saved.customerId && saved.customerId === lead.customerId) {
+          await tx.customer.updateMany({
+            where: {
+              id: saved.customerId, orgId: lead.orgId, phoneE164: null,
+              leads: { none: { id: { not: lead.id } } },
+            },
+            data: { phoneE164: saved.phoneE164 },
+          });
+        }
+        await tx.job.updateMany({
+          where: { orgId: lead.orgId, leadId: lead.id, phone: null },
+          data: { phone: saved.phoneE164 },
+        });
+      }
+      return saved;
     });
 
+    const { events, ...leadResponse } = updated;
     const bookingProjection = deriveLeadBookingProjection({
       leadStatus: updated.status,
-      events: updated.events,
+      events,
     });
-    const { events: _events, ...leadResponse } = updated;
 
     return NextResponse.json({
       ok: true,

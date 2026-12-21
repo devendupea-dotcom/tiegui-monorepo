@@ -183,3 +183,55 @@
   gap: 8px;
 }
 .homeQueues .action { min-width: 0; }
+
+.toolBar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+}
+.toolBar .tools { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
+.toolBar .tools summary { margin-inline-start: calc(50% + 3px); }
+.toolBar .tools summary, .healthLink {
+  min-height: 44px;
+  padding: 10px;
+  font-size: .91rem;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.healthLink {
+  grid-area: 1 / 1;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  color: inherit;
+  border: 1px solid var(--daily-rule);
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: 600;
+}
+.healthLink svg { flex: none; color: var(--daily-accent); }
+.healthAnnouncement { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.healthCount {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
+  font-size: .78rem;
+  background: #992e36;
+  color: white;
+}
+@media (max-width: 430px) {
+  .toolBar .tools summary, .healthLink { padding-inline: 5px; font-size: .84rem; }
+  .healthLink { gap: 4px; }
+  .healthLong { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .healthLink:has(.healthCount) svg { display: none; }
+}
+@media (max-width: 360px) {
+  .healthLink:has(.healthCount) .healthPrefix { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .healthLink:has(.healthCount) > span:first-of-type { text-transform: capitalize; }
+}

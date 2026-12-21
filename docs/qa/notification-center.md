@@ -9,9 +9,10 @@ History starts when the release begins recording events. The newest 20 appear fi
 ## Release order
 
 1. Review the target migration history. The [notification migration](../../apps/portal/prisma/migrations/202612210001_notification_center/migration.sql) adds three tables with their indexes and foreign keys. Apply and record this migration before switching traffic. It requires no backfill. If other migrations are pending, keep them separate from this release. In particular, this feature works without the Endeavor team conversation tables.
-2. Leave `ENDEAVOR_TEAM_CONVERSATION_ENABLED` unset or off. Preserve the current Web Push keys, subscription store and cron secret. Changing push keys retires existing device opt-ins. History works independently of Web Push.
-3. Build with the updated Prisma client. Check the portal health report for `WorkspaceNotification`, `NotificationRecipient` and `NotificationDispatch`. Confirm the existing five-minute intake trigger is scheduled. It also sweeps pending notifications and removes expired history in batches.
-4. Check a synthetic workspace and a dedicated test device after release. Use the device settings test only for delivery to that device. Neither test button publishes a workspace alert.
+2. Apply the [recovery migration](../../apps/portal/prisma/migrations/202612210002_recovery_health/migration.sql) before enabling the recovery build. It adds failure timestamps, reason codes and operator retry tracking to the dispatch queue. Verify the generated client and schema agree. Do not replay events from before the rollout.
+3. Leave `ENDEAVOR_TEAM_CONVERSATION_ENABLED` unset or off. Preserve the current Web Push keys, subscription store and cron secret. Changing push keys retires existing device opt-ins. History works independently of Web Push.
+4. Build with the updated Prisma client. Check the portal health report for `WorkspaceNotification`, `NotificationRecipient` and `NotificationDispatch`. Confirm the existing five-minute intake trigger is scheduled. It also sweeps pending notifications and removes expired history in batches.
+5. Check a synthetic workspace and a dedicated test device after release. Use the device settings test only for delivery to that device. Neither test button publishes a workspace alert.
 
 ## Isolated verification
 
@@ -23,8 +24,11 @@ Use the [local device setup](workspace-device-gate.md) with disposable accounts,
 - Revoke a membership and check the list, direct link, pagination and read requests. Verify another user cannot mark someone else's notifications read. Confirm Endeavor team conversations remain absent.
 - Have one fake provider return success and another return 429. Only the failed device should retry. Revoke the subscription or mark the alert read before the retry and verify no further send occurs. Use only the isolated database to advance due times and verify cleanup.
 
+- In a disposable database only, force each notification insert to fail in turn. Verify the source mutation, receipt, audience and dispatch roll back together. Retry with the same idempotency key and confirm exactly one saved record, one alert and one dispatch. Interrupt delivery after commit, then verify overlapping sweeps recover the job once.
+- Simulate a known temporary rejection three times. During backoff the dashboard must not offer another attempt. After backoff, use two operator sessions at once and verify only one can requeue the job. Repeat after reading the item, changing access and expiry. Never offer manual retry after permanent rejection, unknown provider acceptance or an abandoned final lease.
+
 ## Delivery and rollback
 
-The initial send runs after the response. Pending work survives an interrupted callback. The protected `/api/cron/notifications` endpoint can process due work independently of intake. Calling it can send real alerts, so use a disposable environment for tests. Temporary failures use backoff and expire 15 minutes after the event. Provider acceptance cannot establish that someone saw a notification.
+A lead, message or booking and its alert, recipient list and optional device dispatch commit in the same database transaction. No provider call runs inside that transaction. The initial send runs after the response. Pending work survives an interrupted callback. The protected `/api/cron/notifications` endpoint can process due work independently of intake. Calling it can send real alerts, so use a disposable environment for tests. Each dispatch has up to three automatic attempts with backoff. An HQ operator may request one more attempt after known temporary failures. All attempts share a 15-minute window from the original event. Failure records expire with their parent alert at 90 days. Provider acceptance cannot establish that someone saw a notification.
 
-If the application must be rolled back, retain the additive tables. The previous release does not use them. Before resuming delivery, confirm expired jobs are discarded and read items are skipped.
+Retain the additive tables and columns during rollback. Older workers ignore failure markers and could replay rejected jobs. Before switching to an older worker, defer failed rows past their original 15-minute delivery window or deploy a compatible worker that skips them. Confirm read items are skipped and expired jobs are never sent.

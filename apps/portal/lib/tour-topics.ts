@@ -81,7 +81,7 @@ export function tourTopics(workspace: TodayWorkspace, hq: boolean, es: boolean):
       t("Open " + leads + " to check who needs a follow-up.", "Abre " + leads + " para ver a quién dar seguimiento."),
       ids.has("addLead")
         ? item("addLead", t("Add lead", "Agregar lead"),
-          t("Save a contact and what they need so you can follow up.", "Guarda los datos del contacto y lo que necesita."))
+          t("Start with a name. Phone and email are optional.", "Empieza con un nombre. El teléfono y el correo son opcionales."))
         : ids.has("jobs") && item("jobs", leads,
           t("Open a record to review its status and notes.", "Abre una ficha para consultar el estado y las notas.")),
       ids.has("inbox") && item("inbox", t("Inbox", "Mensajes"),

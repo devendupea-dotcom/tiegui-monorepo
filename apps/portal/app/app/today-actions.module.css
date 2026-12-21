@@ -53,9 +53,9 @@
   min-width: 0;
   min-height: 70px;
   margin: 0;
-  --wash: 17%;
-  --halo: 28%;
-  --rim: 50%;
+  --wash: 8%;
+  --halo: 12%;
+  --rim: 26%;
   background: var(--paper);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -72,9 +72,9 @@
 }
 @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
   .grid .tile, .tools a {
-    background-color: color-mix(in srgb, var(--paper) 75%, transparent);
-    -webkit-backdrop-filter: saturate(130%) blur(8px);
-    backdrop-filter: saturate(130%) blur(8px);
+    background-color: color-mix(in srgb, var(--paper) 92%, transparent);
+    -webkit-backdrop-filter: saturate(108%) blur(5px);
+    backdrop-filter: saturate(108%) blur(5px);
   }
 }
 .actions svg {
@@ -90,8 +90,8 @@
 }
 .company svg { width: 16px; height: 16px; }
 .grid .tile[data-quick-action="all"] {
-  --wash: 32%;
-  --rim: 65%;
+  --wash: 14%;
+  --rim: 35%;
   color: var(--accent);
 }
 .grid .tile[aria-expanded="true"] {
@@ -110,9 +110,9 @@
   justify-content: flex-start;
   padding: 7px 10px;
   gap: 10px;
-  --wash: 8%;
-  --halo: 12%;
-  --rim: 22%;
+  --wash: 4%;
+  --halo: 5%;
+  --rim: 13%;
   border-radius: 11px;
   text-align: start;
 }
@@ -167,8 +167,8 @@
 @media (hover: hover) {
   .actions :is(.company,.picker button,.picker a):hover { background: var(--tint); }
   .actions :is(.tile,.tools a):hover {
-    --halo: 55%;
-    --rim: 85%;
+    --halo: 23%;
+    --rim: 48%;
     transform: translateY(-1px);
   }
 }

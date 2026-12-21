@@ -1,5 +1,5 @@
 import { addMinutes } from "date-fns";
-import type { EventType } from "@prisma/client";
+import type { EventType, Prisma } from "@prisma/client";
 import { activeBookingEventStatuses } from "@/lib/booking-read-model";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import {
@@ -278,12 +278,43 @@ async function sendOwnerNotification(
   return "sent" as const;
 }
 
-export async function maybeSendOrgDispatchNotifications(input: {
+type DispatchNotificationSource = {
   orgId: string;
   jobId: string;
   actorUserId: string | null;
   events: DispatchPersistedJobEvent[];
-}) {
+};
+
+// Read the schedule from the writer's snapshot. No customer lookup, provider
+// configuration or outbound send belongs in the job transaction.
+export async function scheduleOrgDispatchPush(tx: Prisma.TransactionClient, input: DispatchNotificationSource) {
+  if (!input.events.length) return;
+  const job = await tx.job.findFirst({
+    where: { id: input.jobId, orgId: input.orgId },
+    select: {
+      dispatchStatus: true,
+      calendarEvents: dispatchCustomerNotificationJobSelect.calendarEvents,
+      org: { select: { dashboardConfig: dispatchCustomerNotificationJobSelect.org.select.dashboardConfig } },
+    },
+  });
+  if (!job) return;
+  const candidate = selectOrgDispatchNotificationCandidate({
+    events: input.events, status: dispatchStatusFromDb(job.dispatchStatus),
+  });
+  if (!candidate) return;
+  const schedule = getDispatchNotificationSchedule(job);
+  if (!schedule.scheduledDate || !schedule.scheduledStartTime) return;
+  await scheduleWorkspacePush({
+    orgId: input.orgId,
+    kind: "booking",
+    eventId: schedule.appointmentId
+      ? `dispatch:${candidate.sourceEventId}:event:${schedule.appointmentId}`
+      : `dispatch:${candidate.sourceEventId}`,
+    actorUserId: input.actorUserId,
+  }, tx);
+}
+
+export async function maybeSendOrgDispatchNotifications(input: DispatchNotificationSource) {
   if (input.events.length === 0) {
     return;
   }
@@ -318,16 +349,6 @@ export async function maybeSendOrgDispatchNotifications(input: {
     return;
   }
 
-  // A dispatch change has its own persisted event, including each reschedule.
-  // Push subscriptions are independent of the owner's email and SMS settings.
-  await scheduleWorkspacePush({
-    orgId: input.orgId,
-    kind: "booking",
-    eventId: schedule.appointmentId
-      ? `dispatch:${candidate.sourceEventId}:event:${schedule.appointmentId}`
-      : `dispatch:${candidate.sourceEventId}`,
-    actorUserId: input.actorUserId,
-  });
   if (!context?.alertChannels.hasAnyChannel) return;
 
   const startAt = toUtcFromLocalDateTime({

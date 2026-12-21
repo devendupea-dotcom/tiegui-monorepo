@@ -58,7 +58,7 @@ import {
   bookingEventTypes,
   deriveJobBookingProjection,
 } from "@/lib/booking-read-model";
-import { maybeSendOrgDispatchNotifications } from "@/lib/org-owner-notifications";
+import { maybeSendOrgDispatchNotifications, scheduleOrgDispatchPush } from "@/lib/org-owner-notifications";
 import { findOperationalJobForLead, operationalJobCandidateSelect } from "@/lib/operational-jobs";
 import { prisma } from "@/lib/prisma";
 import { AppApiError } from "@/lib/app-api-permissions";
@@ -718,7 +718,7 @@ export async function getEstimateReferencesForOrg(orgId: string): Promise<{
   return {
     leads: leads.map((lead) => ({
       id: lead.id,
-      label: lead.contactName || lead.businessName || lead.phoneE164,
+      label: lead.contactName || lead.businessName || lead.phoneE164 || "Lead",
       customerName: lead.contactName || lead.businessName || "",
       phoneE164: lead.phoneE164,
     })),
@@ -1458,6 +1458,19 @@ export async function convertEstimate(input: {
       include: estimateDetailInclude,
     });
 
+    if (input.visit && visitResult?.created) {
+      await scheduleWorkspacePush({
+        orgId: input.orgId,
+        kind: "booking",
+        eventId: `event:${visitResult.eventId}`,
+        actorUserId: input.actorId,
+      }, tx);
+    } else if (!input.visit && createdJobId && dispatchEvents.length > 0) {
+      await scheduleOrgDispatchPush(tx, {
+        orgId: input.orgId, jobId: createdJobId, actorUserId: input.actorId, events: dispatchEvents,
+      });
+    }
+
     return {
       estimate: converted,
       jobId: createdJobId,
@@ -1469,12 +1482,6 @@ export async function convertEstimate(input: {
   }, input.visit ? { timeout: 15_000 } : undefined);
 
   if (input.visit && result.visitResult?.created) {
-    await scheduleWorkspacePush({
-      orgId: input.orgId,
-      kind: "booking",
-      eventId: `event:${result.visitResult.eventId}`,
-      actorUserId: input.actorId,
-    });
     await enqueueGoogleSyncJob({
       orgId: input.orgId,
       userId: input.visit.workerId,

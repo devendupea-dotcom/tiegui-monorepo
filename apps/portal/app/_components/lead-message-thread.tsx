@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { DEFAULT_CALENDAR_TIMEZONE, parseUtcDateTime } from "@/lib/calendar/dates";
 
@@ -29,6 +31,9 @@ type LeadMessageThreadProps = {
   senderNumber?: string | null;
   canSend?: boolean;
   readOnlyHistory?: boolean;
+  missingPhone?: boolean;
+  conversationEntry?: "messages" | "notes";
+  olderPageHref?: string;
   composerNotice?: string | null;
 };
 
@@ -52,6 +57,9 @@ export default function LeadMessageThread({
   senderNumber = null,
   canSend = true,
   readOnlyHistory = false,
+  missingPhone = false,
+  conversationEntry,
+  olderPageHref,
   composerNotice = null,
 }: LeadMessageThreadProps) {
   const [messages, setMessages] = useState<ThreadMessage[]>(initialMessages);
@@ -60,15 +68,67 @@ export default function LeadMessageThread({
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const tab = useSearchParams().get("tab");
+  const returning = useRef(conversationEntry === "notes");
+  const refresh = useRef<AbortController | null>(null);
+  const refreshedAt = useRef(0);
+  const [hasMore, setHasMore] = useState(false);
+
+  useEffect(() => {
+    if (!conversationEntry || readOnlyHistory) return;
+    if (tab === "notes") {
+      returning.current = true;
+      return;
+    }
+
+    // The panel is already visible. Coalesce quick taps and never replace a
+    // pending send with an earlier snapshot of the conversation.
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        if (document.hidden || submittingRef.current) return;
+        refresh.current?.abort();
+        const controller = new AbortController();
+        refresh.current = controller;
+        try {
+          const response = await fetch(`/api/leads/${encodeURIComponent(leadId)}/messages?latest=1`, {
+            cache: "no-store", signal: controller.signal,
+          });
+          if (!response.ok) return;
+          const data = await response.json();
+          if (controller.signal.aborted || !data.ok || !Array.isArray(data.messages)) return;
+          refreshedAt.current = Date.now();
+          setMessages(data.messages);
+          setHasMore(data.hasMore === true);
+        } catch {
+          // Keep the last known thread and draft if offline. Retry on return.
+        }
+      }, Math.max(500, refreshedAt.current + 1500 - Date.now()));
+    };
+    const cancel = () => {
+      window.clearTimeout(timer);
+      refresh.current?.abort();
+    };
+    if (returning.current) schedule();
+    window.addEventListener("focus", schedule);
+    window.addEventListener("pagehide", cancel);
+    return () => {
+      cancel();
+      window.removeEventListener("pagehide", cancel);
+      window.removeEventListener("focus", schedule);
+    };
+  }, [conversationEntry, leadId, readOnlyHistory, tab]);
 
   useEffect(() => {
     setMessages(initialMessages);
   }, [initialMessages]);
 
+  const newestMessageId = messages.at(-1)?.id;
   useEffect(() => {
     if (!scrollRef.current) return;
     scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [messages.length]);
+  }, [messages.length, newestMessageId]);
 
   const orderedMessages = useMemo(
     () => [...messages].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
@@ -79,10 +139,11 @@ export default function LeadMessageThread({
     event.preventDefault();
 
     const body = draft.trim();
-    if (!body || submitting || submittingRef.current || !senderNumber || !canSend || readOnlyHistory) {
+    if (!body || missingPhone || submitting || submittingRef.current || !senderNumber || !canSend || readOnlyHistory) {
       return;
     }
 
+    refresh.current?.abort();
     submittingRef.current = true;
     setSubmitting(true);
     setStatus(null);
@@ -170,6 +231,9 @@ export default function LeadMessageThread({
 
   return (
     <div className="message-thread">
+      {hasMore && olderPageHref && (
+        <Link href={olderPageHref} className="btn secondary" prefetch={false}>Older messages</Link>
+      )}
       <div className="message-thread-scroll" ref={scrollRef}>
         {orderedMessages.length === 0 ? (
           <p className="muted">No messages yet.</p>
@@ -193,6 +257,8 @@ export default function LeadMessageThread({
 
       {readOnlyHistory ? (
         <p className="muted">You’re viewing older messages. Open the newest page to reply.</p>
+      ) : missingPhone ? (
+        <p className="muted">Add a phone number to this lead to send texts.</p>
       ) : (
       <form className="message-compose" onSubmit={handleSend}>
         {senderNumber ? (

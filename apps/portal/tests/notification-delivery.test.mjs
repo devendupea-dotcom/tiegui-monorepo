@@ -41,13 +41,22 @@ function fixture() {
   const notification = { kind: "booking", orgId, createdAt: new Clock() };
   const rows = new Map(), devices = new Map(), receipts = new Map(), sent = [], old = [];
   const state = { unread: true, enabled: true, failAcknowledgement: false };
-  const addRow = row => rows.set(row.deviceId, { attempts: 0, nextAttemptAt: new Clock(), ...row });
+  const callbacks = [];
+  const addRow = row => rows.set(row.deviceId, {
+    attempts: 0, nextAttemptAt: new Clock(), failedAt: null, failureCode: null,
+    retryRequestedAt: null, leaseToken: null, ...row,
+  });
   addRow({ notificationId: id, deviceId: "" });
   const matches = where => {
     const row = rows.get(where.deviceId);
     if (!row || row.notificationId !== where.notificationId ||
       (where.attempts !== undefined && row.attempts !== where.attempts) ||
-      (where.leaseToken && row.leaseToken !== where.leaseToken) ||
+      (where.leaseToken !== undefined && row.leaseToken !== where.leaseToken) ||
+      (where.failedAt === null && row.failedAt !== null) ||
+      (where.failedAt?.not === null && !row.failedAt) ||
+      (where.failureCode && row.failureCode !== where.failureCode) ||
+      (where.retryRequestedAt !== undefined && row.retryRequestedAt !== where.retryRequestedAt) ||
+      (where.notification?.createdAt?.gt && notification.createdAt <= where.notification.createdAt.gt) ||
       (where.nextAttemptAt?.lte && row.nextAttemptAt > where.nextAttemptAt.lte) ||
       (where.nextAttemptAt?.gt && row.nextAttemptAt <= where.nextAttemptAt.gt)) return null;
     return row;
@@ -60,7 +69,9 @@ function fixture() {
       && where.readAt === null && where.userId.in.includes(user.id) ? [{ userId: user.id }] : [] },
     notificationDispatch: {
       findMany: async ({ where, take }) => Array.from(rows.values()).filter(row =>
-        (!where.notificationId || row.notificationId === where.notificationId) && row.nextAttemptAt <= where.nextAttemptAt.lte &&
+        (!where.notificationId || row.notificationId === where.notificationId) &&
+        (where.deviceId === undefined || row.deviceId === where.deviceId) &&
+        row.failedAt === where.failedAt && row.nextAttemptAt <= where.nextAttemptAt.lte &&
         (!where.notification || notification.createdAt <= where.notification.createdAt.lte)
       ).slice(0, take).map(row => ({ ...row, notification })),
       createMany: async ({ data }) => data.forEach(addRow),
@@ -103,7 +114,7 @@ function fixture() {
     set: async (key, value) => receipts.set(key, value),
   } };
   const deps = {
-    prisma, randomUUID, hashToken, validPushWorkspace, canReceivePush,
+    prisma, randomUUID, hashToken, validPushWorkspace, canReceivePush, after: callback => callbacks.push(callback),
     pushConfig: () => state.enabled ? config : null,
     parsePushSubscription: value => value, deviceKey: (_, key) => key,
     activeDevices: async () => [...devices.values()],
@@ -117,8 +128,13 @@ function fixture() {
     },
   };
   Object.assign(deps, load("lib/push-delivery.ts", deps, { Date: Clock }));
-  const { drainNotificationQueue } = load("lib/notification-delivery.ts", deps, { Date: Clock });
-  return { drain: drainNotificationQueue, addDevice, rows, user, state, sent, devices, notification, old, tick: ms => { now += ms; } };
+  const { drainNotificationQueue, retryNotificationDispatch, canRetryNotificationDispatch } =
+    load("lib/notification-delivery.ts", deps, { Date: Clock });
+  return {
+    drain: drainNotificationQueue, retry: retryNotificationDispatch,
+    canRetry: deviceId => canRetryNotificationDispatch({ ...rows.get(deviceId), notification }),
+    callbacks, addDevice, rows, user, state, sent, devices, notification, old, tick: ms => { now += ms; },
+  };
 }
 
 test("overlapping workers claim once and retry only transient failures with the remaining lifetime", async () => {
@@ -132,7 +148,9 @@ test("overlapping workers claim once and retry only transient failures with the 
   f.addDevice("actor", [], "another-user");
   await Promise.all([f.drain(id), f.drain(id), f.drain()]);
   assert.equal(f.sent.length, 6);
-  assert.equal(f.rows.size, 3);
+  assert.equal(f.rows.size, 4);
+  assert.equal(f.rows.get(hashToken("bad")).failureCode, "REJECTED");
+  assert.equal(await f.retry(id, hashToken("bad")), false);
   assert.ok(!f.devices.has(hashToken("gone")));
   assert.equal(f.sent.filter(s => s.endpoint === "accepted").length, 1);
   assert.equal(f.sent[0].body.notificationId, id);
@@ -146,7 +164,8 @@ test("overlapping workers claim once and retry only transient failures with the 
   await f.drain();
   assert.deepEqual(f.sent.slice(6).map(s => s.endpoint).sort(), ["busy", "network", "outage"]);
   assert.ok(f.sent.slice(6).every(s => s.options.TTL === 600));
-  assert.equal(f.rows.size, 0);
+  assert.equal(f.rows.size, 1);
+  assert.ok(f.rows.get(hashToken("bad")).failedAt);
 });
 
 test("a pending device is reauthorized on every retry, including after read, logout or account changes", async () => {
@@ -207,7 +226,9 @@ test("expired, test and unconfigured work is never sent, history pruning is boun
   await f.drain(id);
   assert.equal(f.old.length, 206);
   assert.equal(f.sent.length, 0);
-  assert.equal(f.rows.size, 0);
+  assert.equal(f.rows.size, 1);
+  assert.equal(f.rows.get("").failureCode, "EXPIRED");
+  assert.equal(await f.retry(id, ""), false);
   assert.equal((await f.drain()).pruned, 200);
   assert.equal((await f.drain()).pruned, 5);
   assert.equal(f.old[0].id, "recent");
@@ -241,4 +262,89 @@ test("manual notification sweep requires cron auth and hides internal errors", a
   delete env.CRON_SECRET;
   assert.equal((await route.GET(request({ authorization: "Bearer fixture-token" }))).status, 401);
   assert.equal(calls, 2);
+});
+
+test("only transient failures can be requeued once, after backoff, with the original TTL", async () => {
+  const f = fixture();
+  const deviceId = hashToken("busy");
+  f.addDevice("busy", [429, 503, 502, 503]);
+  f.addDevice("ok");
+  await f.drain(id);
+  assert.equal(await f.retry(id, deviceId), false, "automatic retry still pending");
+  for (let n = 0; n < 2; n++) {
+    f.tick(300_000);
+    await f.drain();
+  }
+  assert.equal(f.rows.get(deviceId).failureCode, "RETRY_EXHAUSTED");
+  assert.equal(f.canRetry(deviceId), false);
+  assert.equal(await f.retry(id, deviceId), false);
+  f.tick(120_000);
+  await f.drain();
+  assert.equal(f.sent.length, 4, "no automatic attempts after exhaustion");
+  assert.equal(f.canRetry(deviceId), true);
+  assert.equal(await f.retry("bad-id", deviceId), false);
+  assert.equal(await f.retry(id, "bad-device"), false);
+  assert.equal(await f.retry("b".repeat(64), deviceId), false);
+  f.state.enabled = false;
+  assert.equal(await f.retry(id, deviceId), false);
+  f.state.enabled = true;
+  assert.deepEqual(await Promise.all([f.retry(id, deviceId), f.retry(id, deviceId)]), [true, false]);
+  assert.equal(f.callbacks.length, 1);
+  assert.equal(f.sent.length, 4, "no transport work in the operator request");
+  await Promise.all([f.callbacks[0](), f.drain()]);
+  assert.equal(f.sent.length, 5);
+  assert.equal(f.sent.at(-1).endpoint, "busy");
+  assert.equal(f.sent.at(-1).options.TTL, 180);
+  assert.equal(f.rows.get(deviceId).failureCode, "RETRY_EXHAUSTED");
+  f.tick(300_000);
+  assert.equal(await f.retry(id, deviceId), false);
+  assert.equal(f.canRetry(deviceId), false);
+});
+
+test("a manually requeued push still checks unread, expiry and ambiguous final leases", async () => {
+  for (const outcome of ["read", "expired", "interrupted", "recovered"]) {
+    const f = fixture();
+    const deviceId = hashToken("phone");
+    f.addDevice("phone", [503, 503, 503]);
+    await f.drain(id);
+    f.tick(30_000);
+    await f.drain();
+    f.tick(60_000);
+    await f.drain();
+    f.tick(120_000);
+    const row = f.rows.get(deviceId);
+    if (outcome === "expired") {
+      f.tick(690_000);
+      assert.equal(await f.retry(id, deviceId), false);
+      assert.equal(f.canRetry(deviceId), false);
+    } else if (outcome === "interrupted") {
+      Object.assign(row, { failedAt: null, failureCode: null, leaseToken: "stale" });
+      await f.drain();
+      assert.equal(row.failureCode, "INTERRUPTED");
+      assert.equal(await f.retry(id, deviceId), false);
+    } else {
+      if (outcome === "read") f.state.unread = false;
+      assert.equal(await f.retry(id, deviceId), true);
+      await f.drain(); // recover when the immediate callback never ran
+      assert.equal(f.rows.size, 0);
+    }
+    assert.equal(f.sent.length, outcome === "recovered" ? 4 : 3, outcome);
+  }
+});
+
+test("a lost response cannot become an operator replay even after later throttling", async () => {
+  const f = fixture();
+  f.addDevice("lost", ["network", 429, 503]);
+  const deviceId = hashToken("lost");
+  await f.drain(id);
+  f.tick(30_000);
+  await f.drain();
+  f.tick(60_000);
+  await f.drain();
+  f.tick(120_000);
+  assert.equal(f.sent.length, 3);
+  assert.equal(f.rows.get(deviceId).failureCode, "INTERRUPTED");
+  assert.equal(f.canRetry(deviceId), false);
+  assert.equal(await f.retry(id, deviceId), false);
+  assert.equal(f.callbacks.length, 0);
 });

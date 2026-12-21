@@ -23,6 +23,7 @@ model Agency {
 }
 
 model Organization {
+  smsConsentCommands SmsConsentCommand[]
   workspaceNotifications WorkspaceNotification[]
   invoiceContractTemplates InvoiceContractTemplate[]
   id                                String          @id @default(uuid())
@@ -361,11 +362,43 @@ model NotificationDispatch {
   nextAttemptAt  DateTime  @default(now())
   attempts       Int       @default(0)
   leaseToken     String?
+  failedAt       DateTime?
+  failureCode    String?
+  retryRequestedAt DateTime?
 
   notification WorkspaceNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
   @@id([notificationId, deviceId])
   @@index([nextAttemptAt])
+  @@index([failedAt, nextAttemptAt])
+}
+
+/// Durable opt-out / opt-in work, independent of a lead's lifetime.
+model SmsConsentCommand {
+  id        String   @id
+  orgId     String
+  phoneE164 String
+  keyword   String
+  sequence  BigInt   @unique @default(autoincrement())
+  createdAt DateTime @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, phoneE164, sequence])
+  @@index([createdAt])
+}
+
+/// Only whitelisted codes and opaque hashes. Never store request content,
+/// provider diagnostics, contact details or checkout URLs in this table.
+model SystemHealthEvent {
+  id         String   @id
+  code       String
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  resolvedAt DateTime?
+
+  @@index([code, resolvedAt, lastSeenAt])
+  @@index([lastSeenAt])
 }
 
 model AgencyMembership {
@@ -412,7 +445,7 @@ model Lead {
   priority                  LeadPriority           @default(MEDIUM)
   businessName              String?
   contactName               String?
-  phoneE164                 String
+  phoneE164                 String?
   sourceType                LeadSourceType         @default(ORGANIC)
   preferredLanguage         LeadPreferredLanguage?
   sourceDetail              String?
@@ -571,7 +604,7 @@ model Customer {
   orgId           String
   createdByUserId String?
   name            String
-  phoneE164       String
+  phoneE164       String?
   email           String?
   addressLine     String?
   createdAt       DateTime @default(now())

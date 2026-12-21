@@ -1,5 +1,4 @@
 import { routeDemoInbound } from "@/lib/sms-demo/router";
-import { Prisma } from "@prisma/client";
 import { findBlockedCallerByPhone } from "@/lib/blocked-callers";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import { handleConversationalSmsInbound } from "@/lib/conversational-sms";
@@ -19,11 +18,7 @@ import {
   buildSmsComplianceReply,
   parseSmsComplianceKeyword,
 } from "@/lib/sms-compliance";
-import {
-  getSmsConsentState,
-  recordSmsStart,
-  recordSmsStop,
-} from "@/lib/sms-consent";
+import { resolveSmsConsent } from "@/lib/sms-consent-recovery";
 import { validateTwilioWebhook } from "@/lib/twilio";
 import { startOfUtcMonth } from "@/lib/usage";
 import { normalizeEnvValue } from "@/lib/env";
@@ -128,93 +123,6 @@ async function recordComplianceAutoReply(input: {
   });
 }
 
-async function applyComplianceKeyword(input: {
-  orgId: string;
-  leadId: string;
-  customerId: string | null;
-  phoneE164: string;
-  keyword: "STOP" | "START" | "HELP";
-  body: string;
-  occurredAt: Date;
-  wasOptedOut: boolean;
-}) {
-  if (input.keyword === "HELP") {
-    return;
-  }
-
-  await prisma.$transaction(async (tx) => {
-    if (input.keyword === "STOP") {
-      await recordSmsStop({
-        client: tx,
-        orgId: input.orgId,
-        phoneE164: input.phoneE164,
-        leadId: input.leadId,
-        customerId: input.customerId,
-        body: input.body,
-        occurredAt: input.occurredAt,
-      });
-
-      await tx.lead.update({
-        where: { id: input.leadId },
-        data: {
-          status: "DNC",
-          intakeStage: "COMPLETED",
-          nextFollowUpAt: null,
-        },
-      });
-
-      await tx.leadConversationState.updateMany({
-        where: { leadId: input.leadId },
-        data: {
-          stage: "CLOSED",
-          stoppedAt: input.occurredAt,
-          pausedUntil: null,
-          nextFollowUpAt: null,
-          bookingOptions: Prisma.DbNull,
-          followUpStep: 0,
-        },
-      });
-
-      await tx.smsDispatchQueue.updateMany({
-        where: {
-          orgId: input.orgId,
-          leadId: input.leadId,
-          status: "QUEUED",
-        },
-        data: {
-          status: "FAILED",
-          lastError: "Canceled after inbound STOP keyword.",
-        },
-      });
-
-      return;
-    }
-
-    await recordSmsStart({
-      client: tx,
-      orgId: input.orgId,
-      phoneE164: input.phoneE164,
-      leadId: input.leadId,
-      customerId: input.customerId,
-      body: input.body,
-      occurredAt: input.occurredAt,
-    });
-
-    if (input.wasOptedOut) {
-      await tx.leadConversationState.updateMany({
-        where: { leadId: input.leadId },
-        data: {
-          stage: "ASKED_WORK",
-          stoppedAt: null,
-          pausedUntil: null,
-          nextFollowUpAt: null,
-          followUpStep: 0,
-        },
-      });
-    }
-  });
-}
-
 async function handleBusinessInbound(req: Request) {
   const form = await req.formData();
   const accountSid = asString(form.get("AccountSid"));
@@ -231,7 +139,7 @@ async function handleBusinessInbound(req: Request) {
     console.warn(
       `[twilio:sms] unable to decrypt auth token for account ${maskSid(accountSid)}.`,
     );
-    return twimlOk();
+    return new Response("", { status: 503 });
   }
 
   if (!twilioConfig) {
@@ -284,14 +192,16 @@ async function handleBusinessInbound(req: Request) {
     return twimlOk();
   }
 
+  const complianceKeyword = optOutType || parseSmsComplianceKeyword(body);
+  const changesConsent = complianceKeyword === "STOP" || complianceKeyword === "START";
   const blockedCaller = await findBlockedCallerByPhone({
     orgId: organization.id,
     phone: fromNumber,
   });
 
-  if (blockedCaller) {
+  if (blockedCaller && complianceKeyword !== "STOP") {
     console.info(
-      `[twilio:sms] ignored inbound sms from blocked caller orgId=${organization.id} phone=${fromNumber} blockId=${blockedCaller.id}`,
+      `[twilio:sms] ignored inbound sms from blocked caller orgId=${organization.id} blockId=${blockedCaller.id}`,
     );
     return twimlOk();
   }
@@ -299,13 +209,23 @@ async function handleBusinessInbound(req: Request) {
   const lead = await prisma.$transaction(async (tx) => {
     // Twilio retries must not advance lastInboundAt or cancel the original reply.
     // Use the same phone lock as lead resolution and keep it through persistence.
+    if (messageSid || changesConsent) await lockInboundLeadPhone(tx, organization.id, fromNumber);
     if (messageSid) {
-      await lockInboundLeadPhone(tx, organization.id, fromNumber);
       const existing = await tx.message.findUnique({
         where: { providerMessageSid: messageSid },
-        select: { id: true },
+        select: { id: true, leadId: true },
       });
-      if (existing) return null;
+      if (existing) {
+        if (!changesConsent) return null;
+        // Resume a failed command only. Never recreate a completed command
+        // from a late retry, increment usage twice or replay a conversation.
+        const pending = await tx.smsConsentCommand.findFirst({
+          where: { id: existing.id, orgId: organization.id, phoneE164: fromNumber, keyword: complianceKeyword },
+          select: { id: true },
+        });
+        if (!pending) return null;
+        return { id: existing.leadId, customerId: null, conversationState: null, messageId: existing.id };
+      }
     }
 
     const resolved = await ensureLeadAndContactForInboundPhone(tx, {
@@ -316,7 +236,10 @@ async function handleBusinessInbound(req: Request) {
       leadSource: "CALL",
     });
 
-    if (!resolved.leadId) return null;
+    if (!resolved.leadId) {
+      if (changesConsent) throw new Error("Cannot persist SMS consent receipt");
+      return null;
+    }
     const inboundLead = await tx.lead.findUnique({
       where: { id: resolved.leadId },
       select: {
@@ -326,7 +249,10 @@ async function handleBusinessInbound(req: Request) {
         conversationState: { select: { id: true } },
       },
     });
-    if (!inboundLead) return null;
+    if (!inboundLead) {
+      if (changesConsent) throw new Error("Cannot persist SMS consent receipt");
+      return null;
+    }
 
     const message = await tx.message.create({
       data: {
@@ -374,68 +300,52 @@ async function handleBusinessInbound(req: Request) {
         smsCostEstimateCents: { increment: smsCostEstimateCents },
       },
     });
+    if (complianceKeyword === "STOP" || complianceKeyword === "START") {
+      await tx.smsConsentCommand.create({
+        data: { id: message.id, orgId: organization.id, phoneE164: fromNumber, keyword: complianceKeyword },
+      });
+    } else if (!complianceKeyword && messageSid && twilioConfig.status !== "PAUSED" && inboundLead.status !== "DNC") {
+      // An inbound text can also create its lead. Alert once, for the message.
+      await scheduleWorkspacePush({ orgId: organization.id, kind: "message", eventId: message.id }, tx);
+    }
     return { ...inboundLead, messageId: message.id };
   });
 
   if (!lead) return twimlOk();
-  const complianceKeyword = optOutType || parseSmsComplianceKeyword(body);
   if (complianceKeyword) {
-    const smsConsentBeforeKeyword =
-      complianceKeyword === "START"
-        ? await getSmsConsentState({
-            orgId: organization.id,
-            phoneE164: fromNumber,
-          })
-        : null;
+    if (changesConsent) {
+      try {
+        const result = await resolveSmsConsent({
+          orgId: organization.id, phoneE164: fromNumber, messageId: lead.messageId,
+        });
+        if (!result.confirmed) return twimlOk();
+      } catch {
+        // The committed command blocks sends and can be recovered by the
+        // scheduler even if the provider never replays its inbound webhook.
+        console.warn("[twilio:sms] consent processing deferred");
+        return new Response("", { status: 503, headers: { "Cache-Control": "no-store" } });
+      }
+    }
+    if (optOutType || blockedCaller) return twimlOk();
     const complianceReply = buildSmsComplianceReply({
       keyword: complianceKeyword,
       bizName: organization.name,
       bizPhone: organization.phone || twilioConfig.phoneNumber || toNumber,
     });
-
     try {
-      await applyComplianceKeyword({
+      await recordComplianceAutoReply({
         orgId: organization.id,
         leadId: lead.id,
-        customerId: lead.customerId,
-        phoneE164: fromNumber,
-        keyword: complianceKeyword,
-        body,
-        occurredAt: now,
-        wasOptedOut:
-          lead.status === "DNC" ||
-          smsConsentBeforeKeyword?.status === "OPTED_OUT",
+        contactId: lead.customerId,
+        conversationId: lead.conversationState?.id || null,
+        fromNumberE164: toNumber,
+        toNumberE164: fromNumber,
+        body: complianceReply,
       });
-      if (!optOutType) {
-        await recordComplianceAutoReply({
-          orgId: organization.id,
-          leadId: lead.id,
-          contactId: lead.customerId,
-          conversationId: lead.conversationState?.id || null,
-          fromNumberE164: toNumber,
-          toNumberE164: fromNumber,
-          body: complianceReply,
-        });
-      }
-    } catch (error) {
-      console.error("[twilio:sms] compliance keyword handler failed", {
-        orgId: organization.id,
-        leadId: lead.id,
-        keyword: complianceKeyword,
-        error: error instanceof Error ? error.message : "unknown",
-      });
+    } catch {
+      console.warn("[twilio:sms] compliance reply history could not be saved");
     }
-
-    if (optOutType) {
-      return twimlOk();
-    }
-
     return twimlMessage(complianceReply);
-  }
-
-  // An inbound text can also create its lead. Alert once, for the message.
-  if (messageSid && twilioConfig.status !== "PAUSED" && lead.status !== "DNC") {
-    await scheduleWorkspacePush({ orgId: organization.id, kind: "message", eventId: lead.messageId });
   }
 
   if (

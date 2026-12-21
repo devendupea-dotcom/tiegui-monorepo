@@ -17,7 +17,7 @@ type CustomerImportLookup = {
   customersByPhone: Map<string, Array<{
     id: string;
     name: string;
-    phoneE164: string;
+    phoneE164: string | null;
     email: string | null;
     addressLine: string | null;
   }>>;
@@ -197,9 +197,10 @@ export async function listCustomerImportRuns(input: {
   return runs.map(buildCustomerImportHistoryItem);
 }
 
-function mapByPhone<T extends { phoneE164: string }>(rows: T[]): Map<string, T[]> {
+function mapByPhone<T extends { phoneE164: string | null }>(rows: T[]): Map<string, T[]> {
   const grouped = new Map<string, T[]>();
   for (const row of rows) {
+    if (!row.phoneE164) continue;
     const existing = grouped.get(row.phoneE164) || [];
     existing.push(row);
     grouped.set(row.phoneE164, existing);

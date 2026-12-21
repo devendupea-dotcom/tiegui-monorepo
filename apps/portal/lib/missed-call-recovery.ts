@@ -1,3 +1,4 @@
+import { normalizeE164 } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
 import { upsertCommunicationEvent } from "@/lib/communication-events";
 import {
@@ -171,9 +172,10 @@ const processMissedCallRecoveryImpl = createMissedCallRecoveryRunner({
 
       const [lead, organization, hasAnsweredEvent, recentOutbound, smsConsent] = await Promise.all([
         tx.lead.findUnique({
-          where: { id: candidate.leadId },
+          where: { id: candidate.leadId, orgId: candidate.orgId },
           select: {
             id: true,
+            phoneE164: true,
             status: true,
             customerId: true,
             conversationState: {
@@ -265,7 +267,7 @@ const processMissedCallRecoveryImpl = createMissedCallRecoveryRunner({
         ),
         leadStatus: lead?.status || null,
         smsConsentStatus: smsConsent?.status || "UNKNOWN",
-        fromNumberE164: candidate.fromNumberE164,
+        fromNumberE164: lead?.phoneE164 === normalizeE164(candidate.fromNumberE164) ? lead.phoneE164 : null,
         senderNumberE164: senderNumber,
         hasAnsweredEvent: Boolean(hasAnsweredEvent),
         hasRecentOutbound: Boolean(recentOutbound),

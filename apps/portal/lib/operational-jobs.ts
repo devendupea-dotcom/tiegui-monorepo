@@ -274,7 +274,7 @@ export async function ensureOperationalJobFromLeadBooking(
     lead.contactName ||
     lead.businessName ||
     existingJob?.customerName ||
-    lead.phoneE164;
+    lead.phoneE164 || "Customer";
   const address = input.addressLine?.trim() || lead.intakeLocationText || existingJob?.address || "";
   const serviceType = buildBookingServiceType({
     existingJob,
@@ -346,7 +346,7 @@ export async function ensureOperationalJobFromLeadBooking(
   if (existingJob.customerName !== customerName) {
     updateData.customerName = customerName;
   }
-  if (existingJob.phone !== lead.phoneE164) {
+  if (lead.phoneE164 && existingJob.phone !== lead.phoneE164) {
     updateData.phone = lead.phoneE164;
   }
   if (existingJob.address !== address) {

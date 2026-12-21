@@ -5,6 +5,7 @@ import { QUICK_ADD_LEAD_EVENT } from "@/lib/workspace-quick-add";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 
 import Link from "next/link";
+import { useLocale } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { CalendarAccessRole } from "@prisma/client";
@@ -13,7 +14,7 @@ import {
   formatDateTimeForDisplay,
   toUtcFromLocalDateTime,
 } from "@/lib/calendar/dates";
-import { normalizeE164 } from "@/lib/phone";
+import { normalizeManualLeadPhone } from "@/lib/phone";
 import { trapDialogFocus } from "@/lib/dialog-focus";
 import { validateImageUpload } from "@/lib/image-upload-validation";
 import { fitPhotoForDirectUpload } from "@/lib/direct-photo-upload";
@@ -36,16 +37,9 @@ type QuickAddLeadButtonProps = {
 type PossibleCustomerMatch = {
   id: string;
   name: string;
-  phoneE164: string;
+  phoneE164: string | null;
   email: string | null;
   addressLine: string | null;
-};
-
-type SubmitMode = "save" | "schedule";
-
-type SubmitOptions = {
-  linkCustomerId?: string | null;
-  ignorePossibleMatch?: boolean;
 };
 
 type LeadCreateResult = {
@@ -150,6 +144,7 @@ function QuickAddLeadForm({
   resolvedOrgId: string;
   canInvoice: boolean;
 }) {
+  const es = useLocale().startsWith("es");
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -160,6 +155,7 @@ function QuickAddLeadForm({
   const submitLock = useRef(false);
   const dialogTitle = useId();
   const formId = useId();
+  const phoneHintId = useId();
   const advancedOptionsId = useId();
   const advancedButtonRef = useRef<HTMLButtonElement>(null);
   const duplicateChoiceRef = useRef<HTMLInputElement>(null);
@@ -189,6 +185,7 @@ function QuickAddLeadForm({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const emailInput = useRef<HTMLInputElement>(null);
   const [address, setAddress] = useState("");
   const [note, setNote] = useState("");
   const [pendingPhotos, setPendingPhotos] = useState<QuickPhoto[]>([]);
@@ -209,7 +206,7 @@ function QuickAddLeadForm({
   const [startLocal, setStartLocal] = useState("");
   const [durationMinutes, setDurationMinutes] = useState<30 | 60 | 90>(30);
   const [quickWorkerId, setQuickWorkerId] = useState("");
-  const [possibleMatches, setPossibleMatches] = useState<
+  const [lookupMatches, setPossibleMatches] = useState<
     PossibleCustomerMatch[]
   >([]);
   const [selectedMatchId, setSelectedMatchId] = useState<string>("");
@@ -345,13 +342,19 @@ function QuickAddLeadForm({
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const normalizedPhone = normalizeE164(phone);
+  const normalizedPhone = normalizeManualLeadPhone(phone);
+  const invalidPhone = !!phone.trim() && !normalizedPhone;
+  const phoneHint = es ? "Ingresa un teléfono válido o deja el campo vacío." : "Enter a valid phone number or leave it blank.";
+  // A result for the previous number can outlive a keystroke or a slow lookup.
+  const possibleMatches = normalizedPhone
+    ? lookupMatches.filter(match => match.phoneE164 === normalizedPhone)
+    : [];
   const duplicateConfirmationRequired =
     possibleMatches.length > 0 &&
     forceCreateDuplicate &&
     !confirmDuplicateCreate;
   const canSaveLead =
-    Boolean(name.trim() && normalizedPhone) && !duplicateConfirmationRequired;
+    Boolean(name.trim()) && !invalidPhone && !duplicateConfirmationRequired;
   const canSaveAndScheduleLead =
     canSaveLead && scheduleNow && Boolean(startLocal);
 
@@ -360,8 +363,8 @@ function QuickAddLeadForm({
       return;
     }
 
-    const rawPhone = phone.trim();
-    if (!rawPhone) {
+    if (!normalizedPhone) {
+      setLookingUpMatches(false);
       setPossibleMatches([]);
       setSelectedMatchId("");
       setAdvancedForceCreateOpen(false);
@@ -374,7 +377,7 @@ function QuickAddLeadForm({
     const controller = new AbortController();
     const timeoutId = setTimeout(async () => {
       const params = new URLSearchParams();
-      params.set("phone", rawPhone);
+      params.set("phone", normalizedPhone);
       if (resolvedOrgId) {
         params.set("orgId", resolvedOrgId);
       }
@@ -438,7 +441,7 @@ function QuickAddLeadForm({
       controller.abort();
       clearTimeout(timeoutId);
     };
-  }, [open, phone, resolvedOrgId, savedLead]);
+  }, [open, normalizedPhone, resolvedOrgId, savedLead]);
 
   function pickPhotos(files: File[]) {
     if (submitLock.current || savedLeadRef.current) return;
@@ -527,50 +530,44 @@ function QuickAddLeadForm({
     }
   }
 
-  async function submitLead(mode: SubmitMode, options?: SubmitOptions) {
+  async function submitLead() {
     if (submitLock.current || savedLeadRef.current) return;
 
-    const finalSchedule = mode === "schedule" || scheduleNow;
-
     if (!name.trim()) {
-      setError("Name is required.");
+      setError(es ? "Se requiere un nombre." : "Name is required.");
       return;
     }
 
-    if (!phone.trim()) {
-      setError("Phone is required.");
+    if (invalidPhone) {
+      setError(phoneHint);
       return;
     }
 
-    if (finalSchedule && !startLocal) {
+    if (emailInput.current && !emailInput.current.reportValidity()) return;
+
+    if (scheduleNow && !startLocal) {
       setError("Choose a schedule date/time.");
       return;
     }
 
     const hasPossibleMatch = possibleMatches.length > 0;
-    const explicitForceCreate =
-      forceCreateDuplicate || options?.ignorePossibleMatch === true;
-    if (hasPossibleMatch && explicitForceCreate && !confirmDuplicateCreate) {
+    if (hasPossibleMatch && forceCreateDuplicate && !confirmDuplicateCreate) {
       setAdvancedForceCreateOpen(true);
       setError("Confirm duplicate creation before saving.");
       return;
     }
 
-    const selectedLinkCustomerId =
-      options?.linkCustomerId ||
-      selectedMatchId ||
-      possibleMatches[0]?.id ||
-      null;
+    const selectedLinkCustomerId = possibleMatches.find(match => match.id === selectedMatchId)?.id;
 
     submitLock.current = true;
     setSubmitting(true);
     setError(null);
 
     try {
-      const scheduledStartAt = finalSchedule
+      const scheduledStartAt = scheduleNow
         ? toPacificIsoString(startLocal)
         : null;
-      if (finalSchedule && !scheduledStartAt) {
+      if (scheduleNow && !scheduledStartAt) {
         setError("Pick a valid Pacific Time start.");
         setSubmitting(false);
         return;
@@ -579,23 +576,21 @@ function QuickAddLeadForm({
       const payload: Record<string, unknown> = {
         orgId: resolvedOrgId || undefined,
         name: name.trim(),
-        phone: normalizedPhone || phone.trim(),
+        phone: normalizedPhone,
         email: email.trim() || undefined,
         address: address.trim() || undefined,
         note: note.trim() || undefined,
         sourceType,
         sourceDetail: sourceDetail.trim() || undefined,
-        scheduleNow: finalSchedule,
-        ignorePossibleMatch: hasPossibleMatch && explicitForceCreate,
+        scheduleNow,
+        ignorePossibleMatch: hasPossibleMatch && forceCreateDuplicate,
       };
 
-      if (hasPossibleMatch && !explicitForceCreate && selectedLinkCustomerId) {
+      if (hasPossibleMatch && !forceCreateDuplicate && selectedLinkCustomerId) {
         payload.linkCustomerId = selectedLinkCustomerId;
-      } else if (options?.linkCustomerId) {
-        payload.linkCustomerId = options.linkCustomerId;
       }
 
-      if (finalSchedule) {
+      if (scheduleNow) {
         payload.schedule = {
           startAt: scheduledStartAt,
           durationMinutes,
@@ -607,7 +602,7 @@ function QuickAddLeadForm({
 
       const response = await fetch("/api/leads", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "X-TieGui-Review-Matches": "1" },
         body: JSON.stringify(payload),
       });
 
@@ -618,7 +613,7 @@ function QuickAddLeadForm({
       if (response.status === 409 && result?.possibleMatches?.length) {
         setPossibleMatches(result.possibleMatches);
         setSelectedMatchId(result.possibleMatches[0]?.id || "");
-        setError(result.error || "Possible customer match found.");
+        setError(es ? "Revisa el cliente encontrado antes de guardar." : "Review the customer match before saving.");
         return;
       }
 
@@ -630,14 +625,14 @@ function QuickAddLeadForm({
       const route = `/app/jobs/${encodeURIComponent(result.lead.id)}`;
       const nextPath = pendingPhotos.length ? `${route}?tab=photos` : route;
       const bookedAt =
-        finalSchedule && scheduledStartAt ? new Date(scheduledStartAt) : null;
+        scheduleNow && scheduledStartAt ? new Date(scheduledStartAt) : null;
       const lead: SavedQuickLead = {
         id: result.lead.id,
         href: buildWorkspaceHref(nextPath, {
           orgId: resolvedOrgId,
           mobile: searchParams.get("mobile") === "1",
         }),
-        bookedLabel: !finalSchedule
+        bookedLabel: !scheduleNow
           ? null
           : bookedAt && !Number.isNaN(bookedAt.getTime())
             ? formatDateTimeForDisplay(bookedAt, {
@@ -724,13 +719,14 @@ function QuickAddLeadForm({
               className="auth-form quicklead-scroll"
               onSubmit={(event) => {
                 event.preventDefault();
-                void submitLead("save");
+                void submitLead();
               }}
             >
               <header>
-                <h3 id={dialogTitle}>New lead</h3>
+                <h3 id={dialogTitle}>{es ? "Nuevo lead" : "New lead"}</h3>
                 <p className="muted">
-                  Start with a name and phone number. Add the details as you go.
+                  {es ? "Solo necesitas un nombre. El teléfono y el correo son opcionales."
+                    : "Only a name is required. Phone and email are optional."}
                 </p>
               </header>
 
@@ -755,9 +751,10 @@ function QuickAddLeadForm({
               ) : (
                 <>
                   <label>
-                    Name
+                    {es ? "Nombre" : "Name"}
                     <input
                       required
+                      autoComplete="name"
                       value={name}
                       onChange={(event) => setName(event.target.value)}
                       placeholder="Jordan Lee"
@@ -765,14 +762,42 @@ function QuickAddLeadForm({
                   </label>
 
                   <label>
-                    Phone
+                    {es ? "Teléfono (opcional)" : "Phone (optional)"}
                     <input
-                      required
                       value={phone}
                       type="tel"
                       inputMode="tel"
-                      onChange={(event) => setPhone(event.target.value)}
+                      autoComplete="tel"
+                      aria-invalid={invalidPhone}
+                      aria-describedby={invalidPhone ? phoneHintId : undefined}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        if (normalizeManualLeadPhone(next) !== normalizedPhone) {
+                          setPossibleMatches([]);
+                          setSelectedMatchId("");
+                          setAdvancedForceCreateOpen(false);
+                          setForceCreateDuplicate(false);
+                          setConfirmDuplicateCreate(false);
+                          setError(null);
+                        }
+                        setPhone(next);
+                      }}
                       placeholder="+12065550100"
+                    />
+                  </label>
+                  {invalidPhone && <p id={phoneHintId} className="form-status">{phoneHint}</p>}
+
+                  <label>
+                    {es ? "Correo electrónico (opcional)" : "Email (optional)"}
+                    <input
+                      ref={emailInput}
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      maxLength={320}
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      placeholder="customer@email.com"
                     />
                   </label>
 
@@ -785,7 +810,7 @@ function QuickAddLeadForm({
                       )
                     }
                   >
-                    <summary>More fields</summary>
+                    <summary>{es ? "Más campos" : "More fields"}</summary>
                     <div className="quicklead-more-grid">
                       <label>
                         Note (optional)
@@ -850,16 +875,6 @@ function QuickAddLeadForm({
                         ) : null}
                       </div>
                       <label>
-                        Email (optional)
-                        <input
-                          inputMode="email"
-                          value={email}
-                          onChange={(event) => setEmail(event.target.value)}
-                          placeholder="customer@email.com"
-                        />
-                      </label>
-
-                      <label>
                         Address (optional)
                         <input
                           value={address}
@@ -906,7 +921,7 @@ function QuickAddLeadForm({
                       checked={scheduleNow}
                       onChange={(event) => setScheduleNow(event.target.checked)}
                     />
-                    Schedule now
+                    {es ? "Agendar ahora" : "Schedule now"}
                   </label>
 
                   {scheduleNow ? (
@@ -1089,7 +1104,7 @@ function QuickAddLeadForm({
                       onClick={closeModal}
                       disabled={submitting}
                     >
-                      Cancel
+                      {es ? "Cancelar" : "Cancel"}
                     </button>
                     <button
                       type="submit"
@@ -1097,15 +1112,16 @@ function QuickAddLeadForm({
                       className={`btn ${canSaveAndScheduleLead ? "secondary" : "primary"}`}
                       disabled={submitting || !canSaveLead}
                     >
-                      {submitting ? "Saving…" : possibleMatches.length > 0 && !forceCreateDuplicate ? "Save and link" : "Save Lead"}
+                      {submitting ? (es ? "Guardando…" : "Saving…") : possibleMatches.length > 0 && !forceCreateDuplicate
+                        ? (es ? "Guardar y vincular" : "Save and link") : (es ? "Guardar lead" : "Save Lead")}
                     </button>
                     <button
                       type="button"
                       className={`btn ${canSaveAndScheduleLead ? "primary" : "secondary"}`}
                       disabled={submitting || !canSaveAndScheduleLead}
-                      onClick={() => void submitLead("schedule")}
+                      onClick={() => void submitLead()}
                     >
-                      {submitting ? "Saving..." : "Save + Schedule"}
+                      {submitting ? (es ? "Guardando…" : "Saving...") : (es ? "Guardar y agendar" : "Save + Schedule")}
                     </button>
                   </>
                 )}

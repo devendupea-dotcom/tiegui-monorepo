@@ -6,6 +6,7 @@ import { startOfUtcMonth } from "@/lib/usage";
 import { maybeSendSmsQuotaAlerts } from "@/lib/usage-alerts";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
 import { normalizeE164 } from "@/lib/phone";
+import { lockInboundLeadPhone } from "@/lib/website-intake-dedupe";
 import { getTwilioOrgRuntimeConfigByOrgId, sendTwilioMessageWithConfig } from "@/lib/twilio-org";
 import { getConfiguredBaseUrl } from "@/lib/urls";
 import {
@@ -168,7 +169,7 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     twilioConfig.phoneNumber;
 
   const normalizedToNumber = normalizeE164(input.toNumberE164) || input.toNumberE164;
-  const compliance = await canSendSms({
+  const complianceInput = {
     orgId: input.orgId,
     toNumberE164: normalizedToNumber,
     audience: input.compliance?.audience,
@@ -180,7 +181,8 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     automatedReply: input.compliance?.replyToMessageSid
       ? { messageSid: input.compliance.replyToMessageSid, fromNumberE164: resolvedFromNumberE164 }
       : undefined,
-  });
+  };
+  const compliance = await canSendSms(complianceInput);
 
   if (!compliance.allowed) {
     return {
@@ -306,7 +308,7 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
   try {
     const leadId = input.leadId ?? input.compliance?.leadId;
     if (leadId && !await prisma.lead.findFirst({
-      where: { id: leadId, orgId: input.orgId },
+      where: { id: leadId, orgId: input.orgId, deletedAt: null, phoneE164: normalizedToNumber },
       select: { id: true },
     })) {
       await refundReservedSmsUsage({ orgId: input.orgId, periodStart, smsCostEstimateCents }).catch(() => undefined);
@@ -314,12 +316,26 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
         providerMessageSid: null,
         status: "FAILED",
         resolvedFromNumberE164,
-        notice: "The lead is no longer available.",
+        notice: "The lead or its phone number is no longer available.",
         suppressed: true,
         compliance,
       };
     }
 
+    // Consent may have changed during rate limiting or quota reservation.
+    // Serialize this final decision with any inbound STOP. Release the DB
+    // lock before network I/O so a slow carrier cannot stall opt-outs.
+    const finalConsent = await prisma.$transaction(async tx => {
+      await lockInboundLeadPhone(tx, input.orgId, normalizedToNumber);
+      return canSendSms({ ...complianceInput, client: tx });
+    });
+    if (!finalConsent.allowed) {
+      await refundReservedSmsUsage({ orgId: input.orgId, periodStart, smsCostEstimateCents }).catch(() => undefined);
+      return {
+        providerMessageSid: null, status: "FAILED", resolvedFromNumberE164,
+        suppressed: true, compliance: finalConsent, notice: finalConsent.reason,
+      };
+    }
     providerResponse = await sendTwilioMessageWithConfig({
       config: {
         twilioSubaccountSid: twilioConfig.twilioSubaccountSid,

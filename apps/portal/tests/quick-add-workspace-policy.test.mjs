@@ -5,7 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import * as workspaceTools from "../lib/workspace-tools.ts";
 import { createPaths } from "../lib/today-actions.ts";
-import { normalizeE164 } from "../lib/phone.ts";
+import { normalizeManualLeadPhone } from "../lib/phone.ts";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -22,7 +22,7 @@ const modules = {
   "./client-portal-nav": { navIcons: {} },
   "@/lib/workspace-tools": workspaceTools,
   "@/lib/today-actions": { createPaths },
-  "@/lib/phone": { normalizeE164 },
+  "@/lib/phone": { normalizeManualLeadPhone },
 };
 
 function load(file) {

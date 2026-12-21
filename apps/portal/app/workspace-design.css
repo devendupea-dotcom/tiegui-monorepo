@@ -2615,11 +2615,11 @@ html[data-mobile-mode="1"] .workspace-preferences-trigger > span {
 .portal-shell .lead-table .lead-table-action {
   /* A polished top edge and tinted lower edge make the glass visible at row size. */
   --lead-glass-color: var(--selected-accent, var(--brand-gold));
-  --lead-glass-edge: color-mix(in srgb, var(--lead-glass-color) 62%, var(--workspace-line));
-  --lead-glass-tint: color-mix(in srgb, var(--lead-glass-color) 34%, var(--workspace-glass-strong));
+  --lead-glass-edge: color-mix(in srgb, var(--lead-glass-color) 33%, var(--workspace-line));
+  --lead-glass-tint: color-mix(in srgb, var(--lead-glass-color) 16%, var(--workspace-glass-strong));
   --lead-glass-ink: #142033;
-  --lead-glass-glint: #fffe;
-  --lead-glass-reflection: #fff9;
+  --lead-glass-glint: #ffffff56;
+  --lead-glass-reflection: #ffffff32;
   width: fit-content;
   min-height: 32px;
   padding: 4px 13px;
@@ -2634,8 +2634,8 @@ html[data-mobile-mode="1"] .workspace-preferences-trigger > span {
       var(--lead-glass-tint) 100%);
   box-shadow:
     inset 0 1px 0 var(--lead-glass-reflection),
-    inset 0 -1px 0 color-mix(in srgb, var(--lead-glass-color) 40%, transparent),
-    0 4px 9px -5px color-mix(in srgb, var(--lead-glass-color) 70%, #132b53),
+    inset 0 -1px 0 color-mix(in srgb, var(--lead-glass-color) 15%, transparent),
+    0 2px 5px -4px color-mix(in srgb, var(--lead-glass-color) 30%, transparent),
     0 1px 2px #0002;
   color: var(--lead-glass-ink);
   font-size: .875rem;
@@ -2645,7 +2645,7 @@ html[data-mobile-mode="1"] .workspace-preferences-trigger > span {
 }
 :root[data-theme="dark"] .portal-shell .lead-table .lead-table-action {
   --lead-glass-ink: #f7fbff;
-  --lead-glass-glint: #ffffff45;
+  --lead-glass-glint: #ffffff19;
   --lead-glass-reflection: #ffffff72;
   --lead-glass-tint: color-mix(in srgb, var(--lead-glass-color) 30%, #151b26);
 }

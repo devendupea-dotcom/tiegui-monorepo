@@ -1,0 +1,93 @@
+.account {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  width: 100%;
+  margin-block: auto 0;
+  padding: 4px;
+  border: 1px solid var(--glass-panel-edge);
+  border-radius: 17px;
+  background: var(--glass-panel-face), color-mix(in srgb, var(--glass-paper) 80%, transparent);
+  box-shadow: inset 0 1px var(--glass-reflection), 0 5px 16px -10px var(--glass-depth);
+  color: var(--glass-ink);
+}
+.identity {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 9px 7px 12px;
+  margin: 0 3px 4px;
+  border-bottom: 1px solid var(--glass-line);
+}
+.identity > div { min-width: 0; }
+.identity strong, .identity div span {
+  display: block;
+  line-height: 1.45;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.identity div span {
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--daily-muted, var(--muted));
+}
+.person {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--glass-light) 16%, transparent);
+  color: var(--glass-accent);
+}
+:global(.portal-shell) .account > :is(a, button:global(.btn-logout)) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 9px 10px;
+  margin: 0;
+  border: none;
+  border-radius: 11px;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 550;
+  cursor: pointer;
+  text-align: start;
+  text-decoration: none;
+  white-space: normal;
+  transform: none;
+}
+.account svg { flex: none; }
+.account a svg { color: var(--glass-accent); }
+.account a svg:not(:first-child) { margin-inline-start: auto; opacity: .65; }
+:global(.portal-shell) .account > button:global(.btn-logout) {
+  margin-top: 5px;
+  position: relative;
+  color: var(--daily-muted, var(--muted));
+}
+:global(.portal-shell) .account > button:global(.btn-logout)::before {
+  content: "";
+  position: absolute;
+  inset: -3px 10px auto;
+  height: 1px;
+  background: var(--glass-line);
+}
+:global(.portal-shell) .account > :is(a, button:global(.btn-logout)):is(:hover, :active, :focus-visible) {
+  background: color-mix(in srgb, var(--glass-light) 14%, transparent);
+  color: var(--glass-accent);
+  text-decoration: none;
+  box-shadow: none;
+}
+.account > :is(a, button):focus-visible { outline: 2px solid var(--glass-accent); outline-offset: -2px; }

@@ -1,3 +1,4 @@
+import { normalizeE164 } from "@/lib/phone";
 import { resolveBusinessQuestion } from "@/lib/conversational-sms-business-answer";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
 import { addDays, addMinutes } from "date-fns";
@@ -384,10 +385,11 @@ async function bookFromSelectedOption(input: {
       },
     });
 
+    await scheduleWorkspacePush({
+      orgId: input.organization.id, kind: "booking", eventId: `hold:${hold.id}:event:${nextEvent.id}`,
+    }, tx);
     return nextEvent;
   });
-
-  await scheduleWorkspacePush({ orgId: input.organization.id, kind: "booking", eventId: `hold:${hold.id}:event:${event.id}` });
 
   if (event.assignedToUserId) {
     void enqueueGoogleSyncJob({
@@ -524,7 +526,7 @@ export async function startConversationalSmsFromMissedCall(input: {
     getConversationOrgConfig(input.orgId),
     getConversationLead(input.leadId),
   ]);
-  if (!organization || !lead) {
+  if (!organization || !lead || lead.orgId !== input.orgId || lead.phoneE164 !== normalizeE164(input.toNumberE164)) {
     return { outcome: "skipped", reason: "missing_context" };
   }
   const smsBlock = await getSmsSendBlockState({
@@ -621,7 +623,7 @@ export async function queueConversationalIntroForQuietHours(input: {
     getConversationOrgConfig(input.orgId),
     getConversationLead(input.leadId),
   ]);
-  if (!organization || !lead) {
+  if (!organization || !lead || lead.orgId !== input.orgId || lead.phoneE164 !== normalizeE164(input.toNumberE164)) {
     return { outcome: "skipped", reason: "missing_context" };
   }
   const smsBlock = await getSmsSendBlockState({
@@ -731,7 +733,7 @@ export async function handleConversationalSmsInbound(input: {
     getConversationOrgConfig(input.orgId),
     getConversationLead(input.leadId),
   ]);
-  if (!organization || !lead) {
+  if (!organization || !lead || lead.orgId !== input.orgId) {
     return { stage: "NEW", action: "IGNORED" };
   }
 
@@ -1584,7 +1586,7 @@ export async function processDueConversationalFollowUps(input?: { maxLeads?: num
   const limit = Math.max(1, Math.min(500, input?.maxLeads ?? 150));
   const dueStates = await prisma.leadConversationState.findMany({
     where: {
-      lead: { is: { deletedAt: null } },
+      lead: { is: { deletedAt: null, phoneE164: { not: null } } },
       nextFollowUpAt: { lte: now },
       stage: { in: [...ACTIVE_CONVERSATION_FOLLOW_UP_STAGES] },
       stoppedAt: null,
@@ -1626,7 +1628,8 @@ export async function processDueConversationalFollowUps(input?: { maxLeads?: num
     }
 
     const liveState = await getLiveConversationFollowUpState(item.id);
-    if (!liveState || !liveState.lead) {
+    const phoneE164 = normalizeE164(liveState?.lead?.phoneE164);
+    if (!liveState?.lead || !phoneE164 || liveState.lead.orgId !== item.orgId) {
       skipped += 1;
       continue;
     }
@@ -1662,7 +1665,7 @@ export async function processDueConversationalFollowUps(input?: { maxLeads?: num
       continue;
     }
 
-    const lead = liveState.lead as ConversationLead;
+    const lead: ConversationLead = { ...liveState.lead, phoneE164 };
     const throttledUntil = getAutomatedFollowUpThrottleUntil({
       lastOutboundAt: liveState.lead.lastOutboundAt,
       now,
@@ -1926,7 +1929,7 @@ export async function pauseConversationalAutomationForManualMessage(input: {
     getConversationOrgConfig(input.orgId),
     getConversationLead(input.leadId),
   ]);
-  if (!organization || !lead) {
+  if (!organization || !lead || lead.orgId !== input.orgId) {
     return { ok: false as const };
   }
 

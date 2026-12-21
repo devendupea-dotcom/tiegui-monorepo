@@ -1271,6 +1271,7 @@ async function MessagesTab({
               </p>
               <LeadMessageThread
                 leadId={activeLead.id}
+                missingPhone={!activeLead.phoneE164}
                 senderNumber={activeLead.org.twilioConfig?.phoneNumber || activeLead.org.smsFromNumberE164 || null}
                 templates={templates}
                 initialMessages={activeLead.messages.map((message) => ({

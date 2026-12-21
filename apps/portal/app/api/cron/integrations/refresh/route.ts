@@ -1,3 +1,4 @@
+import { trackMaintenance } from "@/lib/system-health-events";
 import { NextResponse } from "next/server";
 import { isValidCronSecret } from "@/lib/cron-auth";
 import { prisma } from "@/lib/prisma";
@@ -28,6 +29,11 @@ async function handleIntegrationRefreshCron(req: Request) {
     return authError;
   }
 
+  return trackMaintenance("/api/cron/integrations/refresh", runRefresh, result => result.ok)
+    .then(result => NextResponse.json(result));
+}
+
+async function runRefresh() {
   const soon = new Date(Date.now() + 15 * 60 * 1000);
   const accounts = await prisma.integrationAccount.findMany({
     where: {
@@ -106,14 +112,14 @@ async function handleIntegrationRefreshCron(req: Request) {
     source: "CRON",
   });
 
-  return NextResponse.json({
+  return {
     ok: errors.length === 0,
     processed: accounts.length,
     refreshed,
     skipped,
     errors,
     google,
-  });
+  };
 }
 
 export async function GET(req: Request) {

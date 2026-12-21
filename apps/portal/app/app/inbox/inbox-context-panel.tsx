@@ -36,7 +36,7 @@ export type InboxLeadContext = {
   isDemo?: boolean;
   contactName: string | null;
   businessName: string | null;
-  phoneE164: string;
+  phoneE164: string | null;
   city: string | null;
   businessType: string | null;
   status: string;
@@ -60,7 +60,7 @@ type InboxLeadUpdate = {
   id: string;
   contactName: string | null;
   businessName: string | null;
-  phoneE164: string;
+  phoneE164: string | null;
   city: string | null;
   businessType: string | null;
   status: string;
@@ -345,7 +345,7 @@ export default function InboxContextPanel({
         body: JSON.stringify({
           contactName: form.contactName || null,
           businessName: form.businessName || null,
-          phone: form.phone || null,
+          phone: form.phone.trim() || undefined,
           city: form.city || null,
           businessType: form.businessType || null,
           ...(form.status !== "BOOKED" ? { status: form.status } : {}),
@@ -576,7 +576,7 @@ export default function InboxContextPanel({
             {editing ? copy.closeEdit : copy.editContext}
           </button>
         ) : null}
-        {canManage ? (
+        {canManage && currentLeadContext.phoneE164 ? (
           <button
             className="btn secondary"
             type="button"
