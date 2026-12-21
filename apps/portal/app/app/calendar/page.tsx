@@ -5,7 +5,7 @@ import { DEFAULT_CALENDAR_TIMEZONE, DEFAULT_SLOT_MINUTES } from "@/lib/calendar/
 import { getOrgCalendarSettings, type OrgCalendarSettings } from "@/lib/calendar/availability";
 import { listWorkspaceUsers, sortWorkspaceUsersByUserRoleThenLabel } from "@/lib/workspace-users";
 import { getParam, resolveAppScope } from "../_lib/portal-scope";
-import { requireAppPageViewer } from "../_lib/portal-viewer";
+import { canShowQuickAdd, requireAppPageViewer } from "../_lib/portal-viewer";
 import PremiumJobCalendar from "./premium-job-calendar";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +21,7 @@ export default async function ClientCalendarPage(
   const nextPath = "/app/calendar";
   const scope = await resolveAppScope({ nextPath, requestedOrgId });
   const viewer = await requireAppPageViewer({ nextPath, orgId: scope.orgId });
+  const canAddLead = canShowQuickAdd(viewer, scope);
 
   try {
     const t = await getRequestTranslator();
@@ -32,9 +33,11 @@ export default async function ClientCalendarPage(
             <strong>{t("calendar.emptyTitle")}</strong>
             <p className="muted">{t("calendar.emptyBody")}</p>
             <div className="portal-empty-actions">
-              <a className="btn primary" href={`/app?quickAdd=1&orgId=${encodeURIComponent(scope.orgId)}`}>
-                {t("buttons.addLead")}
-              </a>
+              {canAddLead && (
+                <a className="btn primary" href={`/app?quickAdd=1&orgId=${encodeURIComponent(scope.orgId)}`}>
+                  {t("buttons.addLead")}
+                </a>
+              )}
               <a
                 className="btn secondary"
                 href={`/app/onboarding?step=1&orgId=${encodeURIComponent(scope.orgId)}`}
@@ -113,6 +116,7 @@ export default async function ClientCalendarPage(
         internalUser={viewer.internalUser}
         currentUserId={viewer.id}
         currentUserCalendarRole={currentUserCalendarRole}
+        canAddLead={canAddLead}
         defaultSettings={settings}
         quickScheduleLead={
           quickScheduleLead

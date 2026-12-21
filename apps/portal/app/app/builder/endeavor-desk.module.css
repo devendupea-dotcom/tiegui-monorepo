@@ -42,6 +42,7 @@
 .intro { max-width: 42ch; color: #e0eee2; font-size: .97rem; line-height: 1.5; }
 .elevation { width: 100%; display: block; color: #b6d5ba; opacity: .72; }
 .heroActions { display: flex; align-items: center; flex-wrap: wrap; column-gap: 13px; row-gap: 2px; margin: 6px 0 0; }
+.primary { composes: glass-primary from global; }
 .primary, .projectLink {
   display: inline-flex;
   align-items: center;

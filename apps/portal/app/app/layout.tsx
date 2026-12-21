@@ -1,3 +1,5 @@
+import { tourCookieName } from "@/lib/tour-invitation";
+import AppTour from "./app-tour";
 import Link from "next/link";
 import { homeScreenMetadata } from "../home-screen-metadata";
 import WorkspaceBrandLink from "./_components/workspace-brand-link";
@@ -94,6 +96,7 @@ export default async function ClientPortalLayout({
             logoPhotoId: true,
             onboardingCompletedAt: true,
             portalVertical: true,
+            allowWorkerLeadCreate: true,
           },
         })
         .catch((error) => {
@@ -135,9 +138,17 @@ export default async function ClientPortalLayout({
   const workspaceNames = workspaceRoles.length > 1
     ? await prisma.organization.findMany({
         where: { id: { in: workspaceRoles.map(({ orgId }) => orgId) } },
-        select: { id: true, name: true },
+        select: { id: true, name: true, portalVertical: true, allowWorkerLeadCreate: true },
       })
-    : onboardingOrg ? [{ id: onboardingOrg.id, name: onboardingOrg.name }] : [];
+    : onboardingOrg ? [onboardingOrg] : [];
+  const workspaces = workspaceRoles.map(({ orgId, role }) => {
+    const org = workspaceNames.find(row => row.id === orgId);
+    return {
+      orgId, role, internalUser, endeavor: orgId === endeavorOrgId,
+      portalVertical: org?.portalVertical ?? "CONTRACTOR",
+      allowWorkerLeadCreate: org?.allowWorkerLeadCreate ?? false,
+    };
+  });
   const quickAddButtonLabel = internalUser
     ? t("buttons.addLeadToWorkspace")
     : t("buttons.addLead");
@@ -224,7 +235,7 @@ export default async function ClientPortalLayout({
                 </svg>}
                 {endeavorBrand
                   ? <p>{locale.startsWith("es") ? "Entregas de viviendas" : "Home deliveries"}</p>
-                  : <WorkspaceTitle names={workspaceNames} defaultOrgId={defaultOrgId} fallback={workspaceLabel} />}
+                  : <WorkspaceTitle names={workspaceNames.map(({ id, name }) => ({ id, name }))} defaultOrgId={defaultOrgId} fallback={workspaceLabel} />}
               </div>
               <div className="portal-topbar-actions">
                 {endeavorBrand && <div className="endeavor-desktop-language"><LocaleToggle fullNames /></div>}
@@ -239,7 +250,7 @@ export default async function ClientPortalLayout({
                 <WorkspacePreferences accountId={user.id} />
                 <QuickAddLeadButton
                   dailyMenu={!endeavorBrand}
-                  workspaceRoles={workspaceRoles}
+                  workspaceRoles={workspaces}
                   defaultOrgId={defaultOrgId}
                   internalUser={internalUser}
                   calendarAccessRole={calendarAccessRole}
@@ -275,6 +286,8 @@ export default async function ClientPortalLayout({
           </div>
           <WorkspaceScrollFade rootId="workspace-content" />
         </section>
+        <AppTour marker={user.id && tourCookieName(user.id)} defaultOrgId={defaultOrgId}
+          internalUser={internalUser} endeavorOrgId={endeavorOrgId} workspaces={workspaces} />
       </main>
       </OfflineSyncBootstrap>
     </NextIntlClientProvider>

@@ -3,12 +3,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
+import { APP_TOUR_EVENT } from "./app-tour";
 import ThemeToggle from "./theme-toggle";
 import AccentPicker from "./accent-picker";
 import PushPreferences from "./push-preferences";
 
 export default function WorkspacePreferences({ accountId }: { accountId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const replay = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -81,6 +83,10 @@ export default function WorkspacePreferences({ accountId }: { accountId?: string
         onClose={() => {
           setOpen(false);
           trigger.current?.focus({ preventScroll: true });
+          if (replay.current) {
+            replay.current = false;
+            window.dispatchEvent(new Event(APP_TOUR_EVENT));
+          }
         }}
         onClick={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -100,6 +106,13 @@ export default function WorkspacePreferences({ accountId }: { accountId?: string
           </button>
         </header>
         <div className="workspace-preferences-body">
+          <button type="button" className="btn secondary" data-tour-replay aria-haspopup="dialog"
+            onClick={() => { replay.current = true; dialog.current?.close(); }}>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" /><path d="m16 8-2 6-6 2 2-6Z" />
+            </svg>
+            {spanish ? "Recorrido de la app" : "App tour"}
+          </button>
           <p>{spanish ? "Apariencia" : "Appearance"}</p>
           <ThemeToggle accountId={accountId} />
           {accountId && <AccentPicker key={accountId} accountId={accountId} />}

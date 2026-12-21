@@ -1,4 +1,5 @@
 import { changePassword, InvalidResetLink } from "@/lib/password-reset";
+import { passwordSuccessWithTour } from "@/lib/tour-invitation";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashToken } from "@/lib/tokens";
@@ -43,5 +44,5 @@ export async function POST(req: Request) {
     if (!(error instanceof InvalidResetLink)) throw error;
     return NextResponse.json({ ok: false, error: "This reset link is invalid or expired." }, { status: 400 });
   }
-  return NextResponse.json({ ok: true });
+  return passwordSuccessWithTour(req, record.userId);
 }

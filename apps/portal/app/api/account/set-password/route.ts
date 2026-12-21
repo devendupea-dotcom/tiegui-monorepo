@@ -1,4 +1,5 @@
 import { changePassword } from "@/lib/password-reset";
+import { passwordSuccessWithTour } from "@/lib/tour-invitation";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -30,5 +31,5 @@ export async function POST(req: Request) {
   if (!changed) {
     return NextResponse.json({ ok: false, error: "Sign in again." }, { status: 403 });
   }
-  return NextResponse.json({ ok: true });
+  return passwordSuccessWithTour(req, userId);
 }

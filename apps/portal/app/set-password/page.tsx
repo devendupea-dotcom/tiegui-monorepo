@@ -97,7 +97,7 @@ function SetPasswordScreen() {
       <section className="auth-card">
         <h1>Set your password</h1>
         <p className="muted">
-          For security, you need to choose a new password before continuing.
+          Choose a new password to continue. Once you’re signed in, we’ll show you around the app.
         </p>
 
         <form onSubmit={handleSubmit} className="auth-form">

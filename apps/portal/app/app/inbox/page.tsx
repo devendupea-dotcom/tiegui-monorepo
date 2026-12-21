@@ -7,7 +7,7 @@ import {
   resolveTwilioMessagingReadiness,
 } from "@/lib/twilio-readiness";
 import { getParam, resolveAppScope } from "../_lib/portal-scope";
-import { requireAppPageViewer } from "../_lib/portal-viewer";
+import { canShowQuickAdd, requireAppPageViewer } from "../_lib/portal-viewer";
 import UnifiedInbox from "./unified-inbox";
 
 export const dynamic = "force-dynamic";
@@ -67,6 +67,7 @@ export default async function ClientInboxPage(props: {
       mobileMode={getParam(searchParams?.mobile) === "1"}
       onboardingComplete={scope.onboardingComplete}
       canManage={canManage}
+      canAddLead={canShowQuickAdd(viewer, scope)}
       messagingReadinessCode={messagingReadiness.code}
       practice={practice}
       canComposeMessages={

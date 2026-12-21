@@ -1,3 +1,5 @@
+import { tourCookieName } from "@/lib/tour-invitation";
+import AppTour from "../app/app-tour";
 import TieGuiBrand from "@/components/tiegui-brand";
 import Link from "next/link";
 import { NextIntlClientProvider } from "next-intl";
@@ -67,12 +69,14 @@ export default async function HqLayout({
             <div className={styles.actions}>
               <LocaleToggle quickSwitch />
               <WorkspacePreferences accountId={user.id} />
+              {/* NextAuth serves a standalone confirmation document at this API endpoint. */}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
               <a className={styles.action} href="/api/auth/signout?callbackUrl=%2Flogin">Sign out</a>
             </div>
           </div>
           <HqNav />
           <details className={styles.tools}>
-            <summary>More tools</summary>
+            <summary data-glass="">More tools</summary>
             <div className={styles.actions}>
               <a className={styles.action} href="/contractor-demo">Contractor account · Demo</a>
               <a className={styles.action} href="/hq/messaging">Texting settings</a>
@@ -131,6 +135,7 @@ export default async function HqLayout({
             </div>
           </section>
         ) : null}
+        <AppTour marker={user.id && tourCookieName(user.id)} hq internalUser />
       </main>
     </NextIntlClientProvider>
   );

@@ -15,7 +15,7 @@ export default function HqNav() {
     <nav className={styles.nav} aria-label="HQ navigation">
       {primary.map(([href, label]) => {
         const current = pathname === href || (href !== "/hq" && pathname.startsWith(href + "/")) || (label === "Leads" && pathname.startsWith("/hq/leads/"));
-        return <a key={href} href={href} aria-current={current ? "page" : undefined}>{label}</a>;
+        return <a data-glass="nav" key={href} href={href} aria-current={current ? "page" : undefined}>{label}</a>;
       })}
     </nav>
   );

@@ -53,7 +53,7 @@ export default function ResetPasswordForm({ token }: { token: string }) {
     <main className="page auth-surface">
       <section className="auth-card">
         <h1>Reset password</h1>
-        <p className="muted">Choose a new password for your account.</p>
+        <p className="muted">Choose a new password, then sign in for a quick tour of the app.</p>
 
         <form onSubmit={handleSubmit} className="auth-form">
           <label>

@@ -1,3 +1,6 @@
+.primary { composes: glass-primary from global; }
+.secondary { composes: glass-button from global; }
+
 .page {
   --notes-ink: #172520;
   --notes-muted: #485a51;

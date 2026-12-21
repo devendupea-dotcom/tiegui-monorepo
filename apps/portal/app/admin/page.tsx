@@ -42,7 +42,7 @@ export default async function AdminPage() {
   ]);
 
   return (
-    <main className="page">
+    <main className="page admin-vault">
       <section className="card">
         <h1>Admin</h1>
         <p className="muted">Signed in as {session.user.email}</p>

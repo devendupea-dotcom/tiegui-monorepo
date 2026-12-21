@@ -1,0 +1,207 @@
+/* The same glass edge and reflection on Today, workspace controls and the
+   signed-in navigation. Keep the reading surface and printed documents flat. */
+@media screen {
+  :root :is(.portal-shell[data-workspace-appearance], #hq-workspace-content, .auth-surface, .admin-vault) {
+    --glass-light: var(--personal-accent, #65c797);
+    --glass-line: var(--daily-rule, var(--surface-card-border));
+    --glass-paper: var(--daily-paper, var(--surface));
+    --glass-ink: var(--daily-ink, var(--text));
+    --glass-accent: var(--daily-accent, var(--table-link));
+    --glass-glint: #fffe;
+    --glass-reflection: #fff9;
+    --glass-depth: rgb(20 46 38 / .13);
+    --glass-panel-edge: color-mix(in srgb, var(--glass-light) 33%, var(--glass-line));
+    --glass-panel-face: linear-gradient(145deg, color-mix(in srgb, var(--glass-light) 9%, transparent), transparent 34%);
+    --glass-panel-shadow: inset 0 1px var(--glass-reflection), 0 0 16px -5px color-mix(in srgb, var(--glass-light) 28%, transparent), 0 18px 48px -20px var(--glass-depth);
+  }
+  :root[data-theme="dark"] :is(.portal-shell[data-workspace-appearance], #hq-workspace-content, .auth-surface, .admin-vault) {
+    --glass-glint: rgb(255 255 255 / .15);
+    --glass-reflection: rgb(255 255 255 / .28);
+    --glass-depth: rgb(0 0 0 / .36);
+  }
+  /* Flex items keep their z-index even when no longer sticky. Keep the logo behind the editor. */
+  :root .daily-workspace .daily-header .mobile-portal-bar { z-index: auto; }
+  :root .daily-workspace .jobcal-modal select:not([multiple]) { height: 44px; min-height: 44px; padding-block: 6px; }
+  :root .portal-shell[data-workspace-appearance][data-endeavor-portal] { --glass-light: #d6b460; }
+}
+
+@media screen and (forced-colors: none) {
+  /* One optical treatment. Individual controls retain their native dimensions,
+     outlines and label colors. An inset edge also works on borderless buttons. */
+  :root :is(.portal-shell[data-workspace-appearance], #hq-workspace-content, .auth-surface, .admin-vault)
+    :is(
+      [data-quick-action], [data-quick-tool], [data-glass], .glass-button, .glass-primary,
+      .btn, .daily-new, .day-primary, .workspace-tool-trigger, .workspace-preferences-trigger,
+      .daily-language-switch, .mobile-portal-bar .mobile-portal-menu-btn, .mobile-portal-close-btn,
+      .workspace-preferences-header button, .workspace-tool-header button, .daily-create > div > :is(a, button),
+      .portal-side-link, .theme-toggle-btn[aria-pressed="true"], .auth-password-toggle,
+      .app-nav-link:is(.active, [aria-expanded="true"], :hover, :focus-visible),
+      .mobile-action-bar > :is([aria-current="page"], [aria-expanded="true"], [data-active]),
+      .jobcal-segment-btn, .jobcal-mobile-day-pill.active, .inbox-toolbar-action, .template-chip,
+      .lead-queue-filters > summary, .lead-search-refine summary, .inbox-row-action
+    ):where(:not(:disabled, [aria-disabled="true"], .danger, .warning, .destructive, .lead-table-action,
+           .invoice-print-shell *, .invoice-preview *, .tone-panel.danger *)) {
+    --light: var(--glass-light);
+    --glint: var(--glass-glint);
+    --reflection: var(--glass-reflection);
+    --depth: var(--glass-depth);
+    background-image:
+      radial-gradient(ellipse 95% 75% at 12% 0%, var(--glint), transparent 83%),
+      linear-gradient(150deg, transparent 42%, color-mix(in srgb, var(--light) var(--wash, 14%), transparent));
+    border-color: var(--edge, color-mix(in srgb, var(--light) var(--rim, 40%), var(--glass-line)));
+    box-shadow:
+      inset 0 1px 0 var(--reflection),
+      inset 0 -1px 3px color-mix(in srgb, var(--light) 20%, transparent),
+      0 0 10px -2px color-mix(in srgb, var(--light) var(--halo, 20%), transparent),
+      0 3px 6px -3px var(--depth);
+  }
+
+  /* Quiet, grouped controls share one level of depth. */
+  :root :is(.portal-shell, #hq-workspace-content) :is(
+    .portal-side-link, .btn-logout, .workspace-tool-trigger, .workspace-preferences-trigger, .daily-language-switch,
+    .jobcal-segment-btn, .dispatch-toggle, .inbox-filter-controls .btn, .template-chip, .lead-lanes .btn,
+    .daily-contact-switch .btn, .estimate-register-views .btn, .daily-create > div > :is(a, button),
+    .mobile-portal-bar .mobile-portal-menu-btn, .theme-toggle-btn[aria-pressed="true"]
+  ):not(:disabled, [aria-disabled="true"]) {
+    --wash: 9%;
+    --halo: 11%;
+    --rim: 24%;
+    background-color: color-mix(in srgb, var(--glass-paper) 84%, transparent);
+    color: var(--glass-ink);
+    border-radius: 10px;
+    outline-offset: 1px;
+  }
+  :root :is(.portal-shell, #hq-workspace-content) :is(
+    .workspace-tool-trigger, .workspace-preferences-trigger, .daily-language-switch,
+    .mobile-portal-bar .mobile-portal-menu-btn, .daily-create > div > :is(a, button),
+    .app-nav-link.active, .mobile-action-bar > :is([aria-current="page"], [aria-expanded="true"], [data-active])
+  ) {
+    color: var(--glass-accent);
+    /* The side rails and dock have no physical border. */
+    outline: 1px solid color-mix(in srgb, var(--glass-light) 27%, var(--glass-line));
+    outline-offset: -1px;
+  }
+  :root :is(.portal-shell, #hq-workspace-content) :is(
+    .app-nav-link, .mobile-action-bar > :is(a,button), .jobcal-segment-btn, .dispatch-toggle,
+    .inbox-filter-controls .btn, .lead-lanes .btn, .daily-contact-switch .btn, .estimate-register-views .btn,
+    .theme-toggle-btn, .jobcal-mobile-day-pill, [data-glass="nav"]
+  ):is(.active, [aria-current="page"], [aria-pressed="true"], [aria-expanded="true"], [data-active]) {
+    --wash: 24%;
+    --halo: 18%;
+    --rim: 58%;
+    background-color: var(--glass-paper);
+    color: var(--glass-accent);
+    border-radius: 11px;
+    font-weight: 700;
+  }
+
+  /* Keep the solid base on primary actions so the label stays legible. */
+  :root :is(.portal-shell, #hq-workspace-content, .auth-surface, .admin-vault)
+    :is(.daily-new, .day-primary, .btn.primary, .glass-primary, [data-glass="primary"]):not(
+      :disabled, [aria-disabled="true"], .danger, .warning, .destructive, .lead-table-action,
+      [aria-current], [aria-pressed], .invoice-print-shell *, .invoice-preview *
+    ) {
+    --glint: rgb(255 255 255 / .14);
+    --reflection: rgb(255 255 255 / .32);
+    --wash: 9%;
+    --rim: 57%;
+    --halo: 34%;
+    --edge: color-mix(in srgb, var(--glass-light) 46%, transparent);
+  }
+  :root :is(.daily-workspace, #hq-workspace-content) .daily-create > div > :is(button,a) {
+    margin-block: 6px;
+  }
+  :root .daily-workspace[data-workspace-appearance] .daily-header .portal-topbar-actions { gap: 8px; }
+  :root .daily-workspace .daily-header .daily-new { margin-left: 0; }
+  :root :is(.portal-shell, #hq-workspace-content) .workspace-preferences-body [data-tour-replay] {
+    min-height: 44px;
+    gap: 8px;
+  }
+  :root :is(.portal-shell, #hq-workspace-content) .theme-toggle-btn[aria-pressed="true"] { border-radius: 999px; }
+  :root .daily-workspace .portal-profile:has(.portal-side-link) { gap: 8px; }
+  :root .daily-workspace .portal-profile :is(.portal-side-link, .btn.btn-logout),
+  :root .daily-workspace .invoice-register .mobile-list-card-actions > a:first-child,
+  :root .daily-workspace .lead-workspace .lead-queue-card .lead-queue-actions .btn.primary,
+  :root .daily-workspace .daily-customer-profile > section:first-child > .btn.secondary,
+  :root .daily-workspace .estimate-register .estimate-register-views > .btn[aria-pressed],
+  :root .daily-workspace .expense-register .table-shell .btn[aria-pressed] {
+    padding-inline: 10px;
+    border-radius: 9px;
+    border: 1px solid var(--glass-panel-edge);
+  }
+  :root .daily-workspace .portal-profile :is(.portal-side-link, .btn.btn-logout) { min-height: 38px; }
+  :root .daily-workspace .quicklead-scroll.auth-form {
+    align-content: start;
+    gap: 18px;
+  }
+  :root .daily-workspace .quicklead-scroll header > * { margin-block: 0; }
+  :root .daily-workspace .quicklead-scroll .quicklead-more {
+    padding: 0 12px;
+    background: var(--daily-soft);
+    border: 1px solid var(--glass-panel-edge);
+  }
+  :root .daily-workspace .quicklead-more summary { padding: 12px 0; color: var(--daily-accent); }
+  :root .daily-workspace .quicklead-more-grid { margin: 0 0 14px; }
+  :root .daily-workspace .quicklead-more-grid select { min-height: 44px; }
+  :root .daily-workspace .portal-sidebar .app-nav { gap: 2px; }
+  :root .daily-workspace .portal-sidebar .app-nav-section-links { gap: 5px; }
+  :root .daily-workspace .mobile-action-bar:not([data-keyboard-open="true"]) {
+    background: color-mix(in srgb, var(--daily-paper) 96%, var(--glass-light));
+    border-color: var(--glass-panel-edge);
+    box-shadow: inset 0 1px var(--glass-reflection), 0 -5px 18px -12px var(--glass-depth);
+    gap: 3px;
+  }
+  :root .daily-workspace .daily-header {
+    background-image: linear-gradient(105deg, transparent 42%, color-mix(in srgb, var(--glass-light) 6%, transparent));
+    border-color: var(--glass-panel-edge);
+  }
+  :root .daily-workspace .portal-sidebar {
+    background-image: linear-gradient(160deg, color-mix(in srgb, var(--glass-light) 8%, transparent), transparent 34%);
+    border-color: var(--glass-panel-edge);
+  }
+
+  /* Panels get a lit perimeter. No blur on scrolling forms or long tables. */
+  :root :is(.portal-shell, #hq-workspace-content, .auth-surface)
+    :is(dialog[open]:not(.quicklead-backdrop, .mobile-portal-drawer), .quicklead-modal, .mobile-portal-drawer-card,
+      .dispatch-drawer, .jobcal-modal, .revenue-workspace-modal, .auth-card, [data-glass-panel]) {
+    background-color: var(--glass-paper);
+    background-image: var(--glass-panel-face);
+    border-color: var(--glass-panel-edge);
+    box-shadow: var(--glass-panel-shadow);
+  }
+  :root :is(.portal-shell, #hq-workspace-content, .auth-surface, .admin-vault)
+    :is(input:not([type]), input:is([type="search"],[type="text"],[type="tel"],[type="email"],[type="password"],[type="number"],[type="date"]), select, textarea):where(:not(:disabled, [readonly], [aria-invalid="true"], :user-invalid, .invoice-print-shell *, .invoice-preview *)) {
+    border-color: var(--glass-panel-edge);
+    box-shadow: inset 0 1px 3px color-mix(in srgb, var(--glass-depth) 46%, transparent);
+  }
+  :root :is(.daily-workspace, #hq-workspace-content, .auth-surface, .admin-vault)
+    :is(.btn, .app-nav-link, .workspace-preferences-trigger, .workspace-tool-trigger, .daily-language-switch,
+        .daily-new, .mobile-action-bar > *, .daily-create :is(a,button), .glass-button, .glass-primary, [data-glass], input, textarea, select):focus-visible {
+    outline: 2px solid var(--glass-accent);
+    outline-offset: 2px;
+  }
+
+  @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+    :root .daily-workspace .mobile-action-bar:not([data-keyboard-open="true"]) {
+      background-color: color-mix(in srgb, var(--daily-paper) 92%, transparent);
+      -webkit-backdrop-filter: saturate(130%) blur(12px);
+      backdrop-filter: saturate(130%) blur(12px);
+    }
+  }
+  @media (max-width: 374px) {
+    :root .daily-workspace[data-workspace-appearance] .daily-header .portal-topbar-actions { gap: 4px; }
+  }
+  @media (hover: hover) {
+    :root :is(.portal-shell, #hq-workspace-content, .auth-surface, .admin-vault)
+      :is(.btn, .daily-new, .daily-language-switch, .workspace-preferences-trigger, .workspace-tool-trigger, .glass-button, .glass-primary, [data-glass]:not(span)):not(:disabled,[aria-disabled="true"],.danger):hover {
+      --halo: 42%;
+      --rim: 72%;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :root :is(.portal-shell, #hq-workspace-content, .auth-surface, .admin-vault)
+      :is(.btn, .daily-new, .workspace-preferences-trigger, .workspace-tool-trigger, .daily-language-switch, .glass-button, .glass-primary, [data-glass]:not(span)):not(.danger,:disabled,[aria-disabled="true"]) {
+      transition: box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease;
+    }
+  }
+}

@@ -92,9 +92,13 @@ test("Today shortcuts precede both lists, with accessible tools and phone-sized 
 
 test("Today lighting respects the personal accent, forced colors and reduced motion", () => {
   const css = read("app/today-actions.module.css");
-  assert.match(css, /--light: var\(--personal-accent/);
-  assert.match(css, /background-image:\s*radial-gradient[\s\S]*linear-gradient/);
-  assert.match(css, /box-shadow:[^;]+var\(--halo\)/);
+  const glass = read("daily-glass.css");
+  assert.match(read("layout.tsx"), /import "\.\/daily-glass\.css"/);
+  assert.match(glass, /--glass-light: var\(--personal-accent/);
+  assert.match(glass, /forced-colors: none[\s\S]*\[data-quick-action\], \[data-quick-tool\]/);
+  assert.match(glass, /background-image:\s*radial-gradient[\s\S]*linear-gradient/);
+  assert.match(glass, /box-shadow:[^;]+var\(--halo, 20%\)/);
+  assert.match(css, /--wash: 17%;\s*--halo: 28%;\s*--rim: 50%/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*transition: none/);
   assert.match(css, /forced-colors: active[\s\S]*box-shadow: none/);
 });

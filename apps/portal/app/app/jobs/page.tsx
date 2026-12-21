@@ -54,6 +54,7 @@ import {
   withOrgQuery,
 } from "../_lib/portal-scope";
 import {
+  canShowQuickAdd,
   isWorkerScopedPageViewer,
   requireAppPageViewer,
 } from "../_lib/portal-viewer";
@@ -267,20 +268,25 @@ export default async function JobsPage(props: {
     orgId: scope.orgId,
     mobile: getParam(searchParams?.mobile) === "1",
   });
+  const viewer = await requireAppPageViewer({
+    nextPath: "/app/jobs",
+    orgId: scope.orgId,
+  });
+  const canAddLead = canShowQuickAdd(viewer, scope);
+  const emptyLeadBody = canAddLead ? t("jobs.onboardingEmptyBody") : t("dashboard.owner.leadEngine.emptyBody");
   if (!scope.onboardingComplete) {
     return (
       <section className="card">
         <h1>{t("jobs.title")}</h1>
         <div className="portal-empty-state">
           <strong>{t("jobs.onboardingEmptyTitle")}</strong>
-          <p className="muted">{t("jobs.onboardingEmptyBody")}</p>
+          <p className="muted">{emptyLeadBody}</p>
           <div className="portal-empty-actions">
-            <Link
-              className="btn primary"
-              href={scopedHref("/app?quickAdd=1")}
-            >
-              {t("buttons.addLead")}
-            </Link>
+            {canAddLead && (
+              <Link className="btn primary" href={scopedHref("/app?quickAdd=1")}>
+                {t("buttons.addLead")}
+              </Link>
+            )}
             <Link
               className="btn secondary"
               href={scopedHref("/app/onboarding?step=1")}
@@ -295,10 +301,6 @@ export default async function JobsPage(props: {
 
   const endeavorInquiry = isEndeavorPortal(scope.orgId);
   const simpleInquiryQueue = endeavorInquiry && lane === "pipeline";
-  const viewer = await requireAppPageViewer({
-    nextPath: "/app/jobs",
-    orgId: scope.orgId,
-  });
   const handoffs = endeavorInquiry && !viewer.internalUser && canManageAnyOrgJobs(viewer);
   const mine = handoffs && getParam(searchParams?.mine) === "1";
   const locale = await getRequestLocale();
@@ -685,7 +687,7 @@ export default async function JobsPage(props: {
       <header className="lead-workspace-head workspace-glass-heading">
         <div className="daily-contact-heading">
           <h1>{endeavorInquiry ? t("endeavor.staff.inquiryTitle") : t("appNav.jobs")}</h1>
-          {!endeavorInquiry && (viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY") && (
+          {!endeavorInquiry && canAddLead && (
             <Link className="btn primary" href={appendQuery(buildJobsHref({ page: String(pageResults.page) }), "quickAdd", "1")} prefetch={false}>
               <span aria-hidden="true">+</span> {t("buttons.addLead")}
             </Link>
@@ -931,10 +933,10 @@ export default async function JobsPage(props: {
                 ? lane === "spam"
                   ? t("jobs.emptySpamBody")
                   : t("jobs.emptyFilteredBody")
-                : t("jobs.onboardingEmptyBody")}
+                : emptyLeadBody}
             </p>
             <div className="portal-empty-actions">
-              {endeavorInquiry && (viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY") && (
+              {endeavorInquiry && canAddLead && (
                 <Link className="btn primary" href={scopedHref("/app?quickAdd=1")}>
                   {t("buttons.addLead")}
                 </Link>

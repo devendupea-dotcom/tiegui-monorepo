@@ -282,6 +282,7 @@ export default function PremiumJobCalendar({
   internalUser,
   currentUserId,
   currentUserCalendarRole,
+  canAddLead,
   defaultSettings,
   quickScheduleLead = null,
   workers,
@@ -292,6 +293,7 @@ export default function PremiumJobCalendar({
   internalUser: boolean;
   currentUserId: string;
   currentUserCalendarRole: CalendarAccessRole;
+  canAddLead: boolean;
   defaultSettings: CalendarSettings;
   quickScheduleLead?: QuickScheduleLead | null;
   workers: Worker[];
@@ -1275,7 +1277,12 @@ export default function PremiumJobCalendar({
     }
   }
 
-  function openQuickLeadFromSlot(input: SlotActionState) {
+  function openScheduleFromSlot(input: SlotActionState) {
+    // Workers can still schedule an open time without creating a new lead.
+    if (!canAddLead) {
+      openNewEvent({ dateKey: input.dateKey, minute: input.startMinute, durationMinutes: input.durationMinutes });
+      return;
+    }
     const startAt = toUtcFromLocalDateTime({
       date: input.dateKey,
       time: minutesToHHmm(input.startMinute),
@@ -1310,7 +1317,7 @@ export default function PremiumJobCalendar({
     const preferredWorkerId =
       getDefaultWorkerIds()[0] || selectedWorkerIds[0] || workers[0]?.id;
     if (!preferredWorkerId) {
-      openQuickLeadFromSlot({
+      openScheduleFromSlot({
         dateKey: dayKey,
         startMinute: defaultSettings.defaultUntimedStartHour * 60,
         durationMinutes: nextOpenDurationMinutes,
@@ -1359,7 +1366,7 @@ export default function PremiumJobCalendar({
         "yyyy-MM-dd",
       );
 
-      openQuickLeadFromSlot({
+      openScheduleFromSlot({
         dateKey: slotDateKey,
         startMinute: local.getHours() * 60 + local.getMinutes(),
         durationMinutes: nextOpenDurationMinutes,
@@ -1612,19 +1619,21 @@ export default function PremiumJobCalendar({
           <strong>{t("emptyTitle")}</strong>
           <p className="muted">{t("emptyBody")}</p>
           <div className="portal-empty-actions">
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() =>
-                openQuickLeadFromSlot({
-                  dateKey: toDateOnlyKey(focusDate),
-                  startMinute: defaultSettings.defaultUntimedStartHour * 60,
-                  durationMinutes: 30,
-                })
-              }
-            >
-              {buttonT("addLead")}
-            </button>
+            {canAddLead && (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() =>
+                  openScheduleFromSlot({
+                    dateKey: toDateOnlyKey(focusDate),
+                    startMinute: defaultSettings.defaultUntimedStartHour * 60,
+                    durationMinutes: 30,
+                  })
+                }
+              >
+                {buttonT("addLead")}
+              </button>
+            )}
             <a
               className="btn secondary"
               href={
@@ -2533,19 +2542,21 @@ export default function PremiumJobCalendar({
               >
                 {t("addEvent")}
               </button>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() =>
-                  openQuickLeadFromSlot({
-                    dateKey: toDateOnlyKey(dayPanelDate),
-                    startMinute: defaultSettings.defaultUntimedStartHour * 60,
-                    durationMinutes: 30,
-                  })
-                }
-              >
-                {buttonT("addLead")}
-              </button>
+              {canAddLead && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() =>
+                    openScheduleFromSlot({
+                      dateKey: toDateOnlyKey(dayPanelDate),
+                      startMinute: defaultSettings.defaultUntimedStartHour * 60,
+                      durationMinutes: 30,
+                    })
+                  }
+                >
+                  {buttonT("addLead")}
+                </button>
+              )}
             </div>
           ) : null}
         </aside>
@@ -2579,13 +2590,15 @@ export default function PremiumJobCalendar({
               >
                 {t("createEvent")}
               </button>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => openQuickLeadFromSlot(slotAction)}
-              >
-                {t("addLeadAndSchedule")}
-              </button>
+              {canAddLead && (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => openScheduleFromSlot(slotAction)}
+                >
+                  {t("addLeadAndSchedule")}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn secondary"

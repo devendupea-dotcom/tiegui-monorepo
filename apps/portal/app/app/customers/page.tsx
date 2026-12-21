@@ -4,7 +4,7 @@ import { getRequestI18nContext } from "@/lib/i18n";
 import { contactInitials } from "./contact-initials";
 import { customerDirectoryPage, customerDirectoryWhere, customerPath } from "@/lib/customer-directory";
 import { getParam, resolveAppScope } from "../_lib/portal-scope";
-import { isWorkerScopedPageViewer, requireAppPageViewer } from "../_lib/portal-viewer";
+import { canShowQuickAdd, isWorkerScopedPageViewer, requireAppPageViewer } from "../_lib/portal-viewer";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ export default async function CustomersPage(props: { searchParams?: Promise<Reco
       <section className="card workspace-glass-heading">
         <div className="daily-contact-heading">
           <h1>{messages.appNav.customers}</h1>
-          {(viewer.internalUser || viewer.calendarAccessRole !== "READ_ONLY") && (
+          {canShowQuickAdd(viewer, scope) && (
             <Link className="btn primary" prefetch={false} href={customerPath(path, ctx, {
               ...(query ? { q: query } : {}), page: String(page), quickAdd: "1",
             })}>

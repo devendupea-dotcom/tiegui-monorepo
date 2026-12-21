@@ -27,7 +27,7 @@ const paths = {
   all: "M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z",
 };
 
-function icon(id: TodayActionId | "all") {
+export function todayActionIcon(id: TodayActionId | "all") {
   if (id === "inbox" || id === "jobs" || id === "calendar" || id === "builder") return navIcons[id];
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[id]} /></svg>;
 }
@@ -74,7 +74,7 @@ export default function TodayActions({ workspace, companies, mobile, workQueueHr
       {companies && (
         <div className={styles.heading}>
           <h1>{es ? "Hoy en HQ" : "Today in HQ"}</h1>
-          <button className={styles.company} type="button" aria-haspopup="dialog" onClick={event => pick(null, event.currentTarget)}>
+          <button data-glass="" className={styles.company} type="button" aria-haspopup="dialog" onClick={event => pick(null, event.currentTarget)}>
             <span>{company?.name ?? choose}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </button>
@@ -84,22 +84,22 @@ export default function TodayActions({ workspace, companies, mobile, workQueueHr
         {model ? model.actions.map(({ id: key, href }) => key === "addLead" && workspace ? (
           <button key={key} type="button" className={styles.tile} data-quick-action={key} aria-haspopup="dialog"
             onClick={event => window.dispatchEvent(new CustomEvent(QUICK_ADD_LEAD_EVENT, { detail: { trigger: event.currentTarget } }))}>
-            {icon(key)}<span>{labels[key]}</span>
+            {todayActionIcon(key)}<span>{labels[key]}</span>
           </button>
         ) : (
           <Link key={key} href={href} prefetch={false} className={styles.tile} data-quick-action={key}
             id={key === "invoices" && paymentsAnchor ? "today-payments" : undefined}>
-            {icon(key)}<span>{labels[key]}</span>
+            {todayActionIcon(key)}<span>{labels[key]}</span>
           </Link>
         )) : managerActions.map(key => (
           <button key={key} type="button" className={styles.tile} data-quick-action={key} aria-haspopup="dialog"
-            onClick={event => pick(key, event.currentTarget)}>{icon(key)}<span>{labels[key]}</span></button>
+            onClick={event => pick(key, event.currentTarget)}>{todayActionIcon(key)}<span>{labels[key]}</span></button>
         ))}
         {(!model || model.tools.length > 0) && (
           <button type="button" ref={toggle} className={styles.tile} data-quick-action="all"
             aria-expanded={expanded} aria-controls={id} aria-haspopup={!model ? "dialog" : undefined}
             onClick={event => model ? setExpanded(!expanded) : pick("all", event.currentTarget)}>
-            {icon("all")}<span>{labels.all}</span>
+            {todayActionIcon("all")}<span>{labels.all}</span>
           </button>
         )}
       </div>
@@ -120,7 +120,7 @@ export default function TodayActions({ workspace, companies, mobile, workQueueHr
           onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
           <header>
             <h2 id={id + "-title"}>{pending ? labels[pending] : choose}</h2>
-            <button type="button" onClick={() => picker.current?.close()}>{es ? "Cancelar" : "Cancel"}</button>
+            <button type="button" data-glass="" onClick={() => picker.current?.close()}>{es ? "Cancelar" : "Cancel"}</button>
           </header>
           {pending && <p>{choose}</p>}
           <div>

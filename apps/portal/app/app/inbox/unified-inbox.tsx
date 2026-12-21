@@ -93,6 +93,7 @@ type UnifiedInboxProps = {
   mobileMode?: boolean;
   onboardingComplete: boolean;
   canManage: boolean;
+  canAddLead: boolean;
   messagingReadinessCode: TwilioMessagingReadinessCode;
   canComposeMessages: boolean;
   smsDisabledForWorkspace: boolean;
@@ -568,12 +569,15 @@ function isNearThreadBottom(element: HTMLDivElement | null): boolean {
   return element.scrollHeight - element.scrollTop - element.clientHeight < 120;
 }
 
+const emptyTimeline: TimelineEvent[] = [];
+
 export default function UnifiedInbox({
   orgId,
   internalUser,
   mobileMode = false,
   onboardingComplete,
   canManage,
+  canAddLead,
   messagingReadinessCode,
   canComposeMessages,
   smsDisabledForWorkspace,
@@ -643,7 +647,7 @@ export default function UnifiedInbox({
   const isDemoThread = leadContext?.isDemo === true || conversations.some(row => row.leadId === selectedLeadId && row.isDemo);
   const canSendInThread = Boolean(leadContext && (!practice || isPracticeNumber(leadContext.phoneE164)) && !isDemoThread && canManage && canComposeMessages);
   const demoLabel = es ? "Ejemplo" : "Demo";
-  const serverEvents = loadedThread?.key === threadKey ? loadedThread.events : [];
+  const serverEvents = loadedThread?.key === threadKey ? loadedThread.events : emptyTimeline;
   function setLeadContext(lead: InboxLeadContext | null) {
     setLoadedThread(current => ({ key: threadKey, lead, events: current?.key === threadKey ? current.events : [] }));
   }
@@ -657,7 +661,7 @@ export default function UnifiedInbox({
     activeThreadKeyRef.current = threadKey;
   }, [orgId, threadKey]);
   const [pendingByThread, setPendingByThread] = useState<Record<string, TimelineEvent[]>>({});
-  const pendingEvents = pendingByThread[threadKey] || [];
+  const pendingEvents = pendingByThread[threadKey] ?? emptyTimeline;
   function setPendingEvents(change: (current: TimelineEvent[]) => TimelineEvent[]) {
     setPendingByThread(current => ({ ...current, [threadKey]: change(current[threadKey] || []) }));
   }
@@ -1326,34 +1330,31 @@ export default function UnifiedInbox({
     }
   }
 
-  const handleSelectLead = useCallback(
-    (nextLeadId: string, focusReply = false) => {
-      replyFocusLeadRef.current = focusReply ? nextLeadId : null;
-      shouldStickThreadToBottomRef.current = true;
-      setShowContextDrawer(false);
-      const existingRow = conversations.find(
-        (row) => row.leadId === nextLeadId,
-      );
-      markConversationSeen(nextLeadId, existingRow?.lastEventAt || null);
-      setSelectedLeadId(nextLeadId);
-      setConversations((current) =>
-        current.map((row) =>
-          row.leadId === nextLeadId
-            ? {
-                ...row,
-                unreadCount: 0,
-                atRisk: false,
-              }
-            : row,
-        ),
-      );
-      if (isNarrow) {
-        pushInboxThreadHistory(nextLeadId);
-        setView("thread");
-      }
-    },
-    [conversations, isNarrow, markConversationSeen],
-  );
+  function handleSelectLead(nextLeadId: string, focusReply = false) {
+    replyFocusLeadRef.current = focusReply ? nextLeadId : null;
+    shouldStickThreadToBottomRef.current = true;
+    setShowContextDrawer(false);
+    const existingRow = conversations.find(
+      (row) => row.leadId === nextLeadId,
+    );
+    markConversationSeen(nextLeadId, existingRow?.lastEventAt || null);
+    setSelectedLeadId(nextLeadId);
+    setConversations((current) =>
+      current.map((row) =>
+        row.leadId === nextLeadId
+          ? {
+              ...row,
+              unreadCount: 0,
+              atRisk: false,
+            }
+          : row,
+      ),
+    );
+    if (isNarrow) {
+      pushInboxThreadHistory(nextLeadId);
+      setView("thread");
+    }
+  }
 
   function mobileRowAction(row: ConversationRow) {
     if (!isNarrow || row.isDemo || ["DNC", "NOT_INTERESTED"].includes(row.status) ||
@@ -1452,28 +1453,28 @@ export default function UnifiedInbox({
 
   const emptyInbox = (
     <div className="portal-empty-state" style={{ marginTop: 12 }}>
-      <strong>{copy.emptyTitle}</strong>
-      <ul className="portal-empty-list">
-        <li>{copy.emptyBulletOne}</li>
-        <li>{copy.emptyBulletTwo}</li>
-        <li>{copy.emptyBulletThree}</li>
-      </ul>
-      <div className="portal-empty-actions">
-        <Link
-          className="btn primary"
-          href={withOrgQuery("/app?quickAdd=1")}
-        >
-          {copy.addLead}
-        </Link>
-        {!onboardingComplete ? (
-          <Link
-            className="btn secondary"
-            href={withOrgQuery("/app/onboarding?step=1")}
-          >
-            {copy.finishOnboarding}
-          </Link>
-        ) : null}
-      </div>
+      <strong>{canManage ? copy.emptyTitle : es ? "Aún no hay actividad." : "No activity yet."}</strong>
+      {canManage && (
+        <ul className="portal-empty-list">
+          {canAddLead && <li>{copy.emptyBulletOne}</li>}
+          <li>{copy.emptyBulletTwo}</li>
+          <li>{copy.emptyBulletThree}</li>
+        </ul>
+      )}
+      {(canAddLead || !onboardingComplete) && (
+        <div className="portal-empty-actions">
+          {canAddLead && (
+            <Link className="btn primary" href={withOrgQuery("/app?quickAdd=1")}>
+              {copy.addLead}
+            </Link>
+          )}
+          {!onboardingComplete && (
+            <Link className="btn secondary" href={withOrgQuery("/app/onboarding?step=1")}>
+              {copy.finishOnboarding}
+            </Link>
+          )}
+        </div>
+      )}
     </div>
   );
   const inboxSearchInput = (

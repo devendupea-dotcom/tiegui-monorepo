@@ -23,7 +23,7 @@ import {
 import { normalizeLeadCity, resolveDirectionsAddress } from "@/lib/lead-location";
 import { KpiCard, PanelCard, StatusPill } from "../dashboard-ui";
 import { getParam, resolveAppScope, withOrgQuery } from "../_lib/portal-scope";
-import { requireAppPageViewer } from "../_lib/portal-viewer";
+import { canShowQuickAdd, requireAppPageViewer } from "../_lib/portal-viewer";
 
 export const dynamic = "force-dynamic";
 
@@ -540,7 +540,7 @@ export default async function AppTodayMobilePage(
             <Link className="btn secondary" href={inboxHref} prefetch={false}>
               Inbox
             </Link>
-            {viewer.calendarAccessRole !== "READ_ONLY" && (
+            {canShowQuickAdd(viewer, scope) && (
               <Link className="btn primary" href={addLeadHref} prefetch={false}>+ New Lead</Link>
             )}
           </div>

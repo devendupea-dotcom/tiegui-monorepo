@@ -4,18 +4,9 @@
   --paper: var(--daily-paper, var(--surface-input-bg));
   --line: var(--daily-rule, var(--surface-card-border));
   --tint: var(--daily-tint, var(--surface-soft));
-  --light: var(--personal-accent, #65c797);
-  --glint: #fffe;
-  --reflection: #fff9;
-  --depth: rgb(20 46 38 / .13);
   color: var(--ink);
   min-width: 0;
   container-type: inline-size;
-}
-:global(html[data-theme="dark"]) .actions {
-  --glint: rgb(255 255 255 / .15);
-  --reflection: rgb(255 255 255 / .28);
-  --depth: rgb(0 0 0 / .36);
 }
 .heading {
   display: flex;
@@ -67,16 +58,8 @@
   --rim: 50%;
   background: var(--paper);
   color: var(--ink);
-  border: 1px solid color-mix(in srgb, var(--light) var(--rim), var(--line));
+  border: 1px solid var(--line);
   border-radius: 15px;
-  background-image:
-    radial-gradient(ellipse 95% 75% at 12% 0%, var(--glint), transparent 83%),
-    linear-gradient(150deg, transparent 42%, color-mix(in srgb, var(--light) var(--wash), transparent));
-  box-shadow:
-    inset 0 1px 0 var(--reflection),
-    inset 0 -1px 3px color-mix(in srgb, var(--light) 20%, transparent),
-    0 0 10px -2px color-mix(in srgb, var(--light) var(--halo), transparent),
-    0 3px 6px -3px var(--depth);
   transition: box-shadow 160ms ease, border-color 160ms ease, transform 120ms ease;
   font: 600 .84375rem/1.22 var(--font-ui);
   letter-spacing: -.012em;
@@ -113,7 +96,7 @@
 }
 .grid .tile[aria-expanded="true"] {
   background-color: var(--tint);
-  border-color: var(--accent);
+  --edge: var(--accent);
 }
 .tools:not([hidden]) {
   margin-top: 14px;

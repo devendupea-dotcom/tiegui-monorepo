@@ -1,3 +1,6 @@
+.action { composes: glass-button from global; }
+.primary { composes: glass-primary from global; }
+
 .shell {
   --hq-line: var(--polish-hairline, var(--surface-card-border));
   --hq-panel: var(--polish-panel, var(--surface-input-bg));

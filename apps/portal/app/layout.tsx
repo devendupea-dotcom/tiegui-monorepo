@@ -13,6 +13,7 @@ import "./daily-workspace.css";
 import "./daily-operations.css";
 import "./daily-contacts.css";
 import "./daily-finance.css";
+import "./daily-glass.css";
 import PortalBrowserStorage from "./providers";
 import PreserveSamePathScroll from "./_components/preserve-same-path-scroll";
 

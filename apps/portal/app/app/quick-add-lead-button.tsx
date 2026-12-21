@@ -5,7 +5,7 @@ import { QUICK_ADD_LEAD_EVENT } from "@/lib/workspace-quick-add";
 import { buildWorkspaceHref } from "@/lib/workspace-tools";
 
 import Link from "next/link";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { CalendarAccessRole } from "@prisma/client";
 import {
@@ -29,7 +29,7 @@ type QuickAddLeadButtonProps = {
   label?: string;
   compactLabel?: string;
   dailyMenu?: boolean;
-  workspaceRoles?: { orgId: string; role: CalendarAccessRole }[];
+  workspaceRoles?: { orgId: string; role: CalendarAccessRole; allowWorkerLeadCreate: boolean }[];
   className?: string;
 };
 
@@ -118,12 +118,38 @@ export default function QuickAddLeadButton({
   defaultOrgId,
   internalUser,
   calendarAccessRole,
+  workspaceRoles,
+  ...button
+}: QuickAddLeadButtonProps) {
+  // The layout persists across workspace switches. Only mount the form and its
+  // event/query listeners for the currently selected, permitted workspace.
+  const resolvedOrgId = useSearchParams().get("orgId")?.trim() || defaultOrgId || "";
+  const selected = workspaceRoles?.find(({ orgId }) => orgId === resolvedOrgId);
+  const selectedRole = workspaceRoles ? selected?.role : calendarAccessRole;
+  const canInvoice = internalUser || selectedRole === "OWNER" || selectedRole === "ADMIN";
+  const canOpen = Boolean(resolvedOrgId) && (canInvoice || selectedRole === "WORKER");
+  if (!canOpen) {
+    return null;
+  }
+  if (!canInvoice && selected?.allowWorkerLeadCreate === false) {
+    return button.dailyMenu
+      ? <DailyCreateButton key={resolvedOrgId} orgId={resolvedOrgId} canAddLead={false} />
+      : null;
+  }
+  return <QuickAddLeadForm key={resolvedOrgId} {...button} resolvedOrgId={resolvedOrgId} canInvoice={canInvoice} />;
+}
+
+function QuickAddLeadForm({
+  resolvedOrgId,
+  canInvoice,
   label = "Add Lead",
   compactLabel,
   dailyMenu = false,
-  workspaceRoles,
   className,
-}: QuickAddLeadButtonProps) {
+}: Pick<QuickAddLeadButtonProps, "label" | "compactLabel" | "dailyMenu" | "className"> & {
+  resolvedOrgId: string;
+  canInvoice: boolean;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -210,21 +236,6 @@ export default function QuickAddLeadButton({
 
   const quickAddRequested = searchParams.get("quickAdd") === "1";
 
-  const resolvedOrgId = useMemo(() => {
-    const queryOrgId = searchParams.get("orgId")?.trim() || "";
-    if (queryOrgId) return queryOrgId;
-    return defaultOrgId || "";
-  }, [defaultOrgId, searchParams]);
-
-  // Next keeps this layout mounted when switching the selected organization.
-  const selectedRole = workspaceRoles
-    ? workspaceRoles.find(({ orgId }) => orgId === resolvedOrgId)?.role
-    : calendarAccessRole;
-  const canInvoice = internalUser || selectedRole === "OWNER" || selectedRole === "ADMIN";
-  const canOpen =
-    Boolean(resolvedOrgId) &&
-    (canInvoice || selectedRole === "WORKER");
-
   function clearQuickAddParams() {
     // These parameters only seed the dialog. A route fetch on close can race the next tap.
     const url = new URL(window.location.href);
@@ -304,7 +315,7 @@ export default function QuickAddLeadButton({
   }
 
   useEffect(() => {
-    if (!canOpen || open) return;
+    if (open) return;
     function openFromDock(event: Event) {
       const trigger = (event as CustomEvent<{trigger?: HTMLElement}>).detail?.trigger;
       openModal(trigger instanceof HTMLElement ? trigger : undefined);
@@ -313,7 +324,7 @@ export default function QuickAddLeadButton({
     return () => window.removeEventListener(QUICK_ADD_LEAD_EVENT, openFromDock);
     // The modal already resets and reads current scheduling parameters when opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canOpen, open, quickAddRequested, searchParams]);
+  }, [open, quickAddRequested, searchParams]);
 
   useEffect(() => {
     if (!quickAddRequested) {
@@ -322,12 +333,11 @@ export default function QuickAddLeadButton({
   }, [quickAddRequested]);
 
   useEffect(() => {
-    if (!canOpen) return;
     if (!quickAddRequested || open || suppressQuickAddAutoOpen) return;
     openModal();
     // We intentionally react only to query transitions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canOpen, quickAddRequested, open, suppressQuickAddAutoOpen]);
+  }, [quickAddRequested, open, suppressQuickAddAutoOpen]);
 
   useEffect(() => {
     if (!toast) return;
@@ -518,7 +528,7 @@ export default function QuickAddLeadButton({
   }
 
   async function submitLead(mode: SubmitMode, options?: SubmitOptions) {
-    if (!canOpen || submitLock.current || savedLeadRef.current) return;
+    if (submitLock.current || savedLeadRef.current) return;
 
     const finalSchedule = mode === "schedule" || scheduleNow;
 
@@ -659,10 +669,6 @@ export default function QuickAddLeadButton({
       submitLock.current = false;
       setSubmitting(false);
     }
-  }
-
-  if (!canOpen) {
-    return null;
   }
 
   return (
@@ -846,6 +852,7 @@ export default function QuickAddLeadButton({
                       <label>
                         Email (optional)
                         <input
+                          inputMode="email"
                           value={email}
                           onChange={(event) => setEmail(event.target.value)}
                           placeholder="customer@email.com"
