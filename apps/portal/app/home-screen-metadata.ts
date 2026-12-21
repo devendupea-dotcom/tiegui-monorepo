@@ -5,5 +5,5 @@ export const homeScreenMetadata: Metadata = {
   applicationName: "TieGui",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "TieGui", statusBarStyle: "default" },
-  icons: { apple: [{ url: "/app-icons/180.png", sizes: "180x180", type: "image/png" }] },
+  icons: { apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }] },
 };

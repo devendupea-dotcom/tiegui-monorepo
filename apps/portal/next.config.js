@@ -46,6 +46,16 @@ function isKnownServerInstrumentationWarning(warning) {
 const nextConfig = {
   reactStrictMode: true,
   devIndicators: false,
+  async rewrites() {
+    // Safari can request these directly when saving a page to the Home Screen.
+    // Serve our prebuilt, opaque logo at each URL without redirecting the device.
+    return [
+      "/apple-touch-icon.png",
+      "/apple-touch-icon-precomposed.png",
+      "/apple-touch-icon-180x180.png",
+      "/apple-touch-icon-180x180-precomposed.png",
+    ].map((source) => ({ source, destination: "/app-icons/180.png" }));
+  },
   async headers() {
     const isProduction = process.env.NODE_ENV === "production";
     const privateHeaders = [

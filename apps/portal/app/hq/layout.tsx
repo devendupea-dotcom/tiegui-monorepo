@@ -1,5 +1,6 @@
 import { tourCookieName } from "@/lib/tour-invitation";
 import AppTour from "../app/app-tour";
+import { homeScreenMetadata } from "../home-screen-metadata";
 import TieGuiBrand from "@/components/tiegui-brand";
 import Link from "next/link";
 import { NextIntlClientProvider } from "next-intl";
@@ -13,6 +14,8 @@ import WorkspacePreferences from "../app/workspace-preferences";
 import styles from "./hq.module.css";
 import PortalActionFeedback from "../_components/portal-action-feedback";
 import WorkspaceScrollFade from "../_components/workspace-scroll-fade";
+
+export const metadata = homeScreenMetadata;
 
 export default async function HqLayout({
   children,
