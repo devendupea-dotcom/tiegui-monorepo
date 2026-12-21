@@ -6,6 +6,9 @@ import { buildSecurityHeaders } from "../../packages/security-headers/index.mjs"
 const withSerwist = withSerwistInit({
   swSrc: "app/sw.ts",
   register: false,
+  // The outbox replays on reconnect. A full reload can interrupt that
+  // request and discard unsent Quick Add fields, notes and photos.
+  reloadOnOnline: false,
   swDest: "public/sw.js",
   disable: process.env.NODE_ENV !== "production",
 });

@@ -4,6 +4,13 @@ import { readFileSync } from "node:fs";
 import { isPublicBuildAsset, purgeLegacyPortalCaches } from "../lib/service-worker-cache-policy.ts";
 
 const origin = "https://example.test";
+test("reconnecting leaves drafts and pending outbox requests in the current page", () => {
+  const config = readFileSync(new URL("../next.config.js", import.meta.url), "utf8");
+  assert.match(config, /withSerwistInit\(\{[^}]*\breloadOnOnline:\s*false\b/);
+  const sync = readFileSync(new URL("../app/offline-sync-bootstrap.tsx", import.meta.url), "utf8");
+  assert.match(sync, /addEventListener\("online", runReplay\)/);
+});
+
 test("worker precaches same-origin public build assets only", () => {
   for (const url of ["/_next/static/chunks/demo.js", "/_next/static/css/demo.css", "/_next/static/media/demo.woff2"]) {
     assert.equal(isPublicBuildAsset(url, origin), true);
