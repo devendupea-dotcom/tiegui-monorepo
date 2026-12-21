@@ -7,6 +7,7 @@ import { endeavorPortalOrgId, getEndeavorPortalBrand, getEndeavorPreviewBrand } 
 import { NextIntlClientProvider, createTranslator } from "next-intl";
 import type { CalendarAccessRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { canSetUpLegacyProfile } from "@/lib/legacy-workspace-profile";
 import { isInternalRole, requireSessionUser } from "@/lib/session";
 import {
   AppApiError,
@@ -119,10 +120,14 @@ export default async function ClientPortalLayout({
     ? await getEndeavorPortalBrand(onboardingOrg)
     : null;
   const previewBrand = internalUser ? getEndeavorPreviewBrand() : null;
+  const usesProfileSetup = onboardingOrg && canSetUpLegacyProfile({
+    orgId: onboardingOrg.id, internalUser, calendarAccessRole,
+  });
   const showOnboardingReminder =
     !internalUser &&
     (calendarAccessRole === "OWNER" || calendarAccessRole === "ADMIN") &&
     !endeavorBrand &&
+    !usesProfileSetup &&
     onboardingOrg !== null &&
     !onboardingOrg.onboardingCompletedAt;
   const brandTitle = internalUser

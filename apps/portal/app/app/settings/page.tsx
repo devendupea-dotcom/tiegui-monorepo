@@ -6,6 +6,7 @@ import { addDays } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
 import { Prisma, type CalendarAccessRole, type MembershipStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { canSetUpLegacyProfile, LEGACY_PROFILE_PATH } from "@/lib/legacy-workspace-profile";
 import { isR2Configured } from "@/lib/r2";
 import {
   computeAvailabilityForWorker,
@@ -1972,6 +1973,13 @@ export default async function ClientSettingsPage(
         <p className="muted">
           {t("settings.subtitle", { organizationName: organization.name })}
         </p>
+        {canSetUpLegacyProfile(viewer) && (
+          <article className="settings-integration-card">
+            <h2>My profile</h2>
+            <p className="muted">Change your name, business contact details, logo, and time zone.</p>
+            <Link className="btn primary" href={withOrgQuery(LEGACY_PROFILE_PATH, scope.orgId)}>Edit profile</Link>
+          </article>
+        )}
         <div className="settings-integrations-grid" style={{ marginTop: 12 }}>
           <article className="settings-integration-card"><strong>Contracts &amp; signatures</strong><p className="settings-integration-status">Your agreements, ready to accept.</p><p className="muted">Save contract wording or PDFs and send them for signature with invoices.</p><Link className="btn secondary" href={withOrgQuery("/app/settings/contracts",scope.orgId,scope.internalUser)}>Manage contracts</Link></article>
 

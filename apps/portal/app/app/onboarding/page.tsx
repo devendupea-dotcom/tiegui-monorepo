@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formatInTimeZone } from "date-fns-tz";
 import { prisma } from "@/lib/prisma";
+import { canSetUpLegacyProfile, LEGACY_PROFILE_PATH } from "@/lib/legacy-workspace-profile";
 import { normalizeE164 } from "@/lib/phone";
 import { sendOutboundSms } from "@/lib/sms";
 import { computeAvailabilityForWorker, getOrgCalendarSettings } from "@/lib/calendar/availability";
@@ -966,7 +967,10 @@ export default async function AppOnboardingPage(
   const searchParams = await props.searchParams;
   const requestedOrgId = getParam(searchParams?.orgId);
   const scope = await resolveAppScope({ nextPath: "/app/onboarding", requestedOrgId });
-  await requireOnboardingEditor(scope.orgId);
+  const actor = await requireOnboardingEditor(scope.orgId);
+  if (!scope.onboardingComplete && canSetUpLegacyProfile(actor)) {
+    redirect(withOrgQuery(LEGACY_PROFILE_PATH, scope.orgId));
+  }
 
   const step = clampStep(getParam(searchParams?.step) || "1");
   const activeStep: VisibleOnboardingStep = step === 5 ? 4 : step;
