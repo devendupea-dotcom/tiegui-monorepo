@@ -10,8 +10,8 @@ type Config = {
   defaultOrgId: string | null;
 };
 type Locale = "en" | "es";
-type Action = "status" | "subscribe" | "unsubscribe" | "test";
-type Status = "checking" | "on" | "off" | "tested" | "install" | "unsupported" | "blocked"
+type Action = "status" | "subscribe" | "unsubscribe" | "test" | "test-delayed";
+type Status = "checking" | "on" | "off" | "tested" | "scheduled" | "install" | "unsupported" | "blocked"
   | "dismissed" | "expired" | "error" | "unavailable";
 
 export function selectedPushWorkspace(config: Config, requested: string | null) {
@@ -64,7 +64,7 @@ export async function pushAction(
       applicationServerKey: applicationServerKey(config.publicKey),
     });
   }
-  if (!subscription) return action === "test" ? "expired" : "off";
+  if (!subscription) return action === "test" || action === "test-delayed" ? "expired" : "off";
   signal.throwIfAborted();
   const response = await fetch("/api/push", {
     method: "POST",
@@ -83,6 +83,7 @@ export async function pushAction(
     return response.status === 410 ? "expired" : "off";
   }
   if (typeof result.enabled !== "boolean") return "error";
+  if (action === "test-delayed") return response.status === 202 && result.enabled ? "scheduled" : "error";
   if (action === "test") return result.enabled ? "tested" : "expired";
   if (action === "subscribe" && !result.enabled) return "error";
   return result.enabled ? "on" : "off";
@@ -142,14 +143,25 @@ export default function PushPreferences() {
     }
   }
 
+  useEffect(() => {
+    if (status !== "scheduled") return;
+    // Only reset the controls here. Delivery does not depend on this timer.
+    const timer = window.setTimeout(() => setStatus("on"), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
   if (status === "unavailable" || (!config && status === "checking")) return null;
   const selected = config?.workspaces.find(workspace => workspace.id === orgId);
-  const enabled = status === "on" || status === "tested";
+  const scheduled = status === "scheduled";
+  const enabled = status === "on" || status === "tested" || scheduled;
   const allowEnable = status === "off" || status === "dismissed" || status === "expired";
   const messages = {
     checking: es ? "Consultando…" : "Checking…",
     on: es ? "Activadas en este dispositivo." : "On for this device.",
     off: es ? "Desactivadas en este dispositivo." : "Off for this device.",
+    scheduled: es
+      ? "Prueba en 30 segundos. Cierra TieGui sin cerrar sesión y bloquea la pantalla."
+      : "Test scheduled in 30 seconds. Close TieGui without signing out and lock your screen.",
     tested: es ? "Se solicitó una notificación de prueba." : "Test notification requested.",
     install: es
       ? "Abre TieGui en Safari, toca Compartir y elige Agregar a inicio. Abre TieGui desde el ícono para activar las notificaciones."
@@ -215,7 +227,10 @@ export default function PushPreferences() {
         )}
         {enabled && (
           <>
-            <button type="button" data-push-action="test" disabled={busy} onClick={() => void run("test")}>
+            <button type="button" data-push-action="test-delayed" disabled={busy || scheduled} onClick={() => void run("test-delayed")}>
+              {es ? "Probar en 30 segundos" : "Test in 30 seconds"}
+            </button>
+            <button type="button" data-push-action="test" disabled={busy || scheduled} onClick={() => void run("test")}>
               {es ? "Enviar prueba" : "Send test"}
             </button>
             <button type="button" data-push-action="unsubscribe" disabled={busy} onClick={() => void run("unsubscribe")}>

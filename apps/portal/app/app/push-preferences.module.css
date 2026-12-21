@@ -107,7 +107,11 @@
   border-color: transparent;
 }
 
-.panel button[data-push-action="test"] {
+.panel button[data-push-action="test-delayed"] {
+  flex-basis: 100%;
+}
+
+.panel button:is([data-push-action="test"], [data-push-action="test-delayed"]) {
   color: var(--push-accent);
   background: var(--daily-tint, var(--workspace-glass));
 }

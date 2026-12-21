@@ -146,3 +146,16 @@ test("inactive service workers and canceled prompts cannot submit a preference",
   await assert.rejects(result, { name: "AbortError" });
   assert.deepEqual(pending.events, ["prompt"]);
 });
+
+test("the closed-app test uses the current device and only reports scheduled after acceptance", async () => {
+  const phone = browser({ status: 202 });
+  assert.equal(await phone.run("test-delayed"), "scheduled");
+  assert.deepEqual(phone.events, ["registration", "test-delayed"]);
+  assert.equal(phone.api[0].orgId, "elm");
+  assert.equal(phone.api[0].locale, "es");
+  assert.equal(await browser().run("test-delayed"), "error");
+  assert.equal(await browser({ status: 429 }).run("test-delayed"), "error");
+  const missing = browser({ existing: false });
+  assert.equal(await missing.run("test-delayed"), "expired");
+  assert.deepEqual(missing.events, ["registration"]);
+});

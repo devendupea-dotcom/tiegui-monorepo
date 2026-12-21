@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type { NextRequest } from "next/server";
+import { setTimeout as delay } from "node:timers/promises";
+import { after, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { AppApiError, requireAppApiActor, type AppApiActor } from "@/lib/app-api-permissions";
 import { normalizeEnvValue } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
-import { deliverDevicePush } from "@/lib/push-delivery";
+import { deliverDelayedTest, deliverDevicePush } from "@/lib/push-delivery";
 import { parsePushSubscription, validPushWorkspace, type PushDevice } from "@/lib/push-policy";
 import { deviceKey, isActiveDevice, pushConfig, replaceDevice } from "@/lib/push-store";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
 import { hashToken } from "@/lib/tokens";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 const json = (value: object, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
 const fail = (status: number) => json({ error: "Notifications unavailable." }, status);
@@ -60,15 +62,16 @@ export async function POST(req: NextRequest) {
     const body = JSON.parse(text);
     const { action, orgId, locale } = body ?? {};
     const subscription = parsePushSubscription(body?.subscription);
-    if (!subscription || !["subscribe", "unsubscribe", "status", "test", "refresh"].includes(action) ||
+    if (!subscription || !["subscribe", "unsubscribe", "status", "test", "test-delayed", "refresh"].includes(action) ||
         (locale !== "en" && locale !== "es")) return fail(400);
     if (action !== "refresh") {
       if (!validPushWorkspace(orgId)) return fail(400);
       if (!permitted(actor, orgId)) return fail(403);
     }
+    const isTest = action === "test" || action === "test-delayed";
     const rate = await checkSlidingWindowLimit({
-      identifier: actor.id, prefix: action === "test" ? "push-test" : "push-registration",
-      limit: action === "test" ? 3 : 60, windowSeconds: 60,
+      identifier: actor.id, prefix: isTest ? "push-test" : "push-registration",
+      limit: isTest ? 3 : 60, windowSeconds: 60,
     });
     if (!rate.ok) return fail(429);
 
@@ -83,9 +86,22 @@ export async function POST(req: NextRequest) {
     const orgs = new Set(current?.orgIds.filter(org => permitted(actor, org)) ?? []);
     const status = () => ({ enabled: orgs.has(orgId), hasSubscriptions: orgs.size > 0 });
     if (action === "status") return json(status());
-    if (action === "test") {
+    if (isTest) {
       if (!current || !orgs.has(orgId)) return json(status(), 410);
-      const result = await deliverDevicePush(config, current, { kind: "test", locale, orgId, tag: randomUUID() });
+      const payload = { kind: "test", locale, orgId, tag: randomUUID() } as const;
+      if (action === "test-delayed") {
+        // Continue server-side after the response so the phone can close the app.
+        after(async () => {
+          try {
+            await delay(30_000);
+            await deliverDelayedTest(config, current, payload);
+          } catch {
+            console.warn("Delayed push test could not be completed.");
+          }
+        });
+        return json(status(), 202);
+      }
+      const result = await deliverDevicePush(config, current, payload);
       if (result === "expired") return json(off, 410);
       if (result !== "accepted") return fail(result === "stale" ? 409 : 502);
       return json(status());
