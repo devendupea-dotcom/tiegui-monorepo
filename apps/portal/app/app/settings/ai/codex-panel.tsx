@@ -53,7 +53,7 @@ export default function CodexPanel() {
         ? "Abre Codex con tu propia cuenta. Si preparas un borrador, cópialo, pégalo en Codex y revísalo antes de enviarlo. Tu plan puede generar cargos."
         : "Open Codex with your own account. If you prepare a draft, copy it, paste it into Codex and review it before submitting. Charges may apply under your plan."}</p>
       <label htmlFor="codex-text">{es ? "Borrador para Codex (opcional)" : "Codex draft (optional)"}</label>
-      <textarea id="codex-text" dir="auto" rows={4} maxLength={12000} readOnly={locked} value={draft}
+      <textarea id="codex-text" ref={field} dir="auto" rows={4} maxLength={12000} readOnly={locked} value={draft}
         autoComplete="off" autoCorrect="off" spellCheck={false} aria-invalid={blocked}
         aria-describedby={blocked ? "codex-warning" : "codex-hint"}
         onChange={event => { if (!locked) setDraft(event.target.value); }}
