@@ -1,6 +1,7 @@
 import { healthIncident } from "@/lib/system-health-events";
 import { Prisma, type LeadSourceChannel } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { DUPEA_SOURCE, mirrorBooking, validBooking } from "@/lib/dupea-booking";
 import { getClientIpFromHeaders } from "@/lib/auth-rate-limit";
 import { hasLeadSeedSignal } from "@/lib/lead-seed-review";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
@@ -605,6 +606,20 @@ export async function POST(req: Request) {
     }
 
     const parsedBody = JSON.parse(rawBody) as unknown;
+    if (source.id === DUPEA_SOURCE && parsedBody && typeof parsedBody === "object" && "booking" in parsedBody) {
+      const { booking, ...contact } = parsedBody;
+      const key = authHeaders.value.idempotencyKey;
+      if (!validBooking(booking, key)) return jsonError("Invalid booking.", 400);
+      const normalized = normalizeWebsiteLeadPayload(contact);
+      if (!normalized.ok) return jsonError(normalized.error, normalized.status);
+      submission = JSON.stringify([source.id, key]);
+      const result = await prisma.$transaction(async tx => {
+        await lockInboundLeadPhone(tx, source.orgId, normalized.value.phoneE164);
+        return mirrorBooking(tx, source.orgId, normalized.value, booking, requestHash);
+      });
+      await healthIncident("WEBSITE_INTAKE", submission, false);
+      return NextResponse.json({ok:true, sourceId:source.id, bookingKey:key, ...result});
+    }
     const payload = normalizeWebsiteLeadPayload(parsedBody);
     if (!payload.ok) {
       return jsonError(payload.error, payload.status);
