@@ -109,3 +109,13 @@
 @media (max-width: 480px) {
   .row button:global(.btn) { flex: auto; }
 }
+
+.tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.tools button:global(.btn) {
+  min-height: 44px;
+  white-space: normal;
+}

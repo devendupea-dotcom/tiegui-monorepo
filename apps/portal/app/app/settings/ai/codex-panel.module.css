@@ -1,0 +1,55 @@
+.panel:global(.card) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: min(100%, 46rem);
+  min-width: 0;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  color: var(--text);
+}
+
+.panel h2 { font-size: 1.15rem; margin: 0; }
+.panel p { line-height: 1.55; margin: 0; }
+.panel label { font-weight: 650; }
+.panel textarea {
+  min-height: 96px;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 35%, var(--border));
+  color: var(--text);
+  background: var(--input-bg);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.panel textarea:read-only { background: var(--surface-2); }
+.panel [role="alert"] { border-inline-start: 4px solid var(--danger); padding-inline-start: 12px; }
+.hint { color: var(--daily-muted, var(--muted)); font-size: .87rem; }
+.status:empty { display: none; }
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.panel .status + .hint {
+  border-top: 1px solid var(--glass-panel-edge, var(--border));
+  padding-top: 12px;
+}
+.actions :is(button, a):global(.btn) { min-height: 44px; white-space: normal; }
+.panel :is(button, textarea, a):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  .actions :is(button, a):global(.btn) { flex: auto; }
+}

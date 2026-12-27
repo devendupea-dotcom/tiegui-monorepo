@@ -40,7 +40,7 @@ function describeError(code: string, es: boolean) {
   }
 }
 
-export default function ClaudePanel({ actorId }: { actorId: string }) {
+export default function ClaudePanel({ actorId, active }: { actorId: string; active: boolean }) {
   const es = useLocale().startsWith("es");
   const keyInput = useRef<HTMLInputElement>(null);
   const consentInput = useRef<HTMLInputElement>(null);
@@ -154,11 +154,15 @@ export default function ClaudePanel({ actorId }: { actorId: string }) {
   }, [run, clearDraft]);
 
   useEffect(() => {
+    if (!active) {
+      if (keyInput.current) keyInput.current.value = "";
+      return;
+    }
     if (error && !busy) notice.current?.focus();
     else if (change === "replace") keyInput.current?.focus();
     else if (opinion) answerHeading.current?.focus();
     else if (review && !busy) consentInput.current?.focus();
-  }, [error, busy, change, opinion, review]);
+  }, [active, error, busy, change, opinion, review]);
 
   function connect() {
     const input = keyInput.current;
@@ -174,10 +178,6 @@ export default function ClaudePanel({ actorId }: { actorId: string }) {
 
   return (
     <div className={`${styles.panel} sentry-block`} data-sentry-block="">
-      <header>
-        <p className={styles.label}>{es ? "Configuración personal" : "Personal settings"}</p>
-        <h1>{es ? "Conexiones de IA" : "AI connections"}</h1>
-      </header>
       <section className={`card ${styles.card}`} aria-labelledby="claude-title">
         <div className={styles.row}>
           <h2 id="claude-title">Claude Opus 5.6</h2>
