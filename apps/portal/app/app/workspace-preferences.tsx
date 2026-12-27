@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useLocale } from "next-intl";
 import { trapDialogFocus } from "@/lib/dialog-focus";
 import { APP_TOUR_EVENT } from "./app-tour";
@@ -113,6 +114,16 @@ export default function WorkspacePreferences({ accountId }: { accountId?: string
             </svg>
             {spanish ? "Recorrido de la app" : "App tour"}
           </button>
+          {accountId && (
+            <Link className="btn secondary" href="/app/settings/ai" prefetch={false}
+              style={{ minHeight: 44, gap: 8 }} onClick={() => dialog.current?.close()}>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M10 3c0 6 2 9 8 9-6 0-8 3-8 9 0-6-2-9-8-9 6 0 8-3 8-9ZM19 2v6m-3-3h6" />
+              </svg>
+              {spanish ? "Conexiones de IA" : "AI connections"}
+            </Link>
+          )}
           <p>{spanish ? "Apariencia" : "Appearance"}</p>
           <ThemeToggle accountId={accountId} />
           {accountId && <AccentPicker key={accountId} accountId={accountId} />}

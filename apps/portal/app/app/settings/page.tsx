@@ -1981,6 +1981,15 @@ export default async function ClientSettingsPage(
           </article>
         )}
         <div className="settings-integrations-grid" style={{ marginTop: 12 }}>
+          <article className="settings-integration-card">
+            <strong>{isSpanish ? "Conexiones de IA" : "AI connections"}</strong>
+            <p className="muted">{isSpanish
+              ? "Consulta a Claude Opus con tu propia clave de API."
+              : "Ask Claude Opus for a second opinion with your own API key."}</p>
+            <Link className="btn secondary" href="/app/settings/ai" prefetch={false}>
+              {isSpanish ? "Abrir Claude" : "Open Claude"}
+            </Link>
+          </article>
           <article className="settings-integration-card"><strong>Contracts &amp; signatures</strong><p className="settings-integration-status">Your agreements, ready to accept.</p><p className="muted">Save contract wording or PDFs and send them for signature with invoices.</p><Link className="btn secondary" href={withOrgQuery("/app/settings/contracts",scope.orgId,scope.internalUser)}>Manage contracts</Link></article>
 
           <article className="settings-integration-card">
