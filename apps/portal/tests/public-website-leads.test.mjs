@@ -282,3 +282,28 @@ test("website lead route records checked SMS opt-in into structured consent", as
   assert.match(source, /keyword:\s*"WEB_FORM"/);
   assert.match(source, /consentMethod:\s*"signed_website_lead_form"/);
 });
+
+test("Endeavor phone callbacks and website SMS preserve independent versioned proof", () => {
+  const source = { portalVertical: "HOMEBUILDER", allowedOrigin: "https://endeavorhomesnw.com" };
+  const now = new Date().toISOString();
+  const base = { name: "Example", phone: "+12065550100", sourcePath: "/contact" };
+  const cb = { phoneCallbackRequested: true,
+    phoneCallbackRequestText: "Please have someone from Endeavor Homes NW call me about this inquiry.",
+    phoneCallbackRequestedAt: now, phoneCallbackRequestVersion: "ehnw-callback-v1" };
+  const sms = { smsOptIn: true,
+    smsConsentText: "I agree to non-marketing inquiry texts. Reply HELP for help or STOP to opt out.",
+    smsConsentCapturedAt: now, smsConsentPageUrl: "https://endeavorhomesnw.com/contact#lead",
+    smsConsentVersion: "ehnw-inquiry-sms-v1" };
+  const callOnly = normalizeWebsiteLeadPayload({ ...base, ...cb, smsOptIn: false }, source);
+  assert.equal(callOnly.value.phoneCallback.version, cb.phoneCallbackRequestVersion);
+  assert.equal(callOnly.value.phoneCallback.requestedAt, now);
+  assert.equal(callOnly.value.smsOptIn, false);
+  const textOnly = normalizeWebsiteLeadPayload({ ...base, ...sms, phoneCallbackRequested: false }, source);
+  assert.equal(textOnly.value.phoneCallback, undefined);
+  assert.equal(textOnly.value.smsConsentVersion, sms.smsConsentVersion);
+  assert.equal(normalizeWebsiteLeadPayload({ ...base, ...cb, ...sms }, source).ok, true);
+  assert.equal(normalizeWebsiteLeadPayload({ ...base, ...cb, phone: "" }, source).ok, false);
+  assert.equal(normalizeWebsiteLeadPayload({ ...base, ...cb, phoneCallbackRequestedAt: "" }, source).ok, false);
+  assert.equal(normalizeWebsiteLeadPayload({ ...base, ...sms, smsConsentPageUrl: "https://example.org" }, source).ok, false);
+  assert.equal(normalizeWebsiteLeadPayload({ ...base, ...cb }, { ...source, allowedOrigin: "https://example.org" }).ok, false);
+});

@@ -38,6 +38,11 @@ const ALLOWED_PAYLOAD_KEYS = new Set([
   "smsConsentText",
   "smsConsentCapturedAt",
   "smsConsentPageUrl",
+  "smsConsentVersion",
+  "phoneCallbackRequested",
+  "phoneCallbackRequestText",
+  "phoneCallbackRequestedAt",
+  "phoneCallbackRequestVersion",
   "listingSlug",
   "listingContext",
   "sourcePath",
@@ -90,6 +95,8 @@ export type NormalizedWebsiteLeadPayload = {
   smsConsentText: string;
   smsConsentCapturedAt: string;
   smsConsentPageUrl: string;
+  smsConsentVersion?: string;
+  phoneCallback?: { text: string; requestedAt: string; version: string };
 };
 
 export type NormalizedWebsiteLeadListingContext = {
@@ -653,9 +660,10 @@ export function normalizeWebsiteLeadPayload(
   const email = readStringField(input, "email", 160);
   if (!email.ok) return email;
   // Only the verified server-side source can opt into Endeavor's contact policy.
-  const emailOnlyAllowed = source?.portalVertical === "HOMEBUILDER" &&
-    source.allowedOrigin === "https://endeavorhomesnw.com" &&
-    Boolean(email.value) && input.smsOptIn !== true;
+  const endeavorSource = source?.portalVertical === "HOMEBUILDER" &&
+    source.allowedOrigin === "https://endeavorhomesnw.com";
+  const emailOnlyAllowed = endeavorSource && Boolean(email.value) &&
+    input.smsOptIn !== true && input.phoneCallbackRequested !== true;
   const phone = readStringField(input, "phone", 40, !emailOnlyAllowed);
   if (!phone.ok) return phone;
   const buildCity = readStringField(input, "buildCity", 120);
@@ -746,6 +754,39 @@ export function normalizeWebsiteLeadPayload(
     };
   }
 
+  const smsVersion = readStringField(input, "smsConsentVersion", 80);
+  if (!smsVersion.ok) return smsVersion;
+  const callbackText = readStringField(input, "phoneCallbackRequestText", 1200);
+  if (!callbackText.ok) return callbackText;
+  const callbackAt = readStringField(input, "phoneCallbackRequestedAt", 80);
+  if (!callbackAt.ok) return callbackAt;
+  const callbackVersion = readStringField(input, "phoneCallbackRequestVersion", 80);
+  if (!callbackVersion.ok) return callbackVersion;
+  const newContactContract = smsVersion.value || input.phoneCallbackRequested !== undefined ||
+    callbackText.value || callbackAt.value || callbackVersion.value;
+  const proofError = (error: string) => ({ ok: false as const, status: 400, error, code: "invalid_contact_preference_proof" });
+  const validProofTime = (value: string) =>
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && Date.parse(value) <= Date.now() + WEBSITE_LEAD_TIMESTAMP_WINDOW_MS;
+  const validVersion = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value);
+  if (newContactContract && !endeavorSource) return proofError("Versioned contact preferences require the verified Endeavor website.");
+  if (input.phoneCallbackRequested !== undefined && typeof input.phoneCallbackRequested !== "boolean") {
+    return proofError("phoneCallbackRequested must be a boolean.");
+  }
+  if (input.phoneCallbackRequested === true &&
+      (!phoneE164 || !sourcePath.value.startsWith("/") || sourcePath.value.startsWith("//") ||
+        callbackText.value.length < 20 || !validProofTime(callbackAt.value) || !validVersion(callbackVersion.value))) {
+    return proofError("A phone number, original request text, page, timestamp, and version are required for a callback.");
+  }
+  if (newContactContract && smsOptInValue === true) {
+    let siteOrigin = "";
+    try { siteOrigin = new URL(smsConsentPageUrl.value).origin; } catch { /* invalid proof */ }
+    if (!phoneE164 || !validVersion(smsVersion.value) || !validProofTime(smsConsentCapturedAt.value) ||
+        siteOrigin !== source?.allowedOrigin) {
+      return proofError("A phone number, Endeavor consent page, timestamp, and version are required for SMS opt-in.");
+    }
+  }
+
   return {
     ok: true,
     value: {
@@ -770,6 +811,10 @@ export function normalizeWebsiteLeadPayload(
       smsConsentText: smsConsentText.value,
       smsConsentCapturedAt: smsConsentCapturedAt.value,
       smsConsentPageUrl: smsConsentPageUrl.value,
+      ...(smsOptInValue === true && smsVersion.value ? { smsConsentVersion: smsVersion.value } : {}),
+      ...(input.phoneCallbackRequested === true ? { phoneCallback: {
+        text: callbackText.value, requestedAt: callbackAt.value, version: callbackVersion.value,
+      } } : {}),
     },
   };
 }

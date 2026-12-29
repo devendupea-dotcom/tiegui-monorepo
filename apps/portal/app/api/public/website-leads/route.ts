@@ -115,7 +115,11 @@ function buildLeadNote(input: NormalizedPayload) {
     input.listingSlug ? `Listing slug: ${input.listingSlug}` : null,
     input.sourcePath ? `Source path: ${input.sourcePath}` : null,
     input.pageTitle ? `Page title: ${input.pageTitle}` : null,
+    input.phoneCallback ? `Phone callback requested: ${input.phoneCallback.text}` : null,
+    input.phoneCallback ? `Phone callback requested at: ${input.phoneCallback.requestedAt}` : null,
+    input.phoneCallback ? `Phone callback request version: ${input.phoneCallback.version}` : null,
     `SMS opt-in: ${input.smsOptIn ? "Yes" : "No"}`,
+    input.smsConsentVersion ? `SMS consent version: ${input.smsConsentVersion}` : null,
     input.smsOptIn && input.smsConsentText
       ? `SMS consent text: ${input.smsConsentText}`
       : null,
@@ -433,6 +437,16 @@ async function createLeadForSubmission(input: {
         },
       });
 
+      if (input.payload.phoneCallback) {
+        await tx.lead.updateMany({
+          where: {
+            id: lead.id, orgId: input.source.orgId,
+            OR: [{ manualFollowUpAt: null }, { manualFollowUpAt: { gt: at } }],
+          },
+          data: { manualFollowUpAt: at },
+        });
+      }
+
       if (phoneE164 && input.payload.smsOptIn && (!repeat || (repeat.sameNamedContact && !repeat.conflict && !repeat.incomingIsSeed))) {
         await recordManualSmsConsentChange({
           client: tx,
@@ -451,6 +465,10 @@ async function createLeadForSubmission(input: {
             websiteLeadSourceId: input.source.id,
             websiteLeadIdempotencyKey: input.idempotencyKey,
             smsConsentText: input.payload.smsConsentText,
+            ...(input.payload.smsConsentVersion ? {
+              smsConsentVersion: input.payload.smsConsentVersion,
+              smsConsentScope: "website_inquiry",
+            } : {}),
             smsConsentCapturedAt: input.payload.smsConsentCapturedAt || null,
             smsConsentPageUrl: input.payload.smsConsentPageUrl || null,
             sourcePath: input.payload.sourcePath || null,
