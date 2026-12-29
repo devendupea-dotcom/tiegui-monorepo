@@ -1,3 +1,4 @@
+import { allowsEndeavorCallback, ENDEAVOR_CALLBACK_SENDER } from "@/lib/endeavor-callback-policy";
 import { practiceWorkspace } from "@/lib/contractor-practice";
 import { hasEndeavorInboxDemo } from "@/lib/endeavor-demo";
 import { getPackageEntitlements } from "@/lib/package-entitlements";
@@ -76,6 +77,7 @@ export default async function ClientInboxPage(props: {
           canComposeManualSms(messagingReadiness.code))
       }
       smsDisabledForWorkspace={smsDisabledForWorkspace}
+      endeavorCallbackReplies={allowsEndeavorCallback(scope.orgId, ENDEAVOR_CALLBACK_SENDER)}
       showDemo={hasEndeavorInboxDemo(scope.orgId)}
       initialAttention={getParam(searchParams?.lane) === "attention"}
       initialLeadId={requestedLeadId}

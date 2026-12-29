@@ -577,6 +577,23 @@ model SmsConsent {
   @@index([orgId, updatedAt])
 }
 
+model EndeavorCallbackConsent {
+  callSid        String   @id
+  orgId          String
+  leadId         String
+  caller         String
+  sender         String
+  disclosure     String
+  offeredAt      DateTime @default(now())
+  pressedAt      DateTime?
+  phoneRequestedAt DateTime?
+  digits         String?
+  introMessageId String?
+  replyMessageId String?
+
+  @@index([orgId, leadId, offeredAt])
+}
+
 model SmsDispatchQueue {
   id             String          @id @default(uuid())
   orgId          String

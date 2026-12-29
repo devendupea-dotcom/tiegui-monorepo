@@ -1,3 +1,4 @@
+import { allowsEndeavorCallback, ENDEAVOR_CALLBACK_ORG, ENDEAVOR_CALLBACK_SENDER } from "@/lib/endeavor-callback-policy";
 import { practiceWorkspace } from "@/lib/contractor-practice";
 import type { MessageStatus } from "@prisma/client";
 import { normalizeEnvValue } from "./env";
@@ -29,6 +30,7 @@ type SendSmsInput = {
   toNumberE164: string;
   body: string;
   leadId?: string;
+  endeavorCallbackMessageId?: string;
   compliance?: {
     audience?: SmsOutboundAudience;
     useCase?: SmsOutboundUseCase;
@@ -117,10 +119,30 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     };
   }
   const packageEntitlements = getPackageEntitlements(messagingMode?.package);
+  const requestedCallback = input.endeavorCallbackMessageId;
+  const callback = requestedCallback && allowsEndeavorCallback(input.orgId, input.fromNumberE164 ?? null)
+    ? await prisma.endeavorCallbackConsent.findFirst({
+        where: {
+          orgId: input.orgId, leadId: input.leadId ?? "",
+          caller: normalizeE164(input.toNumberE164) ?? "",
+          sender: ENDEAVOR_CALLBACK_SENDER, pressedAt: { not: null }, digits: "1",
+          OR: [{ introMessageId: requestedCallback }, { replyMessageId: requestedCallback }],
+        },
+      })
+    : null;
+  const callbackMessage = callback && requestedCallback
+    ? await prisma.message.findFirst({
+        where: { id: requestedCallback, orgId: input.orgId, leadId: callback.leadId,
+          status: null, providerMessageSid: null, direction: "OUTBOUND",
+          fromNumberE164: callback.sender, toNumberE164: callback.caller, body: input.body },
+        select: { id: true },
+      })
+    : null;
+  const callbackAllowed = Boolean(callback && callbackMessage);
 
   if (
-    messagingMode?.messagingLaunchMode === "NO_SMS" ||
-    !packageEntitlements.canUseLiveSms
+    !callbackAllowed && (input.orgId === ENDEAVOR_CALLBACK_ORG ||
+      messagingMode?.messagingLaunchMode === "NO_SMS" || !packageEntitlements.canUseLiveSms)
   ) {
     return {
       providerMessageSid: null,
@@ -154,7 +176,9 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     };
   }
 
-  if (twilioConfig.status !== "ACTIVE") {
+  if (callbackAllowed
+      ? twilioConfig.phoneNumber !== ENDEAVOR_CALLBACK_SENDER || twilioConfig.status === "PENDING_A2P"
+      : twilioConfig.status !== "ACTIVE") {
     return {
       providerMessageSid: null,
       status: "FAILED",
@@ -176,7 +200,7 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
     useCase: input.compliance?.useCase,
     leadId: input.compliance?.leadId,
     legacyLeadStatus: input.compliance?.legacyLeadStatus,
-    requiresExplicitOptIn: input.compliance?.requiresExplicitOptIn,
+    requiresExplicitOptIn: callbackAllowed ? false : input.compliance?.requiresExplicitOptIn,
     allowCustomerInitiatedReply: input.compliance?.allowCustomerInitiatedReply,
     automatedReply: input.compliance?.replyToMessageSid
       ? { messageSid: input.compliance.replyToMessageSid, fromNumberE164: resolvedFromNumberE164 }
@@ -329,11 +353,14 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
       await lockInboundLeadPhone(tx, input.orgId, normalizedToNumber);
       return canSendSms({ ...complianceInput, client: tx });
     });
-    if (!finalConsent.allowed) {
+    const callbackRevoked = Boolean(callback?.pressedAt && finalConsent.consent?.optedOutAt &&
+      finalConsent.consent.optedOutAt >= callback.pressedAt);
+    if (!finalConsent.allowed || callbackRevoked) {
       await refundReservedSmsUsage({ orgId: input.orgId, periodStart, smsCostEstimateCents }).catch(() => undefined);
       return {
         providerMessageSid: null, status: "FAILED", resolvedFromNumberE164,
-        suppressed: true, compliance: finalConsent, notice: finalConsent.reason,
+        suppressed: true, compliance: finalConsent,
+        notice: callbackRevoked ? "A new callback request is required after opting out." : finalConsent.reason ?? undefined,
       };
     }
     providerResponse = await sendTwilioMessageWithConfig({
@@ -343,7 +370,7 @@ export async function sendOutboundSms(input: SendSmsInput): Promise<SendSmsResul
         messagingServiceSid: twilioConfig.messagingServiceSid,
       },
       toNumberE164: normalizedToNumber,
-      fromNumberE164: input.compliance?.replyToMessageSid ? resolvedFromNumberE164 : undefined,
+      fromNumberE164: callbackAllowed || input.compliance?.replyToMessageSid ? resolvedFromNumberE164 : undefined,
       body: input.body,
       statusCallbackUrl: (() => {
         const baseUrl = getConfiguredBaseUrl();

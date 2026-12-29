@@ -26,6 +26,7 @@ import { startInboxPolling } from "@/lib/inbox-polling";
 import { shouldRouteLeadToSpamReview } from "@/lib/lead-spam-lane";
 import type { ManualSmsRecordedState } from "@/lib/manual-sms-outcome";
 import type { TwilioMessagingReadinessCode } from "@/lib/twilio-readiness";
+import EndeavorCallbackReply from "./endeavor-callback-reply";
 import InboxContextPanel, {
   type InboxLeadContext,
 } from "./inbox-context-panel";
@@ -98,6 +99,7 @@ type UnifiedInboxProps = {
   messagingReadinessCode: TwilioMessagingReadinessCode;
   canComposeMessages: boolean;
   smsDisabledForWorkspace: boolean;
+  endeavorCallbackReplies?: boolean;
   practice?: boolean;
   showDemo: boolean;
   initialLeadId?: string | null;
@@ -583,6 +585,7 @@ export default function UnifiedInbox({
   messagingReadinessCode,
   canComposeMessages,
   smsDisabledForWorkspace,
+  endeavorCallbackReplies,
   practice = false,
   showDemo,
   initialLeadId = null,
@@ -1922,6 +1925,9 @@ export default function UnifiedInbox({
               </div>
 
               <div className="unified-thread-compose" ref={threadReplyRef} tabIndex={-1}>
+                {endeavorCallbackReplies && canManage && selectedLeadId && leadContext?.phoneE164 && !isDemoThread ? (
+                  <EndeavorCallbackReply key={selectedLeadId} leadId={selectedLeadId} />
+                ) : null}
                 {isDemoThread || !canSendInThread ? (
                   <p className="inbox-compose-notice" role="status">{isDemoThread
                     ? (es ? "Solo un ejemplo. No se envían mensajes." : "Demo only. No real texts were sent.")

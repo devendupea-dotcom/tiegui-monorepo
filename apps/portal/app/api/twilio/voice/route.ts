@@ -1,3 +1,8 @@
+import {
+  allowsEndeavorOfficeVoice, ENDEAVOR_CALLBACK_SENDER, ENDEAVOR_OFFICE_DESTINATION,
+  isEndeavorOfficeForwardCandidate,
+} from "@/lib/endeavor-callback-policy";
+import { prisma } from "@/lib/prisma";
 import { normalizeEnvValue } from "@/lib/env";
 import { assessInboundCallRisk } from "@/lib/inbound-call-risk";
 import { normalizeE164 } from "@/lib/phone";
@@ -89,7 +94,10 @@ export async function POST(req: Request) {
   const afterCallUrl = getAfterCallActionUrl(req);
   const voicemailAfterCallUrl = getAfterCallActionUrl(req, { voicemailFallback: "1" });
 
-  if (context.twilioConfig.status === "PAUSED") {
+  const callbackVoiceRoute = allowsEndeavorOfficeVoice(
+    context.organization.id, normalizeE164(asTwilioString(form.get("To"))),
+  ) && context.twilioConfig.phoneNumber === ENDEAVOR_CALLBACK_SENDER;
+  if (context.twilioConfig.status === "PAUSED" && !callbackVoiceRoute) {
     await recordVoiceVoicemailReached({
       context,
       form,
@@ -124,7 +132,21 @@ export async function POST(req: Request) {
     });
   }
 
-  const forwardingNumber = await resolveForwardTarget(context);
+  let forwardingNumber = await resolveForwardTarget(context);
+  if (callbackVoiceRoute) {
+    const from = normalizeE164(asTwilioString(form.get("From")));
+    const forwardedFrom = normalizeE164(asTwilioString(form.get("ForwardedFrom")));
+    const candidate = isEndeavorOfficeForwardCandidate({ from, forwardedFrom, destination: forwardingNumber });
+    // If a carrier returns the original caller ID instead of the Twilio
+    // caller ID, the preceding inbound leg is still visible in the portal.
+    const prior = candidate && from ? await prisma.call.findFirst({
+      where: { orgId: context.organization.id, direction: "INBOUND", fromNumberE164: from,
+        toNumberE164: ENDEAVOR_CALLBACK_SENDER, startedAt: { gte: new Date(Date.now() - 60_000) },
+        NOT: { twilioCallSid: asTwilioString(form.get("CallSid")) } },
+      select: { id: true },
+    }).catch(() => ({ id: "lookup-unavailable" })) : null;
+    if (!candidate || prior) forwardingNumber = null;
+  }
   if (!forwardingNumber) {
     await recordVoiceVoicemailReached({
       context,
@@ -140,6 +162,10 @@ export async function POST(req: Request) {
       businessName: context.organization.name,
     });
   }
+
+  const officeScreenUrl = callbackVoiceRoute
+    ? new URL("/api/webhooks/twilio/endeavor-office-screen", afterCallUrl).toString()
+    : undefined;
 
   await recordVoiceForwarding({
     context,
@@ -158,11 +184,12 @@ export async function POST(req: Request) {
   );
 
   return buildForwardDialTwiml({
-    afterCallUrl,
+    afterCallUrl: officeScreenUrl ? getAfterCallActionUrl(req, { endeavorScreened: "1" }) : afterCallUrl,
+    officeScreenUrl,
     forwardingNumber,
     timeoutSeconds: forwardDialTimeoutSeconds,
     // Let the owner see the real caller whenever Twilio gives it to us. Fall back to the business line only
     // when the inbound caller number is unavailable.
-    callerId: originalCallerId ? null : fallbackCallerId,
+    callerId: officeScreenUrl ? ENDEAVOR_CALLBACK_SENDER : (originalCallerId ? null : fallbackCallerId),
   });
 }

@@ -1,3 +1,10 @@
+import { findBlockedCallerByPhone } from "@/lib/blocked-callers";
+import { normalizeE164 } from "@/lib/phone";
+import { acceptEndeavorCallback, offerEndeavorCallback, requestEndeavorPhoneCallback } from "@/lib/endeavor-callback";
+import {
+  allowsEndeavorOfficeVoice, classifyEndeavorOfficeDial, ENDEAVOR_CALLBACK_CONFIRMATION,
+  ENDEAVOR_CALLBACK_ORG, ENDEAVOR_PHONE_CALLBACK_CONFIRMATION, shouldOfferEndeavorCallback,
+} from "@/lib/endeavor-callback-policy";
 import {
   asTwilioString,
   emptyTwimlResponse,
@@ -9,7 +16,7 @@ import {
 } from "@/lib/twilio-voice-webhook";
 import { normalizeEnvValue } from "@/lib/env";
 import { assessInboundCallRisk } from "@/lib/inbound-call-risk";
-import { buildVoicemailFallbackTwiml } from "@/lib/twilio-voice-copy";
+import { buildCallbackTextConfirmationTwiml, buildCallbackTextOfferTwiml, buildVoicemailFallbackTwiml } from "@/lib/twilio-voice-copy";
 import { shouldSendVoiceRiskToVoicemailOnly } from "@/lib/twilio-voice-routing";
 import { getBaseUrlFromRequest } from "@/lib/urls";
 
@@ -40,7 +47,7 @@ export async function POST(req: Request) {
   const callSid = asTwilioString(form.get("CallSid")) || "unknown";
   const from = asTwilioString(form.get("From"));
   const to = asTwilioString(form.get("To")) || asTwilioString(form.get("Called"));
-  const dialStatus = asTwilioString(form.get("DialCallStatus")) || asTwilioString(form.get("CallStatus")) || "unknown";
+  let dialStatus = asTwilioString(form.get("DialCallStatus")) || asTwilioString(form.get("CallStatus")) || "unknown";
   const voicemailFallbackStage = requestUrl.searchParams.get("voicemailFallback") === "1";
   const hasRecording = Boolean(asTwilioString(form.get("RecordingSid")) || asTwilioString(form.get("RecordingUrl")));
 
@@ -66,6 +73,37 @@ export async function POST(req: Request) {
     return new Response(validation.error, { status: validation.status });
   }
 
+  const orgId = context.organization.id;
+  const caller = normalizeE164(from);
+  const sender = normalizeE164(to);
+  if (requestUrl.searchParams.get("callbackOffer") === "1") {
+    if (orgId !== ENDEAVOR_CALLBACK_ORG) return emptyTwimlResponse();
+    const digits = asTwilioString(form.get("Digits"));
+    const accepted = caller && sender && await (async () => {
+      if (await findBlockedCallerByPhone({ orgId, phone: caller })) return false;
+      const selectCallback = digits === "2" ? requestEndeavorPhoneCallback : acceptEndeavorCallback;
+      return selectCallback({ orgId, callSid, caller, to: sender, digits });
+    })().catch(() => false);
+    if (!accepted) {
+      await recordVoiceVoicemailReached({ context, form, reason: "callback_menu_voicemail" }).catch(() => undefined);
+    }
+    return accepted
+      ? buildCallbackTextConfirmationTwiml(digits === "2" ? ENDEAVOR_PHONE_CALLBACK_CONFIRMATION : ENDEAVOR_CALLBACK_CONFIRMATION)
+      : buildVoicemailFallbackTwiml({
+          afterCallUrl: getAfterCallActionUrl(req, { voicemailFallback: "1" }),
+          businessName: context.organization.name,
+        });
+  }
+
+  if (requestUrl.searchParams.get("endeavorScreened") === "1" && allowsEndeavorOfficeVoice(orgId, sender)) {
+    const effective = classifyEndeavorOfficeDial(dialStatus, asTwilioString(form.get("DialBridged")));
+    if (effective !== dialStatus) {
+      // Reclassify only after validating Twilio's untouched signed payload.
+      // A picked-up office voicemail did not accept or bridge the call.
+      form.set("DialCallStatus", effective);
+      dialStatus = effective;
+    }
+  }
   const riskAssessment = await assessInboundCallRisk({
     orgId: context.organization.id,
     fromNumber: asTwilioString(form.get("From")),
@@ -87,8 +125,19 @@ export async function POST(req: Request) {
       voicemailFallbackStage: false,
       riskAssessment,
       allowLeadCreation: true,
-      skipMissedCallRecovery: voicemailOnlyRisk,
+      skipMissedCallRecovery: voicemailOnlyRisk || orgId === ENDEAVOR_CALLBACK_ORG,
     });
+    if (caller && interimOutcome.leadId && !voicemailOnlyRisk &&
+        allowsEndeavorOfficeVoice(orgId, sender) && dialStatus === "no-answer" &&
+        requestUrl.searchParams.get("endeavorScreened") === "1") {
+      const disclosure = await offerEndeavorCallback({
+        callSid, orgId, leadId: interimOutcome.leadId, caller,
+        smsOffered: shouldOfferEndeavorCallback({ orgId, to: sender, dialStatus, voicemailOnly: voicemailOnlyRisk }),
+      }).catch(() => null);
+      if (disclosure) return buildCallbackTextOfferTwiml({
+        actionUrl: getAfterCallActionUrl(req, { callbackOffer: "1" }), disclosure,
+      });
+    }
     await recordVoiceVoicemailReached({
       context,
       form,
@@ -113,7 +162,7 @@ export async function POST(req: Request) {
     voicemailFallbackStage,
     riskAssessment,
     allowLeadCreation: true,
-    skipMissedCallRecovery: voicemailOnlyRisk,
+    skipMissedCallRecovery: voicemailOnlyRisk || orgId === ENDEAVOR_CALLBACK_ORG,
   });
 
   console.info(
