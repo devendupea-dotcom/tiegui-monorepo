@@ -71,7 +71,7 @@ export type WebsiteLeadAuthHeaders = {
 export type NormalizedWebsiteLeadPayload = {
   name: string;
   email: string;
-  phoneE164: string;
+  phoneE164: string | null;
   buildCity: string;
   buildZip: string;
   buildAddress: string;
@@ -609,8 +609,18 @@ function normalizeListingContext(
   };
 }
 
+type WebsiteContactSource = { portalVertical: string; allowedOrigin: string | null };
+
 export function normalizeWebsiteLeadPayload(
   payload: unknown,
+): Result<NormalizedWebsiteLeadPayload & { phoneE164: string }>;
+export function normalizeWebsiteLeadPayload(
+  payload: unknown,
+  source: WebsiteContactSource,
+): Result<NormalizedWebsiteLeadPayload>;
+export function normalizeWebsiteLeadPayload(
+  payload: unknown,
+  source?: WebsiteContactSource,
 ): Result<NormalizedWebsiteLeadPayload> {
   if (
     typeof payload !== "object" ||
@@ -642,7 +652,11 @@ export function normalizeWebsiteLeadPayload(
   if (!name.ok) return name;
   const email = readStringField(input, "email", 160);
   if (!email.ok) return email;
-  const phone = readStringField(input, "phone", 40, true);
+  // Only the verified server-side source can opt into Endeavor's contact policy.
+  const emailOnlyAllowed = source?.portalVertical === "HOMEBUILDER" &&
+    source.allowedOrigin === "https://endeavorhomesnw.com" &&
+    Boolean(email.value) && input.smsOptIn !== true;
+  const phone = readStringField(input, "phone", 40, !emailOnlyAllowed);
   if (!phone.ok) return phone;
   const buildCity = readStringField(input, "buildCity", 120);
   if (!buildCity.ok) return buildCity;
@@ -682,7 +696,7 @@ export function normalizeWebsiteLeadPayload(
   if (!attribution.ok) return attribution;
 
   const phoneE164 = normalizeE164(phone.value);
-  if (!phoneE164) {
+  if (phone.value && !phoneE164) {
     return {
       ok: false,
       status: 400,

@@ -173,6 +173,31 @@ test("website lead payload validation rejects malformed and abusive bodies", () 
   );
 });
 
+test("email without phone is limited to the verified Endeavor source and excludes SMS", () => {
+  const contact = { name: "Example", email: "buyer@example.com" };
+  const source = { portalVertical: "HOMEBUILDER", allowedOrigin: "https://endeavorhomesnw.com" };
+  for (const phone of [undefined, null, "", " "]) {
+    const lead = normalizeWebsiteLeadPayload({ ...contact, phone }, source);
+    assert.equal(lead.ok, true);
+    assert.equal(lead.value.phoneE164, null);
+    assert.equal(lead.value.email, contact.email);
+    assert.equal(lead.value.smsOptIn, false);
+  }
+  for (const [buildCity, buildZip] of [["Portland, OR", "97205"], ["Boise, ID", "83702"]]) {
+    const local = normalizeWebsiteLeadPayload({ ...contact, buildCity, buildZip }, source);
+    assert.equal(local.value.buildCity, buildCity);
+    assert.equal(local.value.buildZip, buildZip);
+  }
+  assert.equal(normalizeWebsiteLeadPayload(contact).code, "missing_phone");
+  assert.equal(normalizeWebsiteLeadPayload(contact, { ...source, allowedOrigin: "https://example.com" }).code, "missing_phone");
+  assert.equal(normalizeWebsiteLeadPayload(contact, { ...source, portalVertical: "CONTRACTOR" }).code, "missing_phone");
+  assert.equal(normalizeWebsiteLeadPayload({ ...contact, smsOptIn: true }, source).code, "missing_phone");
+  assert.equal(normalizeWebsiteLeadPayload({ ...contact, email: "" }, source).code, "missing_phone");
+  assert.equal(normalizeWebsiteLeadPayload({ ...contact, email: "no" }, source).code, "invalid_email");
+  assert.equal(normalizeWebsiteLeadPayload({ ...contact, phone: "123" }, source).code, "invalid_phone");
+  assert.equal(normalizeWebsiteLeadPayload({ name: "Example", phone: "2535550111" }, source).value.phoneE164, "+12535550111");
+});
+
 test("website lead payload ignores caller orgId and normalizes safe lead data", () => {
   const result = normalizeWebsiteLeadPayload({
     orgId: "attacker-org",

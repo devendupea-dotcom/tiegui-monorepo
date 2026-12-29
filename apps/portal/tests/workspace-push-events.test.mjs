@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { normalizeWebsiteLeadPayload } from "../lib/public-website-leads.ts";
 import { normalizeManualLeadPhone } from "../lib/phone.ts";
 import { isActiveBookingEvent } from "../lib/booking-read-model.ts";
 import { hasLeadSeedSignal } from "../lib/lead-seed-review.ts";
@@ -115,7 +116,7 @@ test("website intake alerts only for new non-fixture submissions in the verified
     normalizeWebsiteLeadPayload: (value) => ({ ok: true, value: { attribution: {}, ...value } }),
   });
   const submit = (name) => POST(new Request("https://example.test/intake", {
-    method: "POST", body: JSON.stringify({ orgId: "wrong", name }),
+    method: "POST", body: JSON.stringify({ orgId: "wrong", name, phoneE164: "+12535550111" }),
   }));
   result = { leadId: "lead-1", status: 200 };
   assert.equal((await submit("Sample")).status, 200);
@@ -129,6 +130,54 @@ test("website intake alerts only for new non-fixture submissions in the verified
   signatureOk = true;
   assert.equal((await submit("Sample")).status, 201);
   assert.deepEqual(pushes, [{ orgId: "verified", kind: "lead", eventId: "lead-2" }]);
+});
+
+test("Endeavor email inquiries create a distinct customer, lead and project without phone matching or consent", async () => {
+  const { dependencies, pushes, prisma } = fixture();
+  const writes = {};
+  const forbidden = () => assert.fail("email-only lead entered phone matching or SMS");
+  prisma.websiteLeadSource = {
+    findUnique: async () => ({
+      id: "source", orgId: "verified", org: { portalVertical: "HOMEBUILDER" }, active: true,
+      allowedOrigin: "https://endeavorhomesnw.com", hashedSecret: "test",
+    }),
+    update: async () => {},
+  };
+  prisma.websiteLeadSubmissionReceipt = {
+    findUnique: async () => null, create: async () => ({ id: "receipt" }),
+    update: async ({ data }) => { writes.receipt = data; },
+  };
+  prisma.customer = {
+    findFirst: forbidden, update: forbidden,
+    create: async ({ data }) => { writes.customer = data; return { id: "customer" }; },
+  };
+  prisma.lead = { create: async ({ data }) => { writes.lead = data; return { id: "lead" }; } };
+  prisma.leadNote = { create: async () => {} };
+  const { POST } = load("app/api/public/website-leads/route.ts", {
+    ...dependencies, WEBSITE_LEAD_MAX_BODY_BYTES: 5000, healthIncident: async () => {},
+    getClientIpFromHeaders: () => "127.0.0.1", checkSlidingWindowLimit: async () => ({ ok: true }),
+    parseWebsiteLeadAuthHeaders: () => ({ ok: true, value: { sourceId: "source", idempotencyKey: "key" } }),
+    parseWebsiteLeadTimestamp: () => ({ ok: true }), hashWebsiteLeadRequestBody: () => "hash",
+    validateWebsiteLeadOrigin: () => ({ ok: true }), decryptIntegrationToken: () => "fixture",
+    hashWebsiteLeadSourceSecret: () => "test", verifyWebsiteLeadSignature: () => true,
+    classifyWebsiteLeadReceiptReplay: () => "new", normalizeWebsiteLeadPayload,
+    findRecentWebsiteIntakeLead: forbidden, lockInboundLeadPhone: forbidden, recordManualSmsConsentChange: forbidden,
+    createBuyerProjectForWebsiteLead: async ({ payload }) => { writes.project = payload; return { buyerProjectId: "project" }; },
+  });
+  const contact = { name: "Example Buyer", email: "example@example.com" };
+  const response = await POST(new Request("https://example.test/intake", {
+    method: "POST", body: JSON.stringify(contact),
+  }));
+  assert.equal(response.status, 201);
+  assert.equal(writes.customer.email, contact.email);
+  assert.equal(writes.project.email, contact.email);
+  assert.equal(writes.lead.city, null);
+  assert.equal(writes.project.smsOptIn, false);
+  for (const row of [writes.customer, writes.lead, writes.project]) assert.equal(row.phoneE164, null);
+  assert.equal(writes.receipt.createdBuyerProjectId, "project");
+  assert.equal(writes.receipt.createdLeadId, "lead");
+  assert.equal(writes.receipt.createdCustomerId, "customer");
+  assert.deepEqual(pushes, [{ orgId: "verified", kind: "lead", eventId: "lead" }]);
 });
 
 test("manual lead and quick booking exclude the actor and use the resolved workspace", async () => {

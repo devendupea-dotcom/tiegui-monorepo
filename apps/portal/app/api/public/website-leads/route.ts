@@ -260,7 +260,8 @@ async function createLeadForSubmission(input: {
   try {
     return await prisma.$transaction(async (tx) => {
       const at = new Date();
-      await lockInboundLeadPhone(tx, input.source.orgId, input.payload.phoneE164);
+      const { phoneE164 } = input.payload;
+      if (phoneE164) await lockInboundLeadPhone(tx, input.source.orgId, phoneE164);
 
       const existingReceipt = await tx.websiteLeadSubmissionReceipt.findUnique({
         where: {
@@ -315,14 +316,16 @@ async function createLeadForSubmission(input: {
         select: { id: true },
       });
 
-      const repeat = await findRecentWebsiteIntakeLead(tx, {
+      // A missing phone must never match an unrelated customer with a null number.
+      // Signed receipt keys still make retries of the same request idempotent.
+      const repeat = phoneE164 ? await findRecentWebsiteIntakeLead(tx, {
         orgId: input.source.orgId,
-        phoneE164: input.payload.phoneE164,
+        phoneE164,
         at,
         name: input.payload.name,
         reason: input.payload.reason,
         message: input.payload.message,
-      });
+      }) : null;
       const matchedCustomer = repeat?.lead.customerId
         ? await tx.customer.findFirst({
             where: { id: repeat.lead.customerId, orgId: input.source.orgId },
@@ -330,15 +333,15 @@ async function createLeadForSubmission(input: {
           })
         : null;
 
-      const existingCustomer = matchedCustomer || await tx.customer.findFirst({
+      const existingCustomer = matchedCustomer || (phoneE164 ? await tx.customer.findFirst({
         where: {
           orgId: input.source.orgId,
-          phoneE164: input.payload.phoneE164,
+          phoneE164,
           ...(repeat ? { name: { equals: input.payload.name, mode: "insensitive" } } : {}),
         },
         orderBy: { createdAt: "desc" },
         select: { id: true, name: true, email: true },
-      });
+      }) : null);
 
       const customer = existingCustomer
         ? repeat ? existingCustomer : await tx.customer.update({
@@ -353,7 +356,7 @@ async function createLeadForSubmission(input: {
             data: {
               orgId: input.source.orgId,
               name: input.payload.name,
-              phoneE164: input.payload.phoneE164,
+              phoneE164,
               email: input.payload.email || null,
             },
             select: { id: true },
@@ -389,7 +392,7 @@ async function createLeadForSubmission(input: {
           orgId: input.source.orgId,
           customerId: customer.id,
           contactName: input.payload.name,
-          phoneE164: input.payload.phoneE164,
+          phoneE164,
           city: input.payload.buildCity || null,
           intakeLocationText:
             input.payload.buildAddress || input.payload.buildParcel || null,
@@ -430,11 +433,11 @@ async function createLeadForSubmission(input: {
         },
       });
 
-      if (input.payload.smsOptIn && (!repeat || (repeat.sameNamedContact && !repeat.conflict && !repeat.incomingIsSeed))) {
+      if (phoneE164 && input.payload.smsOptIn && (!repeat || (repeat.sameNamedContact && !repeat.conflict && !repeat.incomingIsSeed))) {
         await recordManualSmsConsentChange({
           client: tx,
           orgId: input.source.orgId,
-          phoneE164: input.payload.phoneE164,
+          phoneE164,
           leadId: lead.id,
           customerId: customer.id,
           status: "OPTED_IN",
@@ -620,7 +623,7 @@ export async function POST(req: Request) {
       await healthIncident("WEBSITE_INTAKE", submission, false);
       return NextResponse.json({ok:true, sourceId:source.id, bookingKey:key, ...result});
     }
-    const payload = normalizeWebsiteLeadPayload(parsedBody);
+    const payload = normalizeWebsiteLeadPayload(parsedBody, source);
     if (!payload.ok) {
       return jsonError(payload.error, payload.status);
     }
