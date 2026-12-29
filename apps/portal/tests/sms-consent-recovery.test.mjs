@@ -25,7 +25,7 @@ function load(path, deps) {
 const orgId = "synthetic";
 const phone = "+12535550106";
 const sender = "+12535550105";
-function fixture() {
+function fixture({ endeavor = false } = {}) {
   let state = {
     pending: [], messages: [], received: 0, consent: "OPTED_IN", lead: { id: "abc", status: "NEW" },
     queue: ["scheduled"], fee: 0, replies: 0, sends: 0, updates: 0,
@@ -118,7 +118,12 @@ function fixture() {
       assert.equal(org, orgId);
       assert.equal(value, phone);
     },
-    getTwilioOrgRuntimeConfigByAccountSid: () => ({ organizationId: orgId, status: "ACTIVE" }),
+    getTwilioOrgRuntimeConfigByAccountSid: () => ({ organizationId: orgId, status: endeavor ? "PAUSED" : "ACTIVE", phoneNumber: sender }),
+    ENDEAVOR_CALLBACK_ORG: endeavor ? orgId : "endeavor",
+    allowsEndeavorInbound: (workspace, to) => endeavor && workspace === orgId && to === sender,
+    scheduleWorkspacePush() {},
+    isEmailDeliveryConfigured: () => false,
+    handleConversationalSmsInbound: () => { state.sends++; },
     validateTwilioWebhook: () => ({ ok: true }), routeDemoInbound: () => null,
     ensureLeadAndContactForInboundPhone: () => ({ leadId: "abc" }),
     findBlockedCallerByPhone: () => null, buildCommunicationIdempotencyKey: () => "test",
@@ -228,4 +233,17 @@ test("a STOP arriving during quota reservation blocks the final transport call a
   assert.equal(result.compliance.code, "SMS_CONSENT_PENDING");
   assert.equal(f.state().fee, 0);
   assert.equal(f.state().sends, 0);
+});
+
+
+test("Endeavor receives a fresh customer text without starting an automation, and persists STOP without a second reply", async () => {
+  const f = fixture({ endeavor: true });
+  const sent = await f.inbound("Can someone answer a question about the home?", "SM" + "a".repeat(32));
+  assert.doesNotMatch(sent.response, /<Message>/);
+  assert.equal(f.state().received, 1);
+  assert.equal(f.state().sends, 0);
+  const stop = await f.inbound("STOP", "SM" + "b".repeat(32));
+  assert.doesNotMatch(stop.response, /<Message>/);
+  assert.equal(f.state().consent, "OPTED_OUT");
+  assert.equal(f.state().replies, 0);
 });

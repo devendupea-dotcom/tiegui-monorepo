@@ -1,3 +1,4 @@
+import { allowsEndeavorInbound, ENDEAVOR_CALLBACK_ORG } from "@/lib/endeavor-callback-policy";
 import { routeDemoInbound } from "@/lib/sms-demo/router";
 import { findBlockedCallerByPhone } from "@/lib/blocked-callers";
 import { scheduleWorkspacePush } from "@/lib/workspace-push";
@@ -164,6 +165,12 @@ async function handleBusinessInbound(req: Request) {
   const messageSid = asString(form.get("MessageSid")) || null;
   const optOutType = parseTwilioOptOutType(asString(form.get("OptOutType")));
 
+  const endeavorInbound = twilioConfig.organizationId === ENDEAVOR_CALLBACK_ORG;
+  if (endeavorInbound && (
+    !allowsEndeavorInbound(twilioConfig.organizationId, normalizeE164(asString(form.get("To")))) ||
+    twilioConfig.phoneNumber !== toNumber || !messageSid || !/^(SM|MM)[0-9a-f]{32}$/i.test(messageSid))) {
+    return twimlOk();
+  }
   if (!fromNumber || !toNumber || !body) {
     return twimlOk();
   }
@@ -326,7 +333,9 @@ async function handleBusinessInbound(req: Request) {
         return new Response("", { status: 503, headers: { "Cache-Control": "no-store" } });
       }
     }
-    if (optOutType || blockedCaller) return twimlOk();
+    // Twilio handles standard long-code STOP/START responses. Keep the portal
+    // consent record in sync without sending a second confirmation.
+    if (optOutType || blockedCaller || (endeavorInbound && changesConsent)) return twimlOk();
     const complianceReply = buildSmsComplianceReply({
       keyword: complianceKeyword,
       bizName: organization.name,
@@ -370,6 +379,8 @@ async function handleBusinessInbound(req: Request) {
       );
     }
   }
+  if (endeavorInbound) return twimlOk();
+
   try {
     await handleConversationalSmsInbound({
       orgId: organization.id,
