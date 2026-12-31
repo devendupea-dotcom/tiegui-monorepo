@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://tieguisolutions.com/sitemap.xml
+Sitemap: https://www.tieguisolutions.com/sitemap.xml
