@@ -8,6 +8,7 @@ import { isSpamBlockConfirmed, spamBlockConfirmationField } from "@/lib/spam-blo
 import { canManageAnyOrgJobs } from "@/lib/app-api-permissions";
 import { workerLeadScope } from "@/lib/job-worker-scope";
 import { endeavorLeadCallHref } from "@/lib/endeavor-lead-actions";
+import { metaInboxSummary } from "@/lib/meta-inbox-store";
 import { isEndeavorPortal } from "@/lib/endeavor-portal";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
@@ -305,6 +306,8 @@ export default async function JobsPage(props: {
   const endeavorInquiry = isEndeavorPortal(scope.orgId);
   const simpleInquiryQueue = endeavorInquiry && lane === "pipeline";
   const handoffs = endeavorInquiry && !viewer.internalUser && canManageAnyOrgJobs(viewer);
+  // The builder uses Inquiries instead of the general inbox navigation.
+  const social = handoffs ? await metaInboxSummary(viewer).catch(() => null) : null;
   const mine = handoffs && getParam(searchParams?.mine) === "1";
   const [locale, dashboard] = await Promise.all([
     getRequestLocale(),
@@ -680,6 +683,11 @@ export default async function JobsPage(props: {
       <header className="lead-workspace-head workspace-glass-heading">
         <div className="daily-contact-heading">
           <h1>{endeavorInquiry ? t("endeavor.staff.inquiryTitle") : t("appNav.jobs")}</h1>
+          {social?.connected && (
+            <Link className="btn secondary" href={scopedHref("/app/inbox/meta")} prefetch={false}>
+              {locale === "es" ? "Bandeja de Meta" : "Meta inbox"}{social.unread > 0 ? ` · ${social.unread}` : ""}
+            </Link>
+          )}
           {!endeavorInquiry && canAddLead && (
             <Link className="btn primary" href={appendQuery(buildJobsHref({ page: String(pageResults.page) }), "quickAdd", "1")} prefetch={false}>
               <span aria-hidden="true">+</span> {t("buttons.addLead")}

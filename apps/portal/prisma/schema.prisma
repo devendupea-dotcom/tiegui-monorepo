@@ -160,6 +160,7 @@ model Organization {
   jobLabor                      JobLabor[]
   cronRunLogs                   InternalCronRunLog[]
   metaCapiEvents                MetaCapiEvent[]
+  metaInboxAccounts             MetaInboxAccount[]
   clientMutationReceipts        ClientMutationReceipt[]
   usageByMonth                  OrganizationUsage[]
   aiUsageByMonth                AiUsage[]
@@ -3353,4 +3354,101 @@ model PublicSmsDemoQuota {
   day String @id
   starts Int @default(0)
   aiTurns Int @default(0)
+}
+
+/// An authenticated page or professional account routes to exactly one workspace.
+/// There are no contact, lead, texting or campaign permissions on this record.
+model MetaInboxAccount {
+  id             String   @id @default(uuid())
+  orgId          String
+  channel        String
+  accountId      String
+  label          String
+  active         Boolean  @default(true)
+  linkedAt       DateTime @default(now())
+  lastReceivedAt DateTime?
+
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  threads        MetaInboxThread[]
+  actions        MetaInboxAccountAction[]
+
+  @@unique([channel, accountId])
+  @@unique([orgId, id])
+  @@index([orgId, active])
+}
+
+model MetaInboxAccountAction {
+  id         String   @id @default(uuid())
+  orgId      String
+  accountKey String
+  actorId    String
+  action     String
+  createdAt  DateTime @default(now())
+
+  account    MetaInboxAccount @relation(fields: [orgId, accountKey], references: [orgId, id], onDelete: Cascade)
+
+  @@index([orgId, accountKey, createdAt])
+}
+
+model MetaInboxThread {
+  id            String   @id @default(uuid())
+  orgId         String
+  accountKey    String
+  participantId String
+  lastAt        DateTime
+  version       Int      @default(0)
+  unread        Int      @default(0)
+  replyStoppedAt DateTime?
+  replyResumedAt DateTime?
+
+  account       MetaInboxAccount @relation(fields: [orgId, accountKey], references: [orgId, id], onDelete: Cascade)
+  messages      MetaInboxMessage[]
+  replies       MetaInboxReply[]
+
+  @@unique([orgId, accountKey, participantId])
+  @@unique([orgId, accountKey, id])
+  @@index([orgId, lastAt, id])
+}
+
+model MetaInboxMessage {
+  id         String   @id @default(uuid())
+  orgId      String
+  accountKey String
+  threadId   String
+  providerId String
+  body       String
+  kind       String
+  echo       Boolean
+  occurredAt DateTime
+  receivedAt DateTime @default(now())
+  unread     Boolean  @default(false)
+  eventTimeVerified Boolean @default(false)
+
+  thread     MetaInboxThread @relation(fields: [orgId, accountKey, threadId], references: [orgId, accountKey, id], onDelete: Cascade)
+
+  @@unique([accountKey, providerId])
+  @@index([orgId, threadId, occurredAt, id])
+}
+
+/// A committed UNCERTAIN receipt precedes every provider request. No duplicate
+/// message bodies or provider credentials are retained here.
+model MetaInboxReply {
+  id          String   @id @default(uuid())
+  orgId       String
+  accountKey  String
+  threadId    String
+  actorId     String
+  clientKey   String
+  fingerprint String
+  status      String
+  providerId  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  thread      MetaInboxThread @relation(fields: [orgId, accountKey, threadId], references: [orgId, accountKey, id], onDelete: Cascade)
+
+  @@unique([orgId, actorId, clientKey])
+  @@unique([accountKey, providerId])
+  @@index([orgId, threadId, status])
+  @@index([accountKey, createdAt])
 }

@@ -345,6 +345,9 @@ export default async function HqBusinessFolderPage(
           <Link className="btn secondary" href={`/hq/orgs/${organization.id}/twilio`}>
             Twilio Setup
           </Link>
+          <Link className="btn secondary" href={`${tabBaseHref}/meta-inbox`}>
+            Meta Inbox Setup
+          </Link>
           <Link className="btn secondary" href={`/hq/orgs/${organization.id}/website-leads`}>
             Website Lead Sources
           </Link>

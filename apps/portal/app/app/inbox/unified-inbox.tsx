@@ -90,6 +90,7 @@ type OutboundMessageRow = {
 };
 
 type UnifiedInboxProps = {
+  channels?: React.ReactNode;
   orgId: string;
   internalUser: boolean;
   mobileMode?: boolean;
@@ -576,6 +577,7 @@ function isNearThreadBottom(element: HTMLDivElement | null): boolean {
 const emptyTimeline: TimelineEvent[] = [];
 
 export default function UnifiedInbox({
+  channels,
   orgId,
   internalUser,
   mobileMode = false,
@@ -1590,6 +1592,7 @@ export default function UnifiedInbox({
             <p className="form-status inbox-workspace-notice">{workspaceMessagingNotice}</p>
           ) : null}
         </div>
+        {channels}
         {!selectedLeadId && (
           <Link className="btn secondary" href={jobHref} prefetch={false}>
             {es ? "Ver leads" : "View leads"}
@@ -1637,6 +1640,7 @@ export default function UnifiedInbox({
                         {activeFilters ? <i className="inbox-toolbar-dot" aria-hidden="true" /> : null}
                       </button>
                     </div>
+                    {channels}
                     <div className="inbox-mobile-disclosure" id={`${mobileControlsId}-search`} hidden={mobileInboxPanel !== "search"}>
                       {mobileInboxPanel === "search" ? (
                         <>

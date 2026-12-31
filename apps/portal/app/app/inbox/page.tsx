@@ -10,6 +10,7 @@ import {
 import { getParam, resolveAppScope } from "../_lib/portal-scope";
 import { canShowQuickAdd, requireAppPageViewer } from "../_lib/portal-viewer";
 import UnifiedInbox from "./unified-inbox";
+import MetaInboxEntry from "./meta/channels";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +64,7 @@ export default async function ClientInboxPage(props: {
   return (
     <UnifiedInbox
       key={scope.orgId}
+      channels={<MetaInboxEntry viewer={viewer} mobile={getParam(searchParams?.mobile) === "1"} />}
       orgId={scope.orgId}
       internalUser={viewer.internalUser}
       mobileMode={getParam(searchParams?.mobile) === "1"}

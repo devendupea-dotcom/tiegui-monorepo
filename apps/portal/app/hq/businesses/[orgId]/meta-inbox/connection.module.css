@@ -1,0 +1,82 @@
+.list,
+.fields,
+.confirmation,
+.setup {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.item {
+  padding-top: 14px;
+  border-top: 1px solid var(--hq-line);
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.item h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.fields > label:not(.check) {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fields :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--hq-line);
+  border-radius: 8px;
+  background: var(--surface-input-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.fields :is(input, select):focus-visible {
+  outline: 2px solid var(--polish-focus, #085d96);
+  outline-offset: 2px;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding-block: 6px;
+  line-height: 1.45;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.check input[type="checkbox"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+}
+
+.confirmation button {
+  justify-self: start;
+}
+
+.setup {
+  margin: 0;
+  padding-left: 1.3em;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.reply {
+  display: grid;
+  gap: 4px;
+  border-inline-start: 3px solid var(--hq-line);
+  padding: 3px 0 3px 12px;
+  line-height: 1.45;
+}

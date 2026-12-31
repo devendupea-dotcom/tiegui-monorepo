@@ -1,3 +1,7 @@
+import MetaInboxCard from "./meta-inbox-card";
+import { canRequestMeta, metaPath } from "../inbox/meta/context";
+import { listMetaAccounts, metaInboxConfigured } from "@/lib/meta-inbox-store";
+import { buildWorkspaceHref } from "@/lib/workspace-tools";
 import PendingSubmitButton from "@/components/forms/pending-submit-button";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
@@ -1692,7 +1696,7 @@ export default async function ClientSettingsPage(
       },
     },
   } satisfies Prisma.OrganizationMembershipWhereInput;
-  const [googleConnectedCount, messagingAutomationHealth, teamCount, activeOwnerCount] =
+  const [googleConnectedCount, messagingAutomationHealth, teamCount, activeOwnerCount, metaAccounts] =
     await Promise.all([
       prisma.googleAccount.count({ where: { orgId: scope.orgId, isEnabled: true } }),
       getMessagingAutomationHealthSummary(scope.orgId),
@@ -1700,6 +1704,9 @@ export default async function ClientSettingsPage(
       prisma.organizationMembership.count({
         where: { organizationId: scope.orgId, status: "ACTIVE", role: "OWNER", user: { is: { role: "CLIENT" } } },
       }),
+      viewer.orgId === scope.orgId && canRequestMeta(viewer)
+        ? listMetaAccounts(viewer).catch(() => null)
+        : null,
     ]);
   const teamMaxPage = Math.max(1, Math.ceil(teamCount / workspaceTeamPageSize));
   const teamPageParam = getParam(searchParams?.teamPage);
@@ -2014,6 +2021,15 @@ export default async function ClientSettingsPage(
               {t("buttons.openIntegrations")}
             </Link>
           </article>
+
+          {metaAccounts && (
+            <MetaInboxCard
+              accounts={metaAccounts}
+              configured={metaInboxConfigured()}
+              spanish={isSpanish}
+              href={buildWorkspaceHref(metaPath, { orgId: scope.orgId, mobile: searchParams?.mobile === "1" })}
+            />
+          )}
 
           <article className="settings-integration-card">
             <strong>{t("settings.integrationTwilio")}</strong>
