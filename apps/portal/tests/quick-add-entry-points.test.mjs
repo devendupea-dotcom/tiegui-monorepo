@@ -44,10 +44,15 @@ test("Inbox passes the worker lead setting independently of permission to manage
     "../_lib/portal-viewer": { ...viewer, requireAppPageViewer: async () => ({ internalUser: false, calendarAccessRole: "WORKER" }) },
     "@/lib/prisma": { prisma: { organization: { findUnique: async () => ({ messagingLaunchMode: "NO_SMS" }) } } },
     "@/lib/twilio-readiness": { resolveTwilioMessagingReadiness: () => ({ code: "OFF" }) },
+    "@/lib/endeavor-callback-policy": { allowsEndeavorCallback: () => false },
     "@/lib/endeavor-demo": { hasEndeavorInboxDemo: () => false },
   });
   for (allowWorkerLeadCreate of [false, true]) {
     const props = await page({ searchParams: { orgId: "selected", mobile: "1" } });
+    assert.equal(props.channels.viewer.calendarAccessRole, "WORKER");
+    assert.equal(props.channels.mobile, true);
+    assert.equal(props.endeavorCallbackReplies, false);
+    assert.equal(props.canComposeMessages, false);
     assert.equal(props.canManage, true);
     assert.equal(props.canAddLead, allowWorkerLeadCreate);
   }
