@@ -17,7 +17,6 @@ type EstimatePhoto = {
   photoId: string | null;
   fileName: string;
   mimeType: string;
-  imageDataUrl: string | null;
   caption: string | null;
   createdAt: string;
   resolvedUrl: string | null;

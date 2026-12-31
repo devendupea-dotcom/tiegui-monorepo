@@ -113,8 +113,7 @@ test("the server does not return or sign private photo data without authorizatio
   const calls = [];
   const mod = load("app/api/photos/[photoId]/signed-url/route.ts", {
     "next/server": { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200, headers: options?.headers }) } },
-    "@aws-sdk/client-s3": { GetObjectCommand: class {} },
-    "@aws-sdk/s3-request-presigner": { getSignedUrl: async () => { calls.push("sign"); return "fictional-url"; } },
+    "@/lib/photo-publication": { displayPhotoUrl: async () => { calls.push("display"); return "fictional-url"; } },
     "@/lib/app-api-permissions": {
       AppApiError, requireAppApiActor: async () => actor("WORKER"),
       assertCanReadStoredPhoto: async () => { calls.push("permission"); throw new AppApiError("Photo not found.", 404); },

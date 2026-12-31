@@ -8,7 +8,7 @@ import {
   requireAppApiActor,
   resolveActorOrgId,
 } from "@/lib/app-api-permissions";
-import { fileToDataUrl } from "@/lib/inline-images";
+import { displayImage } from "@/lib/photo-publication";
 import { createPhotoRecord } from "@/lib/photo-storage";
 import { isR2Configured, requireR2 } from "@/lib/r2";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
@@ -89,6 +89,11 @@ export async function POST(req: Request) {
         throw new AppApiError("Unsupported image type. Use JPEG, PNG, or WebP.", 400);
       }
 
+      const clean = await displayImage(Buffer.from(await file.arrayBuffer())).catch(() => null);
+      if (!clean || clean.mime !== file.type) {
+        throw new AppApiError("Choose a valid JPEG, PNG, or WebP logo.", 400);
+      }
+
       const key = `${orgId}/branding/${toUtcDatePrefix()}/${randomUUID()}.${ext}`;
 
       const photo = isR2Configured()
@@ -98,7 +103,7 @@ export async function POST(req: Request) {
               new PutObjectCommand({
                 Bucket: bucket,
                 Key: key,
-                Body: Buffer.from(await file.arrayBuffer()),
+                Body: clean.body,
                 ContentType: file.type,
               }),
             );
@@ -107,7 +112,7 @@ export async function POST(req: Request) {
               orgId,
               key,
               contentType: file.type,
-              sizeBytes: file.size,
+              sizeBytes: clean.body.length,
               originalName: file.name,
               imageDataUrl: null,
             });
@@ -116,9 +121,9 @@ export async function POST(req: Request) {
             orgId,
             key,
             contentType: file.type,
-            sizeBytes: file.size,
+            sizeBytes: clean.body.length,
             originalName: file.name,
-            imageDataUrl: await fileToDataUrl(file),
+            imageDataUrl: "data:" + clean.mime + ";base64," + clean.body.toString("base64"),
           });
 
       await prisma.organization.update({
@@ -127,7 +132,7 @@ export async function POST(req: Request) {
         select: { id: true },
       });
       if (upstashRedis) {
-        await upstashRedis.del(`branding:logo:signed-url:${orgId}`);
+        await upstashRedis.del(`branding:logo:display-v1:${orgId}`);
       }
 
       return NextResponse.json({ ok: true });
@@ -140,7 +145,7 @@ export async function POST(req: Request) {
         select: { id: true },
       });
       if (upstashRedis) {
-        await upstashRedis.del(`branding:logo:signed-url:${orgId}`);
+        await upstashRedis.del(`branding:logo:display-v1:${orgId}`);
       }
       return NextResponse.json({ ok: true });
     }
@@ -163,7 +168,7 @@ export async function POST(req: Request) {
       select: { id: true },
     });
     if (upstashRedis) {
-      await upstashRedis.del(`branding:logo:signed-url:${orgId}`);
+      await upstashRedis.del(`branding:logo:display-v1:${orgId}`);
     }
 
     return NextResponse.json({ ok: true });

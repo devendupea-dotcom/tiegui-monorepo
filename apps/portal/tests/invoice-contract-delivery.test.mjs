@@ -157,8 +157,7 @@ function harness({ stale = false, payDuringSend = false } = {}) {
   const modules = {
     "server-only": {},
     "node:buffer": { Buffer },
-    "@aws-sdk/client-s3": { GetObjectCommand: class {} },
-    pngjs: { PNG: {} },
+    "@/lib/photo-publication": { invoiceLogo: async () => null },
     "@prisma/client": { Prisma: {} },
     "@/lib/app-api-permissions": { AppApiError },
     "@/lib/calendar/dates": {

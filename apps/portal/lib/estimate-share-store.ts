@@ -1,7 +1,5 @@
 import "server-only";
 
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   type EstimateActivityType,
   type EstimateStatus,
@@ -24,9 +22,8 @@ import {
   type CustomerEstimateShareDetail,
 } from "@/lib/estimate-share";
 import { estimateDetailInclude } from "@/lib/estimates-store";
-import { getPhotoStorageRecord } from "@/lib/photo-storage";
+import { resolveOrganizationLogoUrlBestEffort } from "@/lib/organization-logo";
 import { prisma } from "@/lib/prisma";
-import { isR2Configured, requireR2 } from "@/lib/r2";
 import { hashToken } from "@/lib/tokens";
 
 const publicShareInclude = {
@@ -138,32 +135,6 @@ function isEstimateExpired(input: {
   );
 }
 
-async function resolvePublicLogoUrl(input: {
-  orgId: string;
-  logoPhotoId: string | null;
-}): Promise<string | null> {
-  if (!input.logoPhotoId) return null;
-
-  const photo = await getPhotoStorageRecord({
-    photoId: input.logoPhotoId,
-    orgId: input.orgId,
-  });
-
-  if (!photo) return null;
-  if (photo.imageDataUrl) return photo.imageDataUrl;
-  if (!isR2Configured()) return null;
-
-  const { r2, bucket } = requireR2();
-  return getSignedUrl(
-    r2,
-    new GetObjectCommand({
-      Bucket: bucket,
-      Key: photo.key,
-    }),
-    { expiresIn: 60 },
-  );
-}
-
 function assertShareStillValid(record: PublicShareRecord, actionLabel: string) {
   const now = new Date();
   if (record.estimate.archivedAt) {
@@ -270,7 +241,7 @@ async function serializePublicShare(
       phone: record.estimate.org.phone || "",
       email: record.estimate.org.email || "",
       website: record.estimate.org.website || "",
-      logoUrl: await resolvePublicLogoUrl({
+      logoUrl: await resolveOrganizationLogoUrlBestEffort({
         orgId: record.estimate.org.id,
         logoPhotoId: record.estimate.org.logoPhotoId,
       }),

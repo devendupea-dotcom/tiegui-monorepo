@@ -55,7 +55,7 @@ export async function GET(req: Request) {
       logoPhotoId: org.logoPhotoId,
     });
 
-    return NextResponse.json({ ok: true, url: signedUrl });
+    return NextResponse.json({ ok: true, url: signedUrl }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof AppApiError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: error.status });

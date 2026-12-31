@@ -1,7 +1,5 @@
+import { invoiceLogo } from "@/lib/photo-publication";
 import { NextResponse } from "next/server";
-import { Buffer } from "node:buffer";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { PNG } from "pngjs";
 import type { InvoiceTerms } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -19,9 +17,7 @@ import {
   normalizeInvoiceTerms,
 } from "@/lib/invoices";
 import { normalizeInvoiceTemplate } from "@/lib/invoice-template";
-import { buildInvoicePdfV2, type InvoicePdfImageSource } from "@/lib/invoice-pdf";
-import { getPhotoStorageRecord } from "@/lib/photo-storage";
-import { isR2Configured, requireR2 } from "@/lib/r2";
+import { buildInvoicePdfV2 } from "@/lib/invoice-pdf";
 import { capturePortalError, trackPortalEvent } from "@/lib/telemetry";
 
 export const dynamic = "force-dynamic";
@@ -32,122 +28,6 @@ type RouteContext = {
     invoiceId: string;
   }>;
 };
-
-function decodeInlineInvoicePdfLogo(input: string): Buffer | null {
-  const trimmed = input.trim();
-  const match = trimmed.match(/^data:image\/[a-z0-9.+-]+;base64,([\s\S]+)$/i);
-  if (!match) {
-    return null;
-  }
-
-  try {
-    const base64 = (match[1] || "").replace(/\s+/g, "");
-    const data = Buffer.from(base64, "base64");
-    if (data.length === 0) {
-      return null;
-    }
-    return data;
-  } catch {
-    return null;
-  }
-}
-
-async function readObjectBodyToBuffer(body: unknown): Promise<Buffer | null> {
-  if (!body) {
-    return null;
-  }
-
-  if (Buffer.isBuffer(body)) {
-    return body;
-  }
-
-  if (body instanceof Uint8Array) {
-    return Buffer.from(body);
-  }
-
-  if (typeof body === "object" && body && "transformToByteArray" in body && typeof body.transformToByteArray === "function") {
-    const bytes = await body.transformToByteArray();
-    return Buffer.from(bytes);
-  }
-
-  if (typeof body === "object" && body && Symbol.asyncIterator in body) {
-    const chunks: Buffer[] = [];
-    for await (const chunk of body as AsyncIterable<Uint8Array | Buffer | string>) {
-      if (typeof chunk === "string") {
-        chunks.push(Buffer.from(chunk));
-      } else if (Buffer.isBuffer(chunk)) {
-        chunks.push(chunk);
-      } else {
-        chunks.push(Buffer.from(chunk));
-      }
-    }
-    return chunks.length > 0 ? Buffer.concat(chunks) : null;
-  }
-
-  return null;
-}
-
-async function normalizeInvoicePdfLogo(input: {
-  data: Buffer;
-  invoiceId: string;
-  orgId: string;
-  logoPhotoId: string;
-  source: "inline" | "object-storage";
-}): Promise<InvoicePdfImageSource | null> {
-  try {
-    const data = Buffer.from(input.data);
-
-    if (data.length >= 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
-      const normalized = Buffer.from(PNG.sync.write(PNG.sync.read(data, { checkCRC: false })));
-      if (normalized.length === 0) {
-        console.warn("Invoice PDF skipped org logo because PNG normalization returned no bytes.", {
-          invoiceId: input.invoiceId,
-          orgId: input.orgId,
-          logoPhotoId: input.logoPhotoId,
-          source: input.source,
-        });
-        return null;
-      }
-
-      return { data: normalized, format: "png" };
-    }
-
-    if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
-      return { data, format: "jpg" };
-    }
-
-    if (
-      data.length >= 12
-      && data.subarray(0, 4).toString("ascii") === "RIFF"
-      && data.subarray(8, 12).toString("ascii") === "WEBP"
-    ) {
-      console.warn("Invoice PDF skipped org logo because WEBP is not supported by the PDF renderer.", {
-        invoiceId: input.invoiceId,
-        orgId: input.orgId,
-        logoPhotoId: input.logoPhotoId,
-        source: input.source,
-      });
-      return null;
-    }
-
-    console.warn("Invoice PDF skipped org logo because the image format is unsupported for PDF rendering.", {
-      invoiceId: input.invoiceId,
-      orgId: input.orgId,
-      logoPhotoId: input.logoPhotoId,
-      source: input.source,
-    });
-    return null;
-  } catch (error) {
-    console.warn("Invoice PDF skipped org logo because normalization failed.", {
-      invoiceId: input.invoiceId,
-      orgId: input.orgId,
-      logoPhotoId: input.logoPhotoId,
-      source: input.source,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return null;
-  }
-}
 
 async function hasInvoiceTermsColumn(): Promise<boolean> {
   const rows = await prisma.$queryRaw<Array<{ exists: boolean }>>`
@@ -318,73 +198,7 @@ export async function GET(req: Request, props: RouteContext) {
     });
     const jobLabel = jobContext.primaryLabel;
 
-    let logo: InvoicePdfImageSource | null = null;
-    if (invoice.org.logoPhotoId) {
-      try {
-        const photo = await getPhotoStorageRecord({
-          photoId: invoice.org.logoPhotoId,
-          orgId: invoice.orgId,
-        });
-
-        if (photo?.imageDataUrl) {
-          const decodedLogo = decodeInlineInvoicePdfLogo(photo.imageDataUrl);
-          if (!decodedLogo) {
-            console.warn("Invoice PDF skipped inline org logo because it could not be decoded for PDF rendering.", {
-              invoiceId: invoice.id,
-              orgId: invoice.orgId,
-              logoPhotoId: invoice.org.logoPhotoId,
-            });
-          } else {
-            logo = await normalizeInvoicePdfLogo({
-              data: decodedLogo,
-              invoiceId: invoice.id,
-              orgId: invoice.orgId,
-              logoPhotoId: invoice.org.logoPhotoId,
-              source: "inline",
-            });
-          }
-        } else if (photo && isR2Configured()) {
-          const { r2, bucket } = requireR2();
-          const object = await r2.send(
-            new GetObjectCommand({
-              Bucket: bucket,
-              Key: photo.key,
-            }),
-          );
-          const objectBytes = await readObjectBodyToBuffer(object.Body);
-          if (!objectBytes) {
-            console.warn("Invoice PDF skipped object-storage org logo because the file body could not be read.", {
-              invoiceId: invoice.id,
-              orgId: invoice.orgId,
-              logoPhotoId: invoice.org.logoPhotoId,
-              logoKey: photo.key,
-            });
-          } else {
-            logo = await normalizeInvoicePdfLogo({
-              data: objectBytes,
-              invoiceId: invoice.id,
-              orgId: invoice.orgId,
-              logoPhotoId: invoice.org.logoPhotoId,
-              source: "object-storage",
-            });
-          }
-        } else if (photo) {
-          console.warn("Invoice PDF skipped org logo because no inline data was available and object storage is not configured.", {
-            invoiceId: invoice.id,
-            orgId: invoice.orgId,
-            logoPhotoId: invoice.org.logoPhotoId,
-            logoKey: photo.key,
-          });
-        }
-      } catch (error) {
-        console.error("Invoice PDF failed to prepare org logo. Continuing without logo.", {
-          invoiceId: invoice.id,
-          orgId: invoice.orgId,
-          logoPhotoId: invoice.org.logoPhotoId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
+    const logo = await invoiceLogo({ orgId: invoice.orgId, logoPhotoId: invoice.org.logoPhotoId });
 
     const pdfBuffer = await buildInvoicePdfV2({
       invoiceNumber: invoice.invoiceNumber,

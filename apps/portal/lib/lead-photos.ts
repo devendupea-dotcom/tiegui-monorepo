@@ -2,11 +2,10 @@ import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
 import {
-  GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { displayPhotoUrl } from "@/lib/photo-publication";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppApiError } from "@/lib/app-api-permissions";
@@ -49,7 +48,7 @@ export type LeadPhotoRecord = Prisma.LeadPhotoGetPayload<{
   select: typeof leadPhotoSelect;
 }>;
 
-export type ResolvedLeadPhotoRecord = LeadPhotoRecord & {
+export type ResolvedLeadPhotoRecord = Omit<LeadPhotoRecord, "imageDataUrl" | "photo"> & {
   resolvedUrl: string | null;
 };
 
@@ -233,49 +232,25 @@ export async function prepareLeadPhoto(input: {
 
 export async function createLeadPhoto(
   input: Parameters<typeof prepareLeadPhoto>[0],
-): Promise<LeadPhotoRecord> {
+) {
   const data = await prepareLeadPhoto(input);
-  return prisma.leadPhoto.create({ data, select: leadPhotoSelect });
+  // Upload acknowledgements need only the id, never the stored inline original.
+  return prisma.leadPhoto.create({ data, select: { id: true } });
 }
 
 export async function resolveLeadPhotoUrls(
   photos: LeadPhotoRecord[],
 ): Promise<ResolvedLeadPhotoRecord[]> {
-  if (photos.length === 0) return [];
-
-  if (!isR2Configured()) {
-    return photos.map((photo) => ({
-      ...photo,
-      resolvedUrl: photo.imageDataUrl,
-    }));
+  // Limit concurrent full-resolution decodes while retaining display order.
+  const result: ResolvedLeadPhotoRecord[] = [];
+  for (let i = 0; i < photos.length; i += 3) {
+    const batch = await Promise.all(
+      photos.slice(i, i + 3).map(async ({ imageDataUrl, photo, ...details }) => ({
+        ...details,
+        resolvedUrl: await displayPhotoUrl({ imageDataUrl, key: photo?.key }),
+      })),
+    );
+    result.push(...batch);
   }
-
-  const { r2, bucket } = requireR2();
-
-  return Promise.all(
-    photos.map(async (photo) => {
-      if (photo.imageDataUrl) {
-        return { ...photo, resolvedUrl: photo.imageDataUrl };
-      }
-
-      if (!photo.photo?.key) {
-        return { ...photo, resolvedUrl: null };
-      }
-
-      try {
-        const url = await getSignedUrl(
-          r2,
-          new GetObjectCommand({
-            Bucket: bucket,
-            Key: photo.photo.key,
-          }),
-          { expiresIn: 60 },
-        );
-
-        return { ...photo, resolvedUrl: url };
-      } catch {
-        return { ...photo, resolvedUrl: null };
-      }
-    }),
-  );
+  return result;
 }

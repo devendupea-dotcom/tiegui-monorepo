@@ -1,13 +1,11 @@
+import { displayPhotoUrl } from "@/lib/photo-publication";
 import { NextResponse } from "next/server";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   AppApiError,
   assertCanReadStoredPhoto,
   requireAppApiActor,
 } from "@/lib/app-api-permissions";
 import { getPhotoStorageRecord } from "@/lib/photo-storage";
-import { isR2Configured, requireR2 } from "@/lib/r2";
 import { checkSlidingWindowLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -52,27 +50,7 @@ export async function GET(_req: Request, props: RouteContext) {
 
     await assertCanReadStoredPhoto({ actor, orgId: photo.orgId, photoId: photo.id });
 
-    if (photo.imageDataUrl) {
-      return NextResponse.json(
-        { ok: true, url: photo.imageDataUrl },
-        privateResponse,
-      );
-    }
-
-    if (!isR2Configured()) {
-      return NextResponse.json({ ok: true, url: null }, privateResponse);
-    }
-
-    const { r2, bucket } = requireR2();
-    const url = await getSignedUrl(
-      r2,
-      new GetObjectCommand({
-        Bucket: bucket,
-        Key: photo.key,
-      }),
-      { expiresIn: 60 },
-    );
-
+    const url = await displayPhotoUrl(photo);
     return NextResponse.json({ ok: true, url }, privateResponse);
   } catch (error) {
     if (error instanceof AppApiError) {

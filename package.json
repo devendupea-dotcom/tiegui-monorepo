@@ -2,6 +2,7 @@
   "name": "tiegui-monorepo",
   "private": true,
   "scripts": {
+    "prepare": "node scripts/photo-privacy/staged.cjs install",
     "build": "turbo run build",
     "dev": "turbo run dev",
     "lint": "turbo run lint",

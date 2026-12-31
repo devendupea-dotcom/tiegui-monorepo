@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/prepare-note-reader.mjs && next dev --webpack --port 3001",
-    "build": "node scripts/prepare-note-reader.mjs && prisma generate && NEXT_IGNORE_INCORRECT_LOCKFILE=1 next build --webpack",
+    "build": "node ../../scripts/photo-privacy/build.cjs before && node scripts/prepare-note-reader.mjs && prisma generate && NEXT_IGNORE_INCORRECT_LOCKFILE=1 next build --webpack && node ../../scripts/photo-privacy/build.cjs after",
     "prestart": "node scripts/check-migrations.mjs",
     "start": "next start",
     "lint": "eslint . --quiet",

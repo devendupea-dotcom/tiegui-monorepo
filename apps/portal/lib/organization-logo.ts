@@ -1,9 +1,7 @@
 import "server-only";
 
-import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { displayPhotoUrl } from "@/lib/photo-publication";
 import { getPhotoStorageRecord } from "@/lib/photo-storage";
-import { isR2Configured, requireR2 } from "@/lib/r2";
 import { upstashRedis } from "@/lib/upstash";
 
 type ResolveOrganizationLogoUrlInput = {
@@ -19,7 +17,7 @@ export async function resolveOrganizationLogoUrl(
     return null;
   }
 
-  const cacheKey = `branding:logo:signed-url:${input.orgId}`;
+  const cacheKey = `branding:logo:display-v1:${input.orgId}`;
   if (input.useCache !== false && upstashRedis) {
     const cached = await upstashRedis.get(cacheKey);
     if (typeof cached === "string" && cached.length > 0) {
@@ -36,23 +34,8 @@ export async function resolveOrganizationLogoUrl(
     return null;
   }
 
-  if (photo.imageDataUrl) {
-    return photo.imageDataUrl;
-  }
-
-  if (!isR2Configured()) {
-    return null;
-  }
-
-  const { r2, bucket } = requireR2();
-  const signedUrl = await getSignedUrl(
-    r2,
-    new GetObjectCommand({
-      Bucket: bucket,
-      Key: photo.key,
-    }),
-    { expiresIn: 60 },
-  );
+  const signedUrl = await displayPhotoUrl(photo);
+  if (!signedUrl || photo.imageDataUrl) return signedUrl;
 
   if (input.useCache !== false && upstashRedis) {
     await upstashRedis.set(cacheKey, signedUrl, { ex: 55 });
