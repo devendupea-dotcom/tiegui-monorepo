@@ -78,6 +78,7 @@ export default function RootLayout({
       <body
         className={`${dmSans.variable} ${barlowCondensed.variable} ${geistMono.variable}`}
       >
+        <div role="note" style={{background:"#744b06",color:"white",textAlign:"center",fontWeight:700,padding:"8px",fontSize:13}}>STAGING • TEST DATA ONLY • MESSAGES SIMULATED / NO EXTERNAL DELIVERY</div>
         <PortalBrowserStorage />
         <PreserveSamePathScroll />
         {children}

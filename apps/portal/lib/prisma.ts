@@ -1,3 +1,4 @@
+import { assertStagingSafety } from "./staging-safety";
 import { PrismaClient } from "@prisma/client";
 import { scopeActiveLeadQueries } from "./active-lead-queries";
 import { normalizeEnvValue } from "./env";
@@ -9,6 +10,7 @@ declare global {
 const databaseUrl = normalizeEnvValue(process.env.DATABASE_URL);
 
 function createPrismaClient() {
+  assertStagingSafety();
   const client = new PrismaClient({
     ...(databaseUrl ? { datasources: { db: { url: databaseUrl } } } : {}),
     log: process.env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],

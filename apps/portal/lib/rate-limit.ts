@@ -1,13 +1,12 @@
 import "server-only";
+import { prisma } from "./prisma";
+import { assertStagingSafety } from "./staging-safety";
 
-import { Ratelimit } from "@upstash/ratelimit";
 import {
   isProductionRateLimitRuntime,
   isRateLimitBackendConfiguredFromEnv,
-  resolveMissingRateLimitBackendDecision,
   shouldRequireRateLimitBackend,
 } from "./rate-limit-config";
-import { upstashRedis } from "./upstash";
 
 export {
   isProductionRateLimitRuntime,
@@ -22,50 +21,28 @@ type SlidingWindowInput = {
   windowSeconds: number;
 };
 
-const limiterCache = new Map<string, Ratelimit>();
-
-function getSlidingWindowLimiter(input: Omit<SlidingWindowInput, "identifier">): Ratelimit | null {
-  if (!upstashRedis) return null;
-
-  const key = `${input.prefix}:${input.limit}:${input.windowSeconds}`;
-  const existing = limiterCache.get(key);
-  if (existing) return existing;
-
-  const limiter = new Ratelimit({
-    redis: upstashRedis,
-    limiter: Ratelimit.slidingWindow(input.limit, `${input.windowSeconds} s`),
-    prefix: input.prefix,
-  });
-
-  limiterCache.set(key, limiter);
-  return limiter;
-}
-
 export async function checkSlidingWindowLimit(input: SlidingWindowInput): Promise<
   | { ok: true; remaining: number; resetAtMs: number }
   | { ok: false; remaining: number; resetAtMs: number; retryAfterSeconds: number }
 > {
-  const limiter = getSlidingWindowLimiter(input);
-  if (!limiter) {
-    const missingBackendDecision = resolveMissingRateLimitBackendDecision();
-    if (!missingBackendDecision.ok) {
-      return {
-        ok: false,
-        remaining: 0,
-        resetAtMs: Date.now() + 60_000,
-        retryAfterSeconds: missingBackendDecision.retryAfterSeconds,
-      };
-    }
-    return { ok: true, remaining: Number.POSITIVE_INFINITY, resetAtMs: 0 };
+  assertStagingSafety();
+  // One shared, atomic fixed-window counter on the isolated database; no production Redis.
+  const now = Date.now();
+  const windowMs = input.windowSeconds * 1000;
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  const resetAtMs = windowStart + windowMs;
+  try {
+    const rows = await prisma.$queryRaw<Array<{ hits: number }>>`
+      INSERT INTO "StagingRateLimit" ("prefix", "identifier", "windowStart", "hits")
+      VALUES (${input.prefix}, ${input.identifier}, ${BigInt(windowStart)}, 1)
+      ON CONFLICT ("prefix", "identifier", "windowStart")
+      DO UPDATE SET "hits" = "StagingRateLimit"."hits" + 1
+      RETURNING "hits"`;
+    const hits = rows[0]?.hits ?? input.limit + 1;
+    return hits <= input.limit
+      ? { ok: true, remaining: input.limit - hits, resetAtMs }
+      : { ok: false, remaining: 0, resetAtMs, retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs-now)/1000)) };
+  } catch {
+    return { ok: false, remaining: 0, resetAtMs, retryAfterSeconds: 60 };
   }
-
-  const result = await limiter.limit(input.identifier);
-  const resetAtMs = typeof result.reset === "number" ? result.reset : Date.now();
-
-  if (result.success) {
-    return { ok: true, remaining: result.remaining, resetAtMs };
-  }
-
-  const retryAfterSeconds = Math.max(1, Math.ceil((resetAtMs - Date.now()) / 1000));
-  return { ok: false, remaining: result.remaining, resetAtMs, retryAfterSeconds };
 }
