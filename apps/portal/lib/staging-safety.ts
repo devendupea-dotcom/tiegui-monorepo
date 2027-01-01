@@ -1,10 +1,13 @@
 /** This module belongs only to the isolated staging branch, never production. */
 export function assertStagingSafety(env: NodeJS.ProcessEnv = process.env) {
   if (env.TIEGUI_STAGING_MODE !== 'true') throw new Error('Isolated staging configuration required');
+  const development = env.TIEGUI_ENVIRONMENT === 'development';
+  if (development && env.VERCEL === '1') throw new Error('Development must run locally, not in a hosted deployment');
+  const expectedRole = development ? 'tiegui_development_app' : 'tiegui_staging_app';
   const expectedHost = env.TIEGUI_STAGING_DB_HOST;
   for (const key of ['DATABASE_URL', 'DIRECT_URL']) {
     const url = new URL(env[key] || 'https://invalid.invalid');
-    if (url.protocol !== 'postgresql:' || !expectedHost || url.hostname !== expectedHost || url.username !== 'tiegui_staging_app' || url.pathname !== '/neondb') {
+    if (url.protocol !== 'postgresql:' || !expectedHost || url.hostname !== expectedHost || url.username !== expectedRole || url.pathname !== '/neondb') {
       throw new Error('Refusing non-staging database configuration');
     }
   }
